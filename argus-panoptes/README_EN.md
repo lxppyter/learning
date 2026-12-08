@@ -1,20 +1,42 @@
-# Argus Panoptes - Algorithms and Data Structures Learning Platform
+# Argus Panoptes
 
-Argus Panoptes is a modern, interactive learning platform designed to demystify complex data structures, algorithms, and system design concepts for everyone.
+**See, understand and solve data structures and algorithms.**
 
-The primary goal of this project is to present topics with both **academic/professional** depth and a **simplified (ELI5)** language for developers preparing for technical interviews or anyone wanting to learn computer science fundamentals.
+**Site:** https://lxppyter.github.io/argus-panoptes/ · [Türkçe](README.md)
 
-## 🌟 Features
+Argus Panoptes is a Turkish and English learning platform that explains data structures, algorithms and problem-solving patterns for developers preparing for technical interviews. Every topic comes in two forms: a technical explanation with professional depth, and a one-click ELI5 version built on everyday analogies.
 
-  - **DSA (Data Structures & Algorithms)**: Core algorithms and data structures.
-- **👶 ELI5 (Explain Like I'm 5) Mode**:
-  - Transform complex technical explanations into simple metaphors understandable by a 5-year-old with a single click.
-- **🌍 Multi-Language Support**:
-  - Full content support in both Turkish and English. Learn in your preferred language.
+*In Greek mythology, Argus Panoptes is the hundred-eyed giant who never misses a thing.*
 
+## What is inside
 
-- **💻 Code Examples & Visualization**:
-  - Syntax-highlighted code blocks supporting the topic explanations.
+| Section | Topics |
+|---|---|
+| **Data Structures** (17) | Dynamic array, linked list, doubly linked list, stack, queue, hash map, binary tree, tree, heap, graph, trie, union-find, AVL tree, segment tree, Fenwick tree, B-tree, skip list |
+| **Algorithms** (14) | Bubble, selection, merge, quick and heap sort; binary search; tree and graph traversal; Dijkstra, Bellman-Ford, Prim, Kruskal, A*; dynamic programming |
+| **Patterns** (8) | Two pointers, sliding window, prefix sum, fast and slow pointers, merge intervals, cyclic sort, top-K elements, two heaps |
 
+Every topic has a level tag, highlighted code examples and practice problems.
 
-This project is licensed under the [MIT License](LICENSE).
+## Features
+
+- **ELI5 mode:** turns the technical explanation into a plain analogy with one click.
+- **Two languages:** all content in Turkish and English.
+- **Code examples:** highlighted, readable code blocks.
+- **Modern interface:** smooth transitions and micro-animations.
+
+## Tech stack
+
+Next.js (static export), React, TypeScript, Tailwind CSS, Radix UI, Framer Motion, Shiki. Hosted on GitHub Pages; GitHub Actions builds and publishes on every push to `main`.
+
+## Running locally
+
+```bash
+npm install
+npm run dev          # http://localhost:3000/argus-panoptes/
+npm run build        # writes the static site to out/
+```
+
+## License
+
+Argus Panoptes is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): you may share and adapt it with attribution, not for commercial purposes, and adaptations must use the same license. See [LICENSE](LICENSE).

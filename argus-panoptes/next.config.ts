@@ -1,7 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Static site: `next build` writes plain HTML/CSS/JS to `out/`.
+  output: "export",
+  // Published on GitHub Pages at lxppyter.github.io/argus-panoptes, so every
+  // link and asset path starts with /argus-panoptes.
+  basePath: "/argus-panoptes",
+  trailingSlash: true,
+  images: { unoptimized: true },
 };
 
 export default nextConfig;
