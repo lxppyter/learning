@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+/* Huginn, the raven of thought. Dark is the default: blue-black ground,
+   silver text and an amber accent, like lamplight on black feathers.
+   Light is a warm paper page with ink-black text and burnt ochre. */
+:root {
+  --ground: #101215;
+  --raised: #161a1e;
+  --raised-2: #1c2126;
+  --rule: #272d33;
+  --rule-strong: #3a434b;
+  --muted: #929aa2;
+  --pale: #dfe3e6;
+  --prose: #cad0d5;
+  --bright: #f3f5f6;
+  --signal: #dcaa5c;
+  --signal-deep: #b98a3e;
+  --tint: #221d14;
+  --sea: #5fae9c;
+  --danger: #e8778a;
+  --code: #0b0d10;
+}
+[data-theme="light"] {
+  --ground: #ebe6dc;
+  --raised: #f2eee6;
+  --raised-2: #e0dace;
+  --rule: #cdc5b6;
+  --rule-strong: #b1a793;
+  --muted: #5d5a52;
+  --pale: #1a1916;
+  --prose: #2c2a25;
+  --bright: #0d0c0a;
+  --signal: #8a5714;
+  --signal-deep: #6b420c;
+  --tint: #eadcc0;
+  --sea: #2f6b5c;
+  --danger: #a3303f;
+  --code: #f5f2ec;
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-raised: var(--raised);
+  --color-raised-2: var(--raised-2);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-muted: var(--muted);
+  --color-pale: var(--pale);
+  --color-prose: var(--prose);
+  --color-bright: var(--bright);
+  --color-signal: var(--signal);
+  --color-signal-deep: var(--signal-deep);
+  --color-tint: var(--tint);
+  --color-sea: var(--sea);
+  --color-danger: var(--danger);
+  --color-code: var(--code);
+
+  --font-sans: var(--font-familjen);
+  --font-accent: var(--font-instrument);
+  --font-mono: var(--font-jetbrains);
+  --font-rune: var(--font-runic);
+}
+
+html {
+  background: var(--color-ground);
+  color: var(--color-pale);
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+  min-width: 768px; /* desktop-first: phones get a scaled-down 768px page */
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Show => and != as the characters a reader types, not joined glyphs. */
+.font-mono,
+code,
+pre,
+kbd {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--signal) 33%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
