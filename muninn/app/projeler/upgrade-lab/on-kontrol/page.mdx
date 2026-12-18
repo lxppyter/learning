@@ -1,0 +1,48 @@
+export const metadata = {
+  title: "Ön kontrol ve yedek · Upgrade Lab",
+  description: "Upgrade Lab projesinin ikinci görevi: yükseltmeden önce eklentileri ve sürüm notlarını denetlemek, verinin durduğu yerden ayrı bir tam yedek almak ve yedeğin içinde ne olduğunu görmek; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="on-kontrol"
+  lead="Hangi yolu seçersen seç, yükseltmeden önce iki şeyi bilmen gerekir: yeni sürüm eski veritabanındaki her şeyi destekliyor mu, ve işler ters giderse dönebileceğin bir yedek var mı? Bu görevde ikisini de yapacaksın."
+/>
+
+<Gorev olcut="pg16'daki her eklentinin pg19'da karşılığı var; tam yedek backups/ altında ve içinde bütün tabloların verisi, sequence değerleri ve indeks var.">
+1. pg16'daki eklentileri listele ve her birinin pg19'da kurulabilir olup olmadığına bak.
+2. PostgreSQL 19 sürüm notlarının "Migration to Version 19" bölümünü oku ve senin veritabanını etkileyen bir değişiklik olup olmadığını not et.
+3. pg16'nın tam yedeğini **custom** biçimde al ve `backups/shop_16.dump` olarak kaydet.
+4. Yedeğin içindekileri listele: verisi yedeklenen tablolar, sequence değerleri ve indeks orada mı?
+</Gorev>
+
+<Ipucu no={1}>
+Bir veritabanındaki eklentiler `pg_extension`'da, sunucuya kurulabilecek olanlar `pg_available_extensions`'ta durur. Eski sürümdeki bir eklenti yeni sürümde yoksa pg_upgrade `--check` aşamasında durur; pg_dump yolunda ise yükleme yarıda kalır.
+</Ipucu>
+
+<Ipucu no={2}>
+`pg_dump -Fc` sıkıştırılmış, seçerek geri yüklenebilen bir arşiv yazar; `pg_restore -l` arşivi açmadan içindekileri listeler. Yedeği nereye koyduğun da önemli: verinin durduğu volume'a koyarsan, o volume kaybolduğunda yedek de gider. [25.1 SQL Dump](/bolum/25/1/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Adim proje="upgrade-lab" id="on-kontrol/yedek" title="Tam yedek" caption="Bir milyon siparişlik veritabanının sıkıştırılmış yedeği birkaç megabayt." />
+
+Kaynak runbook yedeği verinin durduğu `/upg` volume'una yazıyor. Burada proje klasörüne (`/work/backups`) yazıyoruz: 6. görevde o volume'u temizleyeceksin ve yedek ondan sonra da yerinde olmalı.
+
+Sürüm notlarından bir örnek: PostgreSQL 19'un pg_upgrade'i, `btree_gist` ile `inet` ya da `cidr` kolonlarına açılmış indeksleri olan kümeleri artık kabul etmiyor. Bu veritabanında öyle bir indeks yok; 4. görevdeki `--check` çıktısında `Checking for uses of gist_inet_ops/gist_cidr_ops` satırının `ok` olduğunu göreceksin. Olsaydı yükseltmeden önce o indeksleri silip yükseltmeden sonra yeniden açman gerekirdi.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="upgrade-lab" id="on-kontrol/eklentiler" caption="İkinci sorgu, pg16'daki eklenti adlarını listeden alıp pg19'da arıyor. Burada yalnızca her veritabanında bulunan plpgsql var; gerçek bir sistemde iki liste aynı uzunlukta değilse eksik eklentiyi yükseltmeden önce kurarsın." />
+
+<Kontrol proje="upgrade-lab" id="on-kontrol/yedek-icerigi" caption="Üç tablonun verisi, iki sequence'in son değeri ve indeks yedekte." />
+
+Hangi yolu seçersen seç, geri dönüşün son güvencesi bu yedektir. 6. görevde ona gerçekten ihtiyacın olacak.
+
+<Kirilirsa>
+- **`pg_dump: error: could not open output file "/work/backups/shop_16.dump": No such file or directory`**: `backups/` klasörünü oluşturmadın; kurulumdaki hazırlık adımına bak.
+- **`pg_restore: error: input file appears to be a text format dump. Please use psql.`**: yedeği `-Fc` olmadan, düz SQL olarak aldın. Düz SQL `psql -f` ile yüklenir, `pg_restore -l` ile listelenemez.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="on-kontrol" />

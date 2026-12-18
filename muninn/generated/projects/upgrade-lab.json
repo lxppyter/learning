@@ -1,0 +1,253 @@
+{
+  "project": "upgrade-lab",
+  "ranAt": "2026-12-18T01:08:13.972Z",
+  "steps": {
+    "kurulum/hazirlik": {
+      "kind": "adim",
+      "command": "New-Item -ItemType Directory -Force sql, upgrade, backups, docs | Out-Null\nCopy-Item .env.example .env",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/baslat": {
+      "kind": "adim",
+      "command": "docker compose up -d --wait pg16 pg19",
+      "output": " Volume upgrade-lab_pg19data Creating \n Network upgrade-lab_default Creating \n Volume upgrade-lab_upg Creating \n Volume upgrade-lab_pg19data Created \n Volume upgrade-lab_upg Created \n Network upgrade-lab_default Created \n Container upgrade-lab-pg19-1 Creating \n Container upgrade-lab-pg16-1 Creating \n Container upgrade-lab-pg19-1 Created \n Container upgrade-lab-pg16-1 Created \n Container upgrade-lab-pg19-1 Starting \n Container upgrade-lab-pg16-1 Starting \n Container upgrade-lab-pg19-1 Started \n Container upgrade-lab-pg16-1 Started \n Container upgrade-lab-pg16-1 Waiting \n Container upgrade-lab-pg19-1 Waiting \n Container upgrade-lab-pg19-1 Healthy \n Container upgrade-lab-pg16-1 Healthy",
+      "exitCode": 0
+    },
+    "kurulum/izin": {
+      "kind": "adim",
+      "command": "docker compose exec -u root pg16 chown postgres:postgres /upg",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/veri": {
+      "kind": "adim",
+      "command": "docker compose exec pg16 psql -v n=1000000 -f /work/sql/00_seed.sql\ndocker compose exec pg16 psql -c \"CREATE INDEX ON orders (customer_id);\"",
+      "output": "CREATE TABLE\nCREATE TABLE\nINSERT 0 100000\nINSERT 0 1000000\nCREATE TABLE\nANALYZE\nCREATE INDEX",
+      "exitCode": 0
+    },
+    "kurulum/surumler": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -Atc \"SELECT 'pg16: ' || version();\"\ndocker compose exec pg19 psql -Atc \"SELECT 'pg19: ' || version();\"",
+      "output": "pg16: PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\npg19: PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+      "exitCode": 0
+    },
+    "kurulum/dogrulama": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -f /work/sql/verify.sql",
+      "output": "     t      |   count   \n------------+-----------\n customers  |    100000\n orders     |   1000000\n orders_sum | 500318392\n(3 rows)\n\n           seq           | last_value \n-------------------------+------------\n public.customers_id_seq |     100000\n public.orders_id_seq    |    1000000\n(2 rows)",
+      "exitCode": 0
+    },
+    "on-kontrol/eklentiler": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -c \"SELECT extname, extversion FROM pg_extension;\"\n$liste = docker compose exec pg16 psql -Atc \"SELECT string_agg(quote_literal(extname), ',') FROM pg_extension;\"\ndocker compose exec pg19 psql -c \"SELECT name, default_version FROM pg_available_extensions WHERE name IN ($liste);\"",
+      "output": " extname | extversion \n---------+------------\n plpgsql | 1.0\n(1 row)\n\n  name   | default_version \n---------+-----------------\n plpgsql | 1.0\n(1 row)",
+      "exitCode": 0
+    },
+    "on-kontrol/yedek": {
+      "kind": "adim",
+      "command": "docker compose exec pg16 pg_dump -Fc -f /work/backups/shop_16.dump\n\"{0:N1} MB\" -f ((Get-Item backups/shop_16.dump).Length / 1MB)",
+      "output": "7,3 MB",
+      "exitCode": 0
+    },
+    "on-kontrol/yedek-icerigi": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 pg_restore -l /work/backups/shop_16.dump | Select-String \"TABLE DATA|SEQUENCE SET|INDEX\"",
+      "output": "\n3428; 0 16386 TABLE DATA public customers postgres\n3430; 0 16394 TABLE DATA public orders postgres\n3431; 0 16402 TABLE DATA public schema_migrations postgres\n3438; 0 0 SEQUENCE SET public customers_id_seq postgres\n3439; 0 0 SEQUENCE SET public orders_id_seq postgres\n3279; 1259 16418 INDEX public orders_customer_id_idx postgres",
+      "exitCode": 0
+    },
+    "pg-dump/once": {
+      "kind": "adim",
+      "command": "docker compose exec pg16 psql -f /work/sql/verify.sql -o /work/before_A.txt",
+      "output": "",
+      "exitCode": 0
+    },
+    "pg-dump/tasi": {
+      "kind": "adim",
+      "command": "$sw = [Diagnostics.Stopwatch]::StartNew()\ndocker compose exec pg19 bash -c \"pg_dumpall -h pg16 --roles-only | psql -q -d postgres\"\ndocker compose exec pg19 bash -c \"pg_dump -h pg16 -d shop -Fc -f /tmp/shop.dump\"\ndocker compose exec pg19 bash -c \"createdb shop && pg_restore -d shop -j 4 /tmp/shop.dump\"\ndocker compose exec pg19 psql -d shop -c \"ANALYZE;\"\n\"Kesinti: {0:N1} saniye\" -f $sw.Elapsed.TotalSeconds",
+      "output": "ERROR:  role \"postgres\" already exists\nANALYZE\nKesinti: 4,1 saniye",
+      "exitCode": 0
+    },
+    "pg-dump/karsilastir": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg19 psql -d shop -f /work/sql/verify.sql -o /work/after_A.txt\n$fark = Compare-Object (Get-Content before_A.txt) (Get-Content after_A.txt)\nif ($fark) { $fark } else { \"before_A.txt ve after_A.txt aynı\" }\nGet-Content after_A.txt",
+      "output": "before_A.txt ve after_A.txt aynı\n     t      |   count   \n------------+-----------\n customers  |    100000\n orders     |   1000000\n orders_sum | 500318392\n(3 rows)\n\n           seq           | last_value \n-------------------------+------------\n public.customers_id_seq |     100000\n public.orders_id_seq    |    1000000\n(2 rows)",
+      "exitCode": 0
+    },
+    "pg-dump/temizle": {
+      "kind": "adim",
+      "command": "docker compose exec pg19 dropdb shop",
+      "output": "",
+      "exitCode": 0
+    },
+    "pg-upgrade-hazirlik/imaj": {
+      "kind": "adim",
+      "command": "docker compose --profile upgrade build --quiet upgrade\ndocker compose --profile upgrade run --rm upgrade ls /usr/lib/postgresql",
+      "output": " Image upgrade-lab-upgrade Building \n Image upgrade-lab-upgrade Built \n Container upgrade-lab-upgrade-run-c0976c02606f Creating \n Container upgrade-lab-upgrade-run-c0976c02606f Created \n16\n19",
+      "exitCode": 0
+    },
+    "pg-upgrade-hazirlik/durdur": {
+      "kind": "adim",
+      "command": "docker compose exec pg16 psql -f /work/sql/verify.sql -o /work/before_B.txt\ndocker compose stop pg16",
+      "output": " Container upgrade-lab-pg16-1 Stopping \n Container upgrade-lab-pg16-1 Stopped",
+      "exitCode": 0
+    },
+    "pg-upgrade-hazirlik/initdb": {
+      "kind": "adim",
+      "command": "docker compose --profile upgrade run --rm upgrade /usr/lib/postgresql/19/bin/initdb -D /upg/new -U postgres --no-data-checksums",
+      "output": " Container upgrade-lab-upgrade-run-2ed3f534eea1 Creating \n Container upgrade-lab-upgrade-run-2ed3f534eea1 Created \nThe files belonging to this database system will be owned by user \"postgres\".\nThis user must also own the server process.\n\nThe database cluster will be initialized with locale \"en_US.utf8\".\nThe default database encoding has accordingly been set to \"UTF8\".\nThe default text search configuration will be set to \"english\".\n\nData page checksums are disabled.\n\ncreating directory /upg/new ... ok\ncreating subdirectories ... ok\nselecting dynamic shared memory implementation ... posix\nselecting default \"max_connections\" ... 100\nselecting default \"shared_buffers\" ... 128MB\nselecting default time zone ... Etc/UTC\ncreating configuration files ... ok\nrunning bootstrap script ... ok\nperforming post-bootstrap initialization ... ok\nsyncing data to disk ... initdb: warning: enabling \"trust\" authentication for local connections\ninitdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.\nok\n\n\nSuccess. You can now start the database server using:\n\n    /usr/lib/postgresql/19/bin/pg_ctl -D /upg/new -l logfile start",
+      "exitCode": 0
+    },
+    "pg-upgrade-hazirlik/uyumluluk": {
+      "kind": "kontrol",
+      "command": "docker compose --profile upgrade run --rm upgrade bash -c 'export B=/usr/lib/postgresql/16/bin NB=/usr/lib/postgresql/19/bin; $NB/pg_upgrade -b $B -B $NB -d /upg/old -D /upg/new -U postgres --check'",
+      "output": " Container upgrade-lab-upgrade-run-dbbb70f7a75d Creating \n Container upgrade-lab-upgrade-run-dbbb70f7a75d Created \nPerforming Consistency Checks\n-----------------------------\nChecking cluster versions                                     ok\nChecking database connection settings                         ok\nChecking for unsupported encodings                            ok\nChecking names of databases, roles, and tablespaces           ok\nChecking database user is the install user                    ok\nChecking for prepared transactions                            ok\nChecking oldestXID and oldestMultiXid consistency             ok\nChecking for contrib/isn with bigint-passing mismatch         ok\nChecking data type usage                                      ok\nChecking for not-null constraint inconsistencies              ok\nChecking for uses of gist_inet_ops/gist_cidr_ops              ok\nChecking for presence of required libraries                   ok\nChecking database user is the install user                    ok\nChecking for prepared transactions                            ok\nChecking new cluster tablespace directories                   ok\n\n*Clusters are compatible*",
+      "exitCode": 0
+    },
+    "pg-upgrade/kopya": {
+      "kind": "adim",
+      "command": "docker compose --profile upgrade run --rm upgrade bash -c 'export B=/usr/lib/postgresql/16/bin NB=/usr/lib/postgresql/19/bin; time $NB/pg_upgrade -b $B -B $NB -d /upg/old -D /upg/new -U postgres --copy'",
+      "output": " Container upgrade-lab-upgrade-run-f940075d1057 Creating \n Container upgrade-lab-upgrade-run-f940075d1057 Created \nPerforming Consistency Checks\n-----------------------------\nChecking cluster versions                                     ok\nChecking database connection settings                         ok\nChecking for unsupported encodings                            ok\nChecking names of databases, roles, and tablespaces           ok\nChecking database user is the install user                    ok\nChecking for prepared transactions                            ok\nChecking oldestXID and oldestMultiXid consistency             ok\nChecking for contrib/isn with bigint-passing mismatch         ok\nChecking data type usage                                      ok\nChecking for not-null constraint inconsistencies              ok\nChecking for uses of gist_inet_ops/gist_cidr_ops              ok\nCreating dump of global objects                               ok\nCreating dump of database schemas                             ok\nChecking for presence of required libraries                   ok\nChecking database user is the install user                    ok\nChecking for prepared transactions                            ok\nChecking new cluster tablespace directories                   ok\n\nIf pg_upgrade fails after this point, you must re-initdb the\nnew cluster before continuing.\n\nPerforming Upgrade\n------------------\nSetting locale and encoding for new cluster                   ok\nAnalyzing all rows in the new cluster                         ok\nFreezing all rows in the new cluster                          ok\nDeleting files from new pg_xact                               ok\nCopying old pg_xact to new server                             ok\nSetting oldest XID for new cluster                            ok\nSetting next transaction ID and epoch for new cluster         ok\nDeleting files from new pg_multixact/members                  ok\nDeleting files from new pg_multixact/offsets                  ok\nConverting pg_multixact files                                 ok\nSetting next multixact ID and offset for new cluster          ok\nResetting WAL archives                                        ok\nSetting frozenxid and minmxid counters in new cluster         ok\nRestoring global objects in the new cluster                   ok\nRestoring database schemas in the new cluster                 ok\nCopying user relation files                                   ok\nSetting next OID for new cluster                              ok\nSync data directory to disk                                   ok\nCreating script to delete old cluster                         ok\nChecking for extension updates                                ok\n\nUpgrade Complete\n----------------\nSome statistics are not transferred by pg_upgrade.\nOnce you start the new server, consider running these two commands:\n    /usr/lib/postgresql/19/bin/vacuumdb -U postgres --all --analyze-in-stages --missing-stats-only\n    /usr/lib/postgresql/19/bin/vacuumdb -U postgres --all --analyze-only\nRunning this script will delete the old cluster's data files:\n    ./delete_old_cluster.sh\n\nreal\t0m2.383s\nuser\t0m0.618s\nsys\t0m1.067s",
+      "exitCode": 0
+    },
+    "pg-upgrade/disk-kopya": {
+      "kind": "kontrol",
+      "command": "docker compose --profile upgrade run --rm upgrade du -sh /upg/old/base /upg/new/base",
+      "output": " Container upgrade-lab-upgrade-run-0fc607534a78 Creating \n Container upgrade-lab-upgrade-run-0fc607534a78 Created \n126M\t/upg/old/base\n127M\t/upg/new/base",
+      "exitCode": 0
+    },
+    "pg-upgrade/eski-saglam": {
+      "kind": "kontrol",
+      "command": "docker compose up -d --wait pg16\ndocker compose exec pg16 psql -Atc \"SELECT 'pg16 hâlâ açılıyor: ' || count(*) || ' sipariş' FROM orders;\"\ndocker compose stop pg16",
+      "output": " Container upgrade-lab-pg16-1 Starting \n Container upgrade-lab-pg16-1 Started \n Container upgrade-lab-pg16-1 Waiting \n Container upgrade-lab-pg16-1 Healthy \npg16 hâlâ açılıyor: 1000000 sipariş\n Container upgrade-lab-pg16-1 Stopping \n Container upgrade-lab-pg16-1 Stopped",
+      "exitCode": 0
+    },
+    "pg-upgrade/sifirla": {
+      "kind": "adim",
+      "command": "docker compose --profile upgrade run --rm upgrade bash -c 'rm -rf /upg/new && /usr/lib/postgresql/19/bin/initdb -D /upg/new -U postgres --no-data-checksums > /dev/null && echo yeni bos kume hazir'",
+      "output": " Container upgrade-lab-upgrade-run-79170a9dec60 Creating \n Container upgrade-lab-upgrade-run-79170a9dec60 Created \ninitdb: warning: enabling \"trust\" authentication for local connections\ninitdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.\nyeni bos kume hazir",
+      "exitCode": 0
+    },
+    "pg-upgrade/link": {
+      "kind": "adim",
+      "command": "docker compose --profile upgrade run --rm upgrade bash -c 'export B=/usr/lib/postgresql/16/bin NB=/usr/lib/postgresql/19/bin; time $NB/pg_upgrade -b $B -B $NB -d /upg/old -D /upg/new -U postgres --link'",
+      "output": " Container upgrade-lab-upgrade-run-44cfe6169118 Creating \n Container upgrade-lab-upgrade-run-44cfe6169118 Created \nPerforming Consistency Checks\n-----------------------------\nChecking cluster versions                                     ok\nChecking database connection settings                         ok\nChecking for unsupported encodings                            ok\nChecking names of databases, roles, and tablespaces           ok\nChecking database user is the install user                    ok\nChecking for prepared transactions                            ok\nChecking oldestXID and oldestMultiXid consistency             ok\nChecking for contrib/isn with bigint-passing mismatch         ok\nChecking data type usage                                      ok\nChecking for not-null constraint inconsistencies              ok\nChecking for uses of gist_inet_ops/gist_cidr_ops              ok\nCreating dump of global objects                               ok\nCreating dump of database schemas                             ok\nChecking for presence of required libraries                   ok\nChecking database user is the install user                    ok\nChecking for prepared transactions                            ok\nChecking new cluster tablespace directories                   ok\n\nIf pg_upgrade fails after this point, you must re-initdb the\nnew cluster before continuing.\n\nPerforming Upgrade\n------------------\nSetting locale and encoding for new cluster                   ok\nAnalyzing all rows in the new cluster                         ok\nFreezing all rows in the new cluster                          ok\nDeleting files from new pg_xact                               ok\nCopying old pg_xact to new server                             ok\nSetting oldest XID for new cluster                            ok\nSetting next transaction ID and epoch for new cluster         ok\nDeleting files from new pg_multixact/members                  ok\nDeleting files from new pg_multixact/offsets                  ok\nConverting pg_multixact files                                 ok\nSetting next multixact ID and offset for new cluster          ok\nResetting WAL archives                                        ok\nSetting frozenxid and minmxid counters in new cluster         ok\nRestoring global objects in the new cluster                   ok\nRestoring database schemas in the new cluster                 ok\nAdding \".old\" suffix to old \"global/pg_control\"               ok\n\nIf you want to start the old cluster, you will need to remove\nthe \".old\" suffix from \"/upg/old/global/pg_control.old\".\nBecause \"link\" mode was used, the old cluster cannot be safely\nstarted once the new cluster has been started.\nLinking user relation files                                   ok\nSetting next OID for new cluster                              ok\nSync data directory to disk                                   ok\nCreating script to delete old cluster                         ok\nChecking for extension updates                                ok\n\nUpgrade Complete\n----------------\nSome statistics are not transferred by pg_upgrade.\nOnce you start the new server, consider running these two commands:\n    /usr/lib/postgresql/19/bin/vacuumdb -U postgres --all --analyze-in-stages --missing-stats-only\n    /usr/lib/postgresql/19/bin/vacuumdb -U postgres --all --analyze-only\nRunning this script will delete the old cluster's data files:\n    ./delete_old_cluster.sh\n\nreal\t0m2.281s\nuser\t0m0.622s\nsys\t0m0.945s",
+      "exitCode": 0
+    },
+    "pg-upgrade/disk-link": {
+      "kind": "kontrol",
+      "command": "docker compose --profile upgrade run --rm upgrade du -sh /upg/old/base /upg/new/base",
+      "output": " Container upgrade-lab-upgrade-run-0a6f8f0d4f2e Creating \n Container upgrade-lab-upgrade-run-0a6f8f0d4f2e Created \n126M\t/upg/old/base\n31M\t/upg/new/base",
+      "exitCode": 0
+    },
+    "pg-upgrade/yeni-kume": {
+      "kind": "adim",
+      "command": "docker compose --profile upgrade run --rm upgrade bash -c 'NB=/usr/lib/postgresql/19/bin; cp /upg/old/pg_hba.conf /upg/new/ && $NB/pg_ctl -D /upg/new -l /upg/new.log -w start && $NB/vacuumdb --all --analyze-in-stages --missing-stats-only && $NB/vacuumdb --all --analyze-only && $NB/psql -d shop -f /work/sql/verify.sql -o /work/after_B.txt && $NB/pg_ctl -D /upg/new -w stop'",
+      "output": " Container upgrade-lab-upgrade-run-28bba239680a Creating \n Container upgrade-lab-upgrade-run-28bba239680a Created \nwaiting for server to start.... done\nserver started\nvacuumdb: processing database \"postgres\": Generating minimal optimizer statistics (1 target)\nvacuumdb: processing database \"shop\": Generating minimal optimizer statistics (1 target)\nvacuumdb: processing database \"template1\": Generating minimal optimizer statistics (1 target)\nvacuumdb: processing database \"postgres\": Generating medium optimizer statistics (10 targets)\nvacuumdb: processing database \"shop\": Generating medium optimizer statistics (10 targets)\nvacuumdb: processing database \"template1\": Generating medium optimizer statistics (10 targets)\nvacuumdb: processing database \"postgres\": Generating default (full) optimizer statistics\nvacuumdb: processing database \"shop\": Generating default (full) optimizer statistics\nvacuumdb: processing database \"template1\": Generating default (full) optimizer statistics\nvacuumdb: vacuuming database \"postgres\"\nvacuumdb: vacuuming database \"shop\"\nvacuumdb: vacuuming database \"template1\"\nwaiting for server to shut down.... done\nserver stopped",
+      "exitCode": 0
+    },
+    "pg-upgrade/karsilastir": {
+      "kind": "kontrol",
+      "command": "$fark = Compare-Object (Get-Content before_B.txt) (Get-Content after_B.txt)\nif ($fark) { $fark } else { \"before_B.txt ve after_B.txt aynı\" }",
+      "output": "before_B.txt ve after_B.txt aynı",
+      "exitCode": 0
+    },
+    "geri-donus/eski-acilmiyor": {
+      "kind": "kontrol",
+      "command": "docker compose up -d --wait pg16",
+      "output": " Container upgrade-lab-pg16-1 Starting \n Container upgrade-lab-pg16-1 Started \n Container upgrade-lab-pg16-1 Waiting \ncontainer upgrade-lab-pg16-1 exited (2)",
+      "exitCode": 1
+    },
+    "geri-donus/neden": {
+      "kind": "kontrol",
+      "command": "docker compose logs pg16 --tail 3 --no-log-prefix",
+      "output": "postgres: could not find the database system\nExpected to find it in the directory \"/upg/old\",\nbut could not open file \"/upg/old/global/pg_control\": No such file or directory",
+      "exitCode": 0
+    },
+    "geri-donus/geri-yukle": {
+      "kind": "adim",
+      "command": "$sw = [Diagnostics.Stopwatch]::StartNew()\ndocker compose rm -sf pg16\ndocker compose --profile upgrade run --rm upgrade bash -c 'rm -rf /upg/old /upg/new'\ndocker compose up -d --wait pg16\ndocker compose exec pg16 pg_restore -d shop -j 4 /work/backups/shop_16.dump\ndocker compose exec pg16 psql -c \"ANALYZE;\"\n\"Geri dönüş: {0:N1} saniye\" -f $sw.Elapsed.TotalSeconds",
+      "output": " Container upgrade-lab-pg16-1 Stopping \n Container upgrade-lab-pg16-1 Stopped \nGoing to remove upgrade-lab-pg16-1\n Container upgrade-lab-pg16-1 Removing \n Container upgrade-lab-pg16-1 Removed \n Container upgrade-lab-upgrade-run-576003827ab5 Creating \n Container upgrade-lab-upgrade-run-576003827ab5 Created \n Container upgrade-lab-pg16-1 Creating \n Container upgrade-lab-pg16-1 Created \n Container upgrade-lab-pg16-1 Starting \n Container upgrade-lab-pg16-1 Started \n Container upgrade-lab-pg16-1 Waiting \n Container upgrade-lab-pg16-1 Healthy \nANALYZE\nGeri dönüş: 6,6 saniye",
+      "exitCode": 0
+    },
+    "geri-donus/dogrula": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -f /work/sql/verify.sql -o /work/after_rollback.txt\n$fark = Compare-Object (Get-Content before_A.txt) (Get-Content after_rollback.txt)\nif ($fark) { $fark } else { \"before_A.txt ve after_rollback.txt aynı\" }",
+      "output": "before_A.txt ve after_rollback.txt aynı",
+      "exitCode": 0
+    },
+    "logical-replication/sema": {
+      "kind": "adim",
+      "command": "docker compose exec pg19 bash -c \"createdb shop && pg_dump -h pg16 -d shop --schema-only | psql -q -o /dev/null -d shop\"",
+      "output": "",
+      "exitCode": 0
+    },
+    "logical-replication/birincil-anahtar": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -c \"SELECT c.relname FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary);\"",
+      "output": " relname \n---------\n(0 rows)",
+      "exitCode": 0
+    },
+    "logical-replication/yayin": {
+      "kind": "adim",
+      "command": "docker compose exec pg16 psql -c \"CREATE PUBLICATION up_pub FOR ALL TABLES;\"",
+      "output": "CREATE PUBLICATION",
+      "exitCode": 0
+    },
+    "logical-replication/abonelik": {
+      "kind": "adim",
+      "command": "docker compose exec pg19 psql -d shop -c \"CREATE SUBSCRIPTION up_sub CONNECTION 'host=pg16 dbname=shop user=postgres password=$env:POSTGRES_PASSWORD' PUBLICATION up_pub;\"",
+      "output": "NOTICE:  created replication slot \"up_sub\" on publisher\nCREATE SUBSCRIPTION",
+      "exitCode": 0
+    },
+    "logical-replication/izle": {
+      "kind": "kontrol",
+      "command": "do { Start-Sleep -Seconds 1; $kalan = docker compose exec pg19 psql -d shop -Atc \"SELECT count(*) FILTER (WHERE srsubstate <> 'r') FROM pg_subscription_rel;\" } while ($kalan -ne '0')\ndocker compose exec pg19 psql -d shop -c \"SELECT srrelid::regclass AS tablo, srsubstate FROM pg_subscription_rel ORDER BY 1;\"\ndocker compose exec pg16 psql -c \"SELECT slot_name, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) AS geride FROM pg_replication_slots;\"",
+      "output": "       tablo       | srsubstate \n-------------------+------------\n customers         | r\n orders            | r\n schema_migrations | r\n(3 rows)\n\n slot_name | geride \n-----------+--------\n up_sub    | 35 kB\n(1 row)",
+      "exitCode": 0
+    },
+    "logical-replication/sequence-farki": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -Atc \"SELECT 'pg16 orders_id_seq: ' || last_value FROM orders_id_seq;\"\ndocker compose exec pg19 psql -d shop -Atc \"SELECT 'pg19 orders_id_seq: ' || last_value FROM orders_id_seq;\" -c \"INSERT INTO orders (customer_id, amount, note) VALUES (1, 10, 'deneme');\"",
+      "output": "pg16 orders_id_seq: 1027640\npg19 orders_id_seq: 1\nERROR:  duplicate key value violates unique constraint \"orders_pkey\"\nDETAIL:  Key (id)=(1) already exists.",
+      "exitCode": 1
+    },
+    "logical-replication/gecis": {
+      "kind": "adim",
+      "command": "while ((docker compose exec pg16 psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pgbench';\") -ne '0') { Start-Sleep -Milliseconds 200 }\n$sw = [Diagnostics.Stopwatch]::StartNew()\n$kaynak = docker compose exec pg16 psql -Atc \"SELECT count(*) || '/' || max(id) FROM orders;\"\ndo { $hedef = docker compose exec pg19 psql -d shop -Atc \"SELECT count(*) || '/' || max(id) FROM orders;\" } while ($hedef -ne $kaynak)\ndocker compose exec pg16 psql -At -o /work/seq_sync.sql -c \"SELECT format('SELECT setval(%L, %s, true);', schemaname || '.' || sequencename, last_value) FROM pg_sequences WHERE last_value IS NOT NULL;\"\ndocker compose exec pg19 psql -d shop -q -f /work/seq_sync.sql\n\"Kaynak ve hedef: $hedef (sayı/son id)\"\n\"Yazma durduktan sonra yeni sunucu hazır: {0:N1} saniye\" -f $sw.Elapsed.TotalSeconds",
+      "output": " setval \n--------\n 100000\n(1 row)\n\n setval  \n---------\n 1149463\n(1 row)\n\nKaynak ve hedef: 1149463/1149463 (sayı/son id)\nYazma durduktan sonra yeni sunucu hazır: 1,0 saniye",
+      "exitCode": 0
+    },
+    "logical-replication/esitlik": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg16 psql -f /work/sql/verify.sql -o /work/before_C.txt\ndocker compose exec pg19 psql -d shop -f /work/sql/verify.sql -o /work/after_C.txt\n$fark = Compare-Object (Get-Content before_C.txt) (Get-Content after_C.txt)\nif ($fark) { $fark } else { \"before_C.txt ve after_C.txt aynı\" }",
+      "output": "before_C.txt ve after_C.txt aynı",
+      "exitCode": 0
+    },
+    "logical-replication/yeni-sunucuda-yuk": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg19 pgbench -n -c 4 -T 15 -f /work/sql/load.sql shop | Select-String \"^tps|failed\"",
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 2991.845212 (without initial connection time)",
+      "exitCode": 0
+    },
+    "logical-replication/temizlik": {
+      "kind": "adim",
+      "command": "docker compose exec pg19 psql -d shop -c \"DROP SUBSCRIPTION up_sub;\"\ndocker compose exec pg16 psql -c \"SELECT count(*) AS kalan_slot FROM pg_replication_slots;\"",
+      "output": "NOTICE:  dropped replication slot \"up_sub\" on publisher\nDROP SUBSCRIPTION\n kalan_slot \n------------\n          0\n(1 row)",
+      "exitCode": 0
+    },
+    "logical-replication/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec pg16 pgbench -n -c 4 -T 60 -f /work/sql/load.sql | Select-String \"^tps|failed\"",
+      "background": true,
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 2491.294354 (without initial connection time)",
+      "exitCode": 0
+    },
+    "bitti-mi/son-durum": {
+      "kind": "kontrol",
+      "command": "docker compose exec pg19 psql -d shop -c \"SELECT current_setting('server_version') AS surum, (SELECT count(*) FROM orders) AS siparis, (SELECT count(*) FROM pg_subscription) AS abonelik;\"",
+      "output": "             surum             | siparis | abonelik \n-------------------------------+---------+----------\n 19.0 (Debian 19.0-2.pgdg13+1) | 1194318 |        0\n(1 row)",
+      "exitCode": 0
+    }
+  }
+}

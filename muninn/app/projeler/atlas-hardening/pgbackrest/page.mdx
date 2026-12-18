@@ -1,0 +1,84 @@
+export const metadata = {
+  title: "pgBackRest ile yedek ve PITR · Atlas Sertleştirme",
+  description: "Atlas Sertleştirme projesinin üçüncü görevi: pgBackRest deposu, WAL arşivinin denetimi, sıkıştırılmış tam yedek, silinen bir tabloyu tek bir restore komutuyla zamanda geri dönerek kurtarmak ve elle yöntemle karşılaştırmak; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-hardening"
+  gorev="pgbackrest"
+  lead="Atlas'ta zamanda geri dönüşü elle yaptın: arşiv komutunu sen yazdın, base backup'ı kopyaladın, recovery ayarlarını dosyaya ekledin. Çalıştı, ama her adım bir insan hatası fırsatı. Bu görevde aynı işi pgBackRest'le yapacak ve iki yöntemi karşılaştıracaksın."
+/>
+
+<Gorev olcut="pgbackrest check başarılı; info çıktısında bir full backup var; silinen payments tablosu tek bir restore komutuyla, silmeden önceki satır sayısıyla geri geldi; iki yöntemi karşılaştıran bir karar notu yazdın.">
+1. `pgbackrest/pgbackrest.conf` yaz: depo `/var/lib/pgbackrest`'te olsun, en fazla iki tam yedek tutulsun, `atlas` adlı stanza'nın veri klasörü db'nin `PGDATA`'sı olsun.
+2. Stanza'yı oluştur, `check` ile arşivin çalıştığını doğrula, bir tam yedek al (süresini ölç) ve `info` ile gör.
+3. Felaket provası: saati ve `payments` satır sayısını not et, `payments` tablosunu sil.
+4. db'yi durdur, `restore` container'ında pgBackRest'le not ettiğin saate geri dön (`--type=time`), db'yi başlat ve satır sayısını doğrula.
+5. `docs/` klasörüne elle yöntem ile pgBackRest'i karşılaştıran kısa bir karar notu yaz.
+</Gorev>
+
+<Dosyalar proje="atlas-hardening" gorev="pgbackrest" />
+
+<Ipucu no={1}>
+pgBackRest'te bir **stanza**, yedeklenen bir PostgreSQL kümesinin adıdır; ayar dosyasında `[atlas]` bölümü onu tanımlar. `stanza-create` depoda o kümenin klasörlerini açar. Bu adımdan önce `archive-push` hata veriyordu; şimdi PostgreSQL bekleyen WAL dosyalarını arşivleyebilir. `check` bir WAL dosyasını zorla arşivletip depoya geldiğini doğrular.
+</Ipucu>
+
+<Ipucu no={2}>
+Geri yükleme sunucu dururken yapılır. Ama resmi imajda PostgreSQL container'ın ana sürecidir: durunca container da durur, içinde komut çalıştıramazsın. Bu yüzden kurulumda, db ile aynı volume'ları ve ayar dosyasını bağlayan tek seferlik bir `restore` servisi tanımladın: `docker compose --profile restore run --rm restore pgbackrest ...`.
+</Ipucu>
+
+<Ipucu no={3}>
+`--delta` veri klasörünü silmek yerine yalnızca yedekten farklı dosyaları değiştirir. `--type=time "--target=..."` geri dönülecek anı, `--target-action=promote` hedefe varınca sunucunun yazılabilir hâle gelmesini söyler. pgBackRest `restore_command` ve hedef ayarlarını `postgresql.auto.conf`'a ve gerekli `recovery.signal` dosyasını kendisi yazar; Atlas'ta bunları elle yapmıştın.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-hardening" yol="pgbackrest/pgbackrest.conf" />
+
+<Adim proje="atlas-hardening" id="pgbackrest/stanza" title="Stanza" />
+
+<Adim proje="atlas-hardening" id="pgbackrest/tam-yedek" title="Tam yedek" caption="Yedek sıkıştırılarak depoya yazıldı. Sürenin çoğu, yedeğin sonunda gereken WAL dosyasının arşivlenmesini beklemek." />
+
+<Adim proje="atlas-hardening" id="pgbackrest/saati-not-et" title="Saat ve satır sayısı" />
+
+<Adim proje="atlas-hardening" id="pgbackrest/felaket" title="Felaket: tablo silindi" />
+
+Sunucuyu durdurmadan önce silme işlemini içeren WAL dosyasının arşive ulaştığından emin ol. `--delta` geri yüklemesi `pg_wal` klasörünü de temizler; o dosya arşivde değilse PostgreSQL hedef saate hiç varamaz.
+
+<Kontrol proje="atlas-hardening" id="pgbackrest/arsivlendi" caption="pg_switch_wal açık WAL dosyasını kapatıp arşive gönderdi; döngü pg_stat_archiver o dosyayı gösterene kadar bekledi." />
+
+<Adim proje="atlas-hardening" id="pgbackrest/geri-don" title="Zamanda geri dön" caption="restore, hedef ayarlarını postgresql.auto.conf'a yazdı. unknown group 'root' uyarısı zararsız: yedekteki bir dosyanın grubu bu container'da yok ve postgres grubuna eşlendi. db açılınca WAL'ı oynattı, silme işleminin commit'inden hemen önce durdu ve timeline 2 başladı." />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-hardening" id="pgbackrest/denetim" caption="check bir WAL dosyasını arşivletti ve depoda buldu. Arşiv çalışmıyorsa yedek de zamanda geri dönüş de çalışmaz; bu komutu yedekten önce ve izleme olarak düzenli çalıştır." />
+
+<Kontrol proje="atlas-hardening" id="pgbackrest/bilgi" caption="66,9 MB'lık veritabanının yedeği depoda 13,3 MB: pgBackRest varsayılan olarak sıkıştırır. wal archive min/max arşivdeki WAL'ın aralığı; ama en eski yedekten önceki WAL kullanılamaz. Geri dönülebilecek aralık, en eski yedeğin wal stop dosyasından max'a kadardır." />
+
+<Kontrol proje="atlas-hardening" id="pgbackrest/dogrula" caption="RTO, tablonun silinmesinden doğrulamaya kadar geçen süre. Bu veri boyutunda Atlas'taki elle yöntemle aynı mertebede; fark süre değil, adımlarda." />
+
+## Karar notu
+
+`docs/` klasörüne kendi notunu yaz. Muninn'in ölçümleriyle bir örnek:
+
+| | Elle (Atlas) | pgBackRest |
+|---|---|---|
+| Arşiv komutu | `test ! -f ... && cp ...`, kendin yazıyorsun | `archive-push`, sıkıştırma ve doğrulama dahil |
+| Yedek | `pg_basebackup`, düz kopya | `backup`, sıkıştırılmış (66,9 MB → 13,3 MB), saklama süresi ayarlı |
+| Arşivi doğrulamak | `pg_stat_archiver`'a bakmak | `check` |
+| Geri dönüş | Kopyala, `recovery.signal` oluştur, ayarları dosyaya ekle, ayrı container'da aç | Tek `restore` komutu |
+| RTO (bu veriyle) | 10 saniye (5 saniyelik sabit bekleme dahil) | 6 saniye (arşivi bekleyerek) |
+| Ek araç | Yok | Bir paket ve bir ayar dosyası |
+
+Bu ölçekte iki yöntem de saniyeler sürüyor. pgBackRest şunları getiriyor: yanlış yapılabilecek adımları tek komuta indirmek, artımlı (incremental) ve fark (differential) yedekleri, paralel çalışma, eski yedeklerin ve WAL'ın otomatik silinmesi ve uzak bir depoya (S3 gibi) yedekleme. Elle yöntem araç gerektirmez ve ne olduğunu öğretir; üretimde bir aracı seçmenin nedeni bir gece yarısı geri dönüşünde daha az karar vermektir.
+
+<Kirilirsa>
+- **`stanza-create` depodaki bilgilerin veritabanıyla eşleşmediğini söylüyor**: depoda başka bir kümeden kalmış bir stanza var. Deneme ortamındaysan `docker compose down -v` ile baştan kur.
+- **`check`: `ERROR: [082]: WAL segment ... was not archived before the 60000ms timeout`**: `archive_command` pgBackRest'i çağırmıyor ya da `archive_mode` kapalı. `SHOW archive_command;` ve db logu.
+- **`restore`: `ERROR: [038]: unable to restore while PostgreSQL is running`**: db hâlâ açık; önce `docker compose stop db`.
+- **db açılmıyor, logda `FATAL:  recovery ended before configured recovery target was reached`**: silme işlemini içeren WAL dosyası arşive ulaşmadan sunucuyu durdurdun. Arşiv kontrolünü atlama.
+- **db açılıyor ama `payments` yok**: hedef saat silme işleminden sonraya düşmüş ya da `--type=time` verilmedi (o zaman WAL'ın sonuna kadar oynatılır). Saati silmeden önce not et.
+- **`ERROR: [075]: unable to find backup set with stop time less than ...`**: hedef saat, en eski yedeğin bitişinden önce. Saati yedek bittikten sonra al.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-hardening" gorev="pgbackrest" />

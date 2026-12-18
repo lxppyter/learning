@@ -1,0 +1,70 @@
+export const metadata = {
+  title: "Kurulum · pgPulse",
+  description: "pgPulse projesinin ilk görevi: düşük bağlantı sınırlı bir PostgreSQL 19 sunucusu, anlık görüntü alan bir toplayıcı container, bir milyon siparişlik veri, pg_stat_statements ve pgstattuple; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="kurulum"
+  lead="Teşhis kitini sınamak için arızası kolay üretilen bir sunucu gerekiyor. Bu görevde bağlantı sınırı bilerek düşük tutulmuş bir sunucu ve ileride geçmişi biriktirecek küçük bir toplayıcı kuracaksın."
+/>
+
+<Gorev olcut="Sunucu çalışıyor, veri yüklü, pg_stat_statements ve pgstattuple uzantıları açık ve max_connections 50.">
+1. `compose.yaml` yaz, içinde iki servis olsun:
+   - `db`: `postgres:19`, `shop` veritabanı, parola `.env`'den, `pg_stat_statements` sunucu açılırken yüklensin, `max_connections` **50** olsun, port `5436`, proje klasörü `/work` olarak bağlansın, bir sağlık kontrolü olsun.
+   - `collector`: aynı imaj, `db` sağlıklı olunca başlasın ve sonsuz bir döngüde `CALL dba.take_snapshot()` çağırıp belirli bir süre uyusun. Süre `SNAPSHOT_SECONDS` değişkeninden gelsin, verilmezse 300 saniye olsun. Hazır verilen `.env.example` tatbikatlar için 10 saniye veriyor.
+2. Yalnızca `db`'yi başlat; toplayıcıyı 3. görevde, çağıracağı prosedür hazır olunca başlatacaksın.
+3. Verilen `sql/00_seed.sql` ile bir milyon sipariş yükle, `orders.customer_id` üzerinde bir indeks aç ve iki uzantıyı oluştur. İndeks, yük betiğinin müşteri siparişlerini sayarken bütün tabloyu taramasını önler.
+</Gorev>
+
+## Hazırlık
+
+Boş bir klasör aç (örneğin `pgpulse`) ve PowerShell'i orada başlat:
+
+```text
+pgpulse/
+├── .env              # parola, repoya girmez
+├── .env.example      # hazır veriliyor
+├── compose.yaml      # bu görevde
+├── sql/              # veri, yük, kontroller ve teşhis sorguları
+├── runbooks/         # her kontrol için ne yapılacağı
+├── incidents/        # arıza postmortem'leri
+├── benchmarks/       # teşhis süreleri
+└── reports/          # günlük rapor
+```
+
+<Adim proje="pgpulse" id="kurulum/hazirlik" title="Klasörler ve .env" caption="Çıktı vermez. .env içindeki parolayı kendininkiyle değiştir." />
+
+<Dosyalar proje="pgpulse" gorev="kurulum" />
+
+<Ipucu no={1}>
+Sunucu ayarlarını `command: postgres -c ayar=değer ...` ile verebilirsin. `depends_on` altında `condition: service_healthy`, toplayıcının sunucu bağlantı kabul edene kadar beklemesini sağlar. Toplayıcı için `entrypoint: ["bash", "-c", "while true; do ...; sleep ...; done"]` yeterli; `psql ... || true`, prosedür henüz yokken döngünün ölmemesini sağlar. [19.3 Bağlantılar ve Kimlik Doğrulama](/bolum/19/3/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Compose dosyasında `${DEĞİŞKEN}` yazarsan onu Compose kendisi, dosyayı okurken doldurur. Değişkeni container'daki bash'in okumasını istiyorsan `$$DEĞİŞKEN` yaz. `${SNAPSHOT_SECONDS:-300}` ise "verilmemişse 300" demektir.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="pgpulse" yol="compose.yaml" />
+
+Tatbikatlar birkaç saniye ile birkaç dakika sürdüğü için `.env`'deki 10 saniye onları geçmişe yakalar. Projeyi bitirip uzun gözleme bıraktığında `.env`'de `SNAPSHOT_SECONDS=300` yap ve `docker compose up -d collector` ile toplayıcıyı yeniden oluştur.
+
+`load.sql` bir pgbench betiği: her işlemde rastgele bir müşteri için bir sipariş ekliyor ve o müşterinin siparişlerini sayıyor. Bütün tatbikatlarda "site trafiği" bu. Veri betiği MigrationGuard'dan geldiği için içinde o projenin `schema_migrations` tablosu ve bir not satırı da var; burada kullanılmıyorlar.
+
+<Adim proje="pgpulse" id="kurulum/baslat" title="Yalnızca db" />
+
+<Adim proje="pgpulse" id="kurulum/veri" title="Veri, indeks ve uzantılar" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="pgpulse" id="kurulum/uzantilar" />
+
+<Kirilirsa>
+- **`ERROR:  pg_stat_statements must be loaded via "shared_preload_libraries"`**: uzantı oluşturuldu ama sunucu `shared_preload_libraries` olmadan başlatılmış; görünümü sorgulayınca bu hatayı alırsın. `command` satırını kontrol et ve `docker compose up -d --force-recreate db`.
+- **Toplayıcı logunda `ERROR:  schema "dba" does not exist` ya da `ERROR:  procedure dba.take_snapshot() does not exist`**: toplayıcıyı 3. görevden önce başlattın (örneğin yalnızca `docker compose up -d` yazarak). Zararsız; prosedür oluşunca kendiliğinden çalışmaya başlar.
+- **`The "POSTGRES_PASSWORD" variable is not set`**: `.env` yok ya da başka bir klasörde.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="kurulum" />

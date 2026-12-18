@@ -1,0 +1,73 @@
+export const metadata = {
+  title: "Bitti mi? · pgPulse",
+  description: "pgPulse projesinin son görevi: normal yükte kırmızı olmadığını ölçmek, tatbikatlardan bir şey kalmadığını doğrulamak ve projenin ölçütlerini tabloya geçirmek; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="bitti-mi"
+  lead="Bir izleme kiti, yalnızca gerçek arızada alarm verdiği sürece işe yarar. Bu son görevde normal yükte kırmızı olmadığını ölçecek, tatbikatlardan geriye bir şey kalmadığını doğrulayacak ve projenin ölçütlerini dolduracaksın."
+/>
+
+<Gorev olcut="Normal yük altındaki görüntülerde CRIT 0; boşta bekleyen işlem yok; ölçüt tablosu dolu.">
+1. Normal yükü çalıştır ve o süredeki görüntülerde CRIT olup olmadığını say. Muninn'in çalıştırması bunu 40 saniyelik yükle yapıyor. Sen `.env`'de `SNAPSHOT_SECONDS=300` yap, toplayıcıyı yeniden oluştur, hafif bir yükle (`pgbench -n -c 2 -R 20 -T 86400 -f /work/sql/load.sql`) 24 saat bırak ve son 24 saate bak. Sınırsız yükü 24 saat açık bırakma: saniyede binlerce satır ekler ve diskini doldurur.
+2. Boşta bekleyen işlem kalmadığını ve kalıcı önlemin yerinde olduğunu doğrula.
+3. Aşağıdaki tabloyu kendi ölçümlerinle doldur.
+</Gorev>
+
+<Ipucu no={1}>
+Son 24 saatteki görüntüler: `WHERE taken_at > now() - interval '24 hours'`. `count(*) FILTER (WHERE status = 'CRIT')` aynı sorguda hem toplamı hem kırmızıları sayar. Toplam sıfırsa CRIT'in sıfır olması bir şey kanıtlamaz: toplayıcı çalışmıyordur.
+</Ipucu>
+
+<Cozum>
+<Adim proje="pgpulse" id="bitti-mi/normal-yuk" title="Normal yük" />
+
+```sql
+SELECT count(*) AS goruntu, count(*) FILTER (WHERE status = 'CRIT') AS crit
+FROM dba.health_history
+WHERE taken_at > now() - interval '40 seconds';
+```
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="pgpulse" id="bitti-mi/kirmizi-yok" caption="Normal yük süresince alınan görüntülerin hiçbirinde kırmızı yok." />
+
+<Kontrol proje="pgpulse" id="bitti-mi/temizlik" caption="idle_in_transaction_session_timeout'u veritabanına koydun; bu oturum yeni açıldığı için ayarı görüyor." />
+
+## Ölçüm tablosu
+
+| Ölçüt | Hedef | Nereden okunur |
+|---|---|---|
+| 12 kontrol | 12/12 çalışıyor | Sağlık kontrolleri görevi, `(12 rows)` |
+| Beş arıza | üretildi ve bulundu | Bağlantı ve kilit, şişme ve açık işlem, sequence görevleri |
+| Arıza teşhisi | her biri 3 dakikanın altında | Kendi `benchmarks/incident-detection-times.csv` dosyan |
+| Günlük rapor | 60 saniyenin altında | Günlük rapor görevi, `Rapor ... saniyede yazıldı` |
+| Normal yükte CRIT | 0 | Bu görev, `crit` kolonu (ve `goruntu` sıfırdan büyük) |
+| Kapasite geriye dönük testi | sapma raporlanmış | Sequence ve kapasite görevi, `sapma_pct` |
+
+Muninn'in ölçümlerinde her arızanın kök nedeni tek bir view'da göründü: bağlantı tükenmesinde `connections_pct`, kilit zincirinde `dba.lock_tree`'nin kökü, açık işlemde `idle_in_tx_sec` ve VACUUM'un "not yet removable" satırı, sequence'te `max_sequence_used_pct`. Teşhis süresi senin hızına bağlı; Muninn'in çalıştırması komutları sırayla otomatik yürüttüğü için bunu ölçmez.
+
+<Ipucu no={2}>
+Üç dakikalık anlatım için şu iskeleti kullan: sorun ("veritabanı yavaş" şikâyetine rastgele bakmak), kurduğun şey (gerekçeli eşikler, geçmiş, sabit bir teşhis sırası), ürettiğin arızalardan biri ve onu bulduğun çıktı, bir de kitin sınırı (kısa veride kapasite tahmini).
+</Ipucu>
+
+<Cozum>
+Örnek bir anlatım:
+
+> Bir PostgreSQL sunucusu için, gerekçeli eşikleri olan 12 sağlık kontrolü ve kendiliğinden biriken bir geçmişle bir teşhis kiti kurdum. Bağlantı tükenmesi, kilit zinciri, şişme, açık bırakılan işlem ve sequence tükenmesini kendim üretip kitle buldum. Örneğin boşta bekleyen tek bir işlemin VACUUM'u nasıl durdurduğunu çıktısıyla gösterebilirim: altı yüz bin ölü satırın hiçbiri silinemedi, işlem kapanınca hepsi silindi. Kapasite tahmininin kısa veride neden yanıldığını da geriye dönük testle ölçtüm.
+
+Bitirmeden önce kontrol listesi:
+
+- [ ] `runbooks/` altında her kontrol için bir dosya ve `yavaslik.md` var.
+- [ ] `incidents/` altında beş postmortem var.
+- [ ] Ölçüm tablosundaki her sayı bir komut çıktısından geliyor.
+- [ ] Repoda `.env` ya da parola yok.
+</Cozum>
+
+<Kirilirsa>
+- **Normal yükte CRIT var**: hangi kontrol olduğuna bak. `max_dead_tuple_pct` ise önceki tatbikattan kalan ölü satırlar olabilir; `VACUUM orders` ve yeniden ölç. `connections_pct` ise başka bir yerden bağlantılar açık kalmıştır.
+- **`kalan_bosta` sıfır değil**: tatbikattaki 1. pencere hâlâ açık; kapat.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="bitti-mi" />

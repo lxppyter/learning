@@ -1,0 +1,62 @@
+export const metadata = {
+  title: "Bitti mi? · Atlas Sertleştirme",
+  description: "Atlas Sertleştirme projesinin son görevi: ölçülmüş sonuçlar, mülakatta anlatılacak hikâye, kontrol listesi ve README ile sunum için öneriler.",
+};
+
+<GorevBaslik
+  proje="atlas-hardening"
+  gorev="bitti-mi"
+  lead="Dört eksik kapandı. Son görevde ölçtüğün sayıları bir araya getirecek, projeyi bir mülakatta ya da README'de anlatılacak hâle getireceksin."
+/>
+
+<Gorev olcut="Aşağıdaki tabloyu kendi ölçümlerinle doldurdun, kontrol listesindeki her maddeyi işaretledin ve README'yi yazdın.">
+1. pgBackRest deposunun son durumuna bak.
+2. Sonuç tablosunu kendi sayılarınla doldur.
+3. Kontrol listesini geç ve README'yi yaz.
+</Gorev>
+
+<Kontrol proje="atlas-hardening" id="bitti-mi/son-durum" caption="Arşiv yedekten sonra da ilerledi (max 08'den 0A'ya): silme işlemini içeren 09 ve sonrası arşivde. Geri dönüşle başlayan timeline 2'nin ilk arşivlenen dosyası 00000002.history; o timeline'ın WAL dosyaları doldukça arşive gelir." />
+
+## Sonuç tablosu
+
+| Ölçüm | Muninn'de |
+|---|---|
+| 40 istemci, sunucu süreci: doğrudan / havuzdan | 40 / 10 |
+| `tps`: doğrudan / havuzdan | 2185 / 1971 (havuz yaklaşık %10 yavaş) |
+| Tam yedek: veritabanı / depoda | 66,9 MB / 13,3 MB |
+| Tam yedek süresi | Yaklaşık 5 saniye |
+| Zamanda geri dönüş RTO'su | 6 saniye, veri kaybı yok |
+| İş kuralları | 1 trigger, 2 prosedür |
+| Yük altında en çok CPU kullanan sorgu | PID'den `pg_stat_activity`'ye bulundu |
+
+## Mülakatta anlat
+
+> Bir e-ticaret veritabanını üretime hazırlarken dört eksiği kapattım. PgBouncer'ı transaction modunda kurdum; 40 istemci sunucuda 40 yerine 10 süreçle hizmet aldı. Bu modun oturum ayarlarını başka istemcilere taşıdığını gösterdim: RLS'in baktığı kiracı ayarı sızıyordu, `SET LOCAL`'e geçtim. Yedeklemeyi pgBackRest'e taşıdım, silinen bir tabloyu tek bir restore komutuyla 6 saniyede geri getirdim ve elle yöntemle karşılaştıran bir karar notu yazdım. Stok ve iptal kurallarını veritabanına koydum; container içinde süreç, disk ve CPU teşhisi yaptım.
+
+Olası sorular:
+
+- **Havuz hızı neden artırmadı?** Sorgu kısa ve CPU'ya bağlıydı; havuz süreç sayısını ve belleği azaltır, yeni bağlantı açma maliyetini kaldırır. Kazancı çok sayıda kısa ömürlü bağlantıda görünür.
+- **Transaction modunda neler bozulur?** Oturum düzeyindeki her şey: `SET`, geçici tablolar, `LISTEN`, oturum düzeyindeki advisory kilitler, SQL'deki `PREPARE`.
+- **Trigger mı CHECK mi?** Tek satırlık bir kural için CHECK: daha kısa, daha hızlı ve planlayıcı onu bilir. Trigger, başka tablolara bakan ya da özel mesaj gereken kurallar için.
+
+## Kontrol listesi
+
+- [ ] PgBouncer önce ve sonra bağlantı sayısı ve `tps` ölçüldü.
+- [ ] Transaction modunda `SET` sızıntısını ve `SET LOCAL` çözümünü gösterebiliyorum.
+- [ ] pgBackRest ile zamanda geri dönüş baştan sona yapıldı; elle yöntemle karşılaştıran not `docs/`'ta.
+- [ ] 1 trigger ve 2 prosedür çalışıyor ve hata durumları denendi.
+- [ ] Container içinde süreç, disk ve CPU teşhisi yapıldı.
+- [ ] Repoda `.env` ya da parola yok; `hedef-saat.txt` gibi üretilmiş dosyalar `.gitignore`'da.
+
+## Sunum
+
+Kaynak runbook bu projeyi portfolyonun sonu olarak görüyor. Her proje README'si için:
+
+- **Tek cümle:** proje ne yapıyor.
+- **Mimari şema:** servisler ve aralarındaki bağlantılar.
+- **Dört ölçülmüş sayı:** bu projede örneğin 40 → 10 süreç, 66,9 → 13,3 MB, 6 saniye RTO, 0 başarısız transaction.
+- **"5 dakikada çalıştır":** klonla, `.env`'i hazırla, komutlar.
+
+Kısa, konuşmasız bir ekran videosu ve her projeden üç mülakat sorusu da hazırla; cevaplar proje dosyalarına işaret etsin. CV'ye yalnızca ölçtüğün sayılarla cümle yaz.
+
+<GorevGezinti proje="atlas-hardening" gorev="bitti-mi" />

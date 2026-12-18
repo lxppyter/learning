@@ -1,0 +1,72 @@
+export const metadata = {
+  title: "2. yol: pg_upgrade · Upgrade Lab",
+  description: "Upgrade Lab projesinin beşinci görevi: pg_upgrade'i --copy ve --link modlarıyla çalıştırmak, ikisinin disk kullanımını ve eski kümeye etkisini görmek, yeni kümeyi başlatıp istatistikleri tamamlamak ve doğrulamak; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="pg-upgrade"
+  lead="pg_upgrade veriyi dökmez: yeni sürümün sistem kataloglarını kurar ve tablo dosyalarını olduğu gibi yeni kümeye taşır. Bu görevde iki taşıma modunu deneyecek, aralarındaki farkı diskte ve eski kümede görecek ve yükseltilmiş kümeyi doğrulayacaksın."
+/>
+
+<Gorev olcut="Her iki mod da &quot;Upgrade Complete&quot; ile bitti; --copy sonrası pg16 hâlâ açılıyor; yükseltilmiş kümenin doğrulama çıktısı before_B.txt ile birebir aynı.">
+1. pg_upgrade'i `--copy` moduyla çalıştır ve süresini ölç.
+2. Eski ve yeni kümenin `base` klasörlerinin diskte ne kadar yer tuttuğuna bak.
+3. pg16'yı başlat, verinin yerinde olduğunu gör ve yeniden durdur.
+4. `/upg/new`'i silip boş kümeyi yeniden kur ve bu kez `--link` moduyla çalıştır. Disk kullanımına yeniden bak.
+5. Yeni kümeyi başlat, istatistikleri topla, doğrulama çıktısını `after_B.txt` dosyasına yaz ve kümeyi durdur.
+6. `before_B.txt` ile `after_B.txt`'yi karşılaştır.
+</Gorev>
+
+<Ipucu no={1}>
+`--copy` tablo dosyalarını kopyalar; eski küme olduğu gibi kalır. `--link` dosyaları kopyalamak yerine hard link kurar: aynı dosya iki klasörden görünür ve diskte bir kez yer tutar. `du`, aynı komutta iki kez gördüğü bir dosyayı yalnızca bir kez sayar. [18.6 PostgreSQL Kümesini Yükseltmek](/bolum/18/6/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+pg_upgrade planlayıcı istatistiklerinin çoğunu yeni kümeye taşır ama hepsini değil. Kümeyi açtıktan sonra `vacuumdb --all --analyze-in-stages --missing-stats-only` eksikleri önce kabaca, sonra ayrıntılı olarak toplar: veritabanı ilk dakikalarda bile kullanılabilir planlara sahip olur. pg_upgrade'in önerdiği ikinci komut (`vacuumdb --all --analyze-only`) bütün istatistikleri baştan toplar; ayrıca `pg_stat_*` görünümlerindeki birikimli istatistikler hiç taşınmaz ve autovacuum ne zaman çalışacağına onlara bakarak karar verir.
+</Ipucu>
+
+<Cozum>
+<Adim proje="upgrade-lab" id="pg-upgrade/kopya" title="--copy" />
+
+<Adim proje="upgrade-lab" id="pg-upgrade/sifirla" title="Boş kümeyi yeniden kur" />
+
+<Adim proje="upgrade-lab" id="pg-upgrade/link" title="--link" />
+
+<Adim proje="upgrade-lab" id="pg-upgrade/yeni-kume" title="Başlat, istatistik, doğrula, durdur" caption="İlk komut eksikleri üç aşamada topladı: istatistik hedefi önce 1, sonra 10, sonra varsayılan (100). İkinci komut bütün tabloları baştan analiz etti; büyük bir veritabanında uzun sürer ama yeni küme ancak bundan sonra eksiksiz istatistiklere sahip olur." />
+
+Modlar:
+
+| Mod | Ne yapar | Geri dönüş |
+|---|---|---|
+| `--copy` (varsayılan) | Dosyaları kopyalar | Eski küme sağlam kalır |
+| `--link` | Hard link kurar; aynı dosya sistemi şart | Yeni küme başlatıldıktan sonra eski küme güvenle kullanılamaz: yedekten dönülür |
+| `--clone` | Dosya sistemi klonu (Linux'ta Btrfs ya da XFS, macOS'ta APFS) | Eski küme sağlam kalır |
+| `--copy-file-range` | `copy_file_range` sistem çağrısıyla kopyalar (Linux, FreeBSD) | Eski küme sağlam kalır |
+| `--swap` | Veri klasörlerini eski kümeden yeni kümeye taşır | Aktarım başladığı anda eski küme bozulur |
+</Cozum>
+
+## Kontrol et
+
+`--copy`'den sonra:
+
+<Kontrol proje="upgrade-lab" id="pg-upgrade/disk-kopya" caption="İki klasör de tam boyutlu: veri iki kez diskte." />
+
+<Kontrol proje="upgrade-lab" id="pg-upgrade/eski-saglam" caption="Eski küme --copy'den etkilenmedi; yükseltme kötü giderse uygulamayı ona geri çevirmek yeterli." />
+
+`--link`'ten sonra:
+
+<Kontrol proje="upgrade-lab" id="pg-upgrade/disk-link" caption="Yeni kümenin base klasörü yalnızca 31 MB görünüyor: bu, yeni sürümün kendi sistem katalogları. Tabloların ve indekslerin dosyaları eski kümeyle ortak; du onları yalnızca ilk klasörde saydı. Veri diskte bir kez duruyor." />
+
+<Kontrol proje="upgrade-lab" id="pg-upgrade/karsilastir" caption="Yükseltilmiş küme birebir aynı veriyi gösteriyor." />
+
+Süreler neredeyse aynı çıktı: bu boyutta pg_upgrade'in zamanının çoğu iki modda da aynı olan katalog işine gidiyor ve tabloların yaklaşık 95 MB'lık dosyalarını kopyalamak saniyenin altında sürüyor. Fark veri büyüdükçe açılır: yüzlerce gigabaytı kopyalamak dakikalar, hatta saatler sürer; hard link kurmak ise dosya sayısına bağlıdır ve saniyeler içinde biter.
+
+<Kirilirsa>
+- **`Upgrade Complete` yerine `Failure, exiting`**: pg_upgrade hangi adımda durduğunu ve log dosyasının yolunu yazar (`/upg/new/pg_upgrade_output.d/...`). Önce `--check`'i yeniden çalıştır.
+- **`--link` ile `could not create hard link ... Invalid cross-device link`**: eski ve yeni küme farklı dosya sistemlerinde. İkisi aynı volume'da olmalı.
+- **Yeni küme başlıyor ama uygulama bağlanamıyor: `Connection refused`**: yeni kümede `listen_addresses` yalnızca `localhost`. pg_upgrade `postgresql.conf` ayarlarını taşımaz; eski kümedeki ayarları kendin aktar.
+- **`no pg_hba.conf entry for host`**: `initdb` yeni kümeye yalnızca yerel bağlantılara izin veren kendi `pg_hba.conf` dosyasını yazdı. Eski kümenin dosyasını kopyala.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="pg-upgrade" />

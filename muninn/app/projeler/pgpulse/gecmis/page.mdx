@@ -1,0 +1,54 @@
+export const metadata = {
+  title: "Geçmişi biriktir · pgPulse",
+  description: "pgPulse projesinin üçüncü görevi: sağlık kontrollerinin ve veritabanı boyutunun düzenli anlık görüntüsünü alan bir prosedür ve onu çağıran küçük bir toplayıcı container; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="gecmis"
+  lead="&quot;Ne zamandan beri yavaş?&quot; sorusunu cevaplamak için şu anı değil geçmişi görmen gerekir. Bu görevde sağlık kontrollerinin ve veritabanı boyutunun düzenli aralıklarla kaydını tutacaksın."
+/>
+
+<Gorev olcut="Toplayıcı çalışıyor; her anlık görüntüde dba.health_history'ye 12 satır ve dba.size_history'ye 1 satır ekleniyor; eski kayıtlar kendiliğinden siliniyor.">
+`sql/20_snapshots.sql` dosyasında:
+
+1. `dba.health_history (taken_at, check_name, status, value)` ve `dba.size_history (taken_at, db_bytes)` tablolarını oluştur; `taken_at` varsayılan olarak `now()` olsun.
+2. `dba.take_snapshot()` prosedürü: `dba.health`'in o anki 12 satırını ve veritabanının boyutunu kaydetsin, 30 günden eski sağlık kayıtlarını ve 90 günden eski boyut kayıtlarını silsin.
+3. Dosyayı çalıştır, sonra `collector` servisini başlat ve birkaç görüntünün biriktiğini gör.
+</Gorev>
+
+<Ipucu no={1}>
+Birkaç INSERT ve DELETE'ten oluşan bir prosedür için PL/pgSQL gerekmez: `CREATE PROCEDURE ... LANGUAGE sql AS $$ ...; ...; $$;` yeterli. Veritabanının boyutu `pg_database_size(current_database())`.
+</Ipucu>
+
+<Ipucu no={2}>
+Temizliği ayrı bir zamanlanmış işe bırakmak yerine prosedürün içine koyarsan, toplayıcı çalıştığı sürece tablolar sınırsız büyümez; unutulacak ikinci bir iş kalmaz.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="pgpulse" yol="sql/20_snapshots.sql" />
+
+<Adim proje="pgpulse" id="gecmis/kur" title="Tablolar ve prosedür" />
+
+<Adim proje="pgpulse" id="gecmis/toplayici" title="Toplayıcıyı başlat" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="pgpulse" id="gecmis/birikti" caption="Toplayıcı .env'deki ayarla 10 saniyede bir görüntü aldı: her görüntüde 12 kontrol ve bir boyut kaydı. Uzun gözlem için ayarlayacağın 300 saniyeyle bir saatte 12 görüntü birikir." />
+
+Toplayıcının ne yaptığını logundan da görebilirsin:
+
+```powershell
+docker compose logs collector --tail 5
+```
+
+Hata yoksa log boştur: `psql -q` başarılı bir `CALL`'da bir şey yazmaz.
+
+<Kirilirsa>
+- **Görüntü sayısı artmıyor**: `docker compose ps` ile toplayıcının çalıştığına bak. Logda `procedure dba.take_snapshot() does not exist` varsa prosedürü oluşturduğun veritabanı ile toplayıcının bağlandığı farklı.
+- **`password authentication failed`**: toplayıcının `PGPASSWORD`'ü `.env`'deki parolayla aynı değil.
+- **Bir görüntüde 12'den az satır**: `dba.health`'te bir kontrol bazen satır döndürmüyor; önceki görevin üçüncü Kırılırsa maddesine bak.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="gecmis" />

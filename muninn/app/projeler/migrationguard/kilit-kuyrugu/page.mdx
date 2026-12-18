@@ -1,0 +1,80 @@
+export const metadata = {
+  title: "Kilit kuyruğu · MigrationGuard",
+  description: "MigrationGuard projesinin ikinci görevi: dört pencereyle açık bir işlemin arkasında bekleyen bir ALTER TABLE'ın bütün trafiği nasıl durdurduğunu görmek, pg_blocking_pids ile teşhis etmek ve lock_timeout ile önlemek; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="kilit-kuyrugu"
+  lead="Bir ALTER TABLE'ın kendisi çoğu zaman milisaniyeler sürer. Siteyi durduran, onun kilidi beklemesidir: beklerken arkasına gelen her sorgu da onun arkasında sıraya girer. Bu görevde o kuyruğu kendin oluşturacaksın."
+/>
+
+<Gorev olcut="Teşhis sorgusu ALTER'ın açık işlemi, SELECT ve INSERT'lerin de ALTER'ı beklediğini gösteriyor; lock_timeout ile ALTER 2 saniyede vazgeçiyor ve SELECT beklemeden dönüyor.">
+Beş PowerShell penceresi aç:
+
+| Pencere | Ne yapacak | Beklenen |
+|---|---|---|
+| Yük | 30 saniyelik pgbench | Saniyede binlerce işlem |
+| 1 | İşlem aç, `orders`'tan bir satır oku ve işlemi açık bırak | Açık kalır |
+| 2 | `ALTER TABLE orders ADD COLUMN x int` | Bekler |
+| 3 | `SELECT count(*) FROM orders WHERE customer_id = 5` | Bu da bekler! |
+| 4 | Kim kimi bekliyor? | Teşhis |
+
+Sonra 1. penceredeki işlemi kapat ve kuyruğun çözüldüğünü gör. Aynı deneyi 2. pencerede önce `SET lock_timeout = '2s'` yazarak tekrarla. Bittiğinde 1. pencereyi kapat ve deneme kolonu `x` kaldıysa sil.
+
+Muninn'in çalıştırmasında yük 30 saniye sürüyor; sen elle yaparken pencereler arasında vaktin olsun diye `-T 120` kullan ya da yükü gerektiğinde yeniden başlat.
+</Gorev>
+
+<Ipucu no={1}>
+Bir `SELECT` bile tablo üzerinde en zayıf kilidi (`ACCESS SHARE`) alır ve işlem bitene kadar tutar. `ALTER TABLE ... ADD COLUMN` ise en güçlüsünü (`ACCESS EXCLUSIVE`) ister ve bu ikisi çakışır. Kilit isteyenler sıraya girer: ALTER'dan sonra gelen bir SELECT, ALTER'ın önüne geçemez. [13.3 Açık Kilitleme](/bolum/13/3/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+`pg_blocking_pids(pid)` bir sürecin hangi süreçleri beklediğini verir. İşlemi açık tutmak için psql'de son komut olarak `SELECT pg_sleep(600)` yazabilirsin. `lock_timeout` bir oturumda kilit beklemenin üst sınırıdır. [19.11 İstemci Bağlantı Varsayılanları](/bolum/19/11/) dersine bak.
+</Ipucu>
+
+<Cozum>
+1, 2 ve 3. pencereler aynı anda çalışıyor:
+
+<Adim proje="migrationguard" id="kilit-kuyrugu/pencere-1" title="1. pencere: açık işlem" caption="Bağlantı kapatılınca açık işlem geri alındı." />
+
+<Adim proje="migrationguard" id="kilit-kuyrugu/pencere-2" title="2. pencere: ALTER TABLE" caption="Kuyruk çözülünce kolon eklendi ve hemen silindi." />
+
+<Adim proje="migrationguard" id="kilit-kuyrugu/pencere-3" title="3. pencere: sıradan bir SELECT" caption="Normalde milisaniyeler süren sorgu, kuyruk çözülene kadar saniyelerce bekledi." />
+
+Kuyruğu çöz. Gerçekte 1. pencerede `ROLLBACK` yazarsın; burada bağlantıyı kapatıyoruz, sonuç aynı:
+
+<Adim proje="migrationguard" id="kilit-kuyrugu/pencere-1-kapat" title="1. pencereyi kapat" />
+
+İkinci tur: 1. pencere yine bir işlem açıyor, 2. pencere bu kez `lock_timeout` ile:
+
+<Adim proje="migrationguard" id="kilit-kuyrugu/tekrar-pencere-1" title="1. pencere: yine açık işlem" caption="Toparlama adımında kapatıldı." />
+
+Deney bitince 1. pencereyi kapat ve `x` kolonu kaldıysa sil. `IF EXISTS` sayesinde komut iki durumda da çalışır:
+
+<Adim proje="migrationguard" id="kilit-kuyrugu/toparla" title="Toparla" />
+</Cozum>
+
+## Kontrol et
+
+4. pencere, kuyruk sürerken:
+
+<Kontrol proje="migrationguard" id="kilit-kuyrugu/pencere-4" caption="ALTER, 1. pencerenin sürecini bekliyor. Yükün INSERT'leri ve 3. penceredeki SELECT ise 1. pencereyi değil ALTER'ı bekliyor: kuyruk bu." />
+
+İkinci tur:
+
+<Kontrol proje="migrationguard" id="kilit-kuyrugu/lock-timeout" caption="Bu kontrolün hata vermesi bekleniyor: ALTER 2 saniye bekledi ve vazgeçti." />
+
+<Kontrol proje="migrationguard" id="kilit-kuyrugu/select-gecti" caption="1. pencerenin işlemi hâlâ açık ama SELECT beklemeden döndü: önünde bekleyen bir ALTER yok." />
+
+Yük, iki tur boyunca:
+
+<Kontrol proje="migrationguard" id="kilit-kuyrugu/yuk" title="Yük penceresi" caption="ALTER kuyruğa girince tps saniyede binlerce işlemden sıfıra indi ve 1. pencere kapatılana kadar orada kaldı. lock_timeout'lu ikinci turda düşüş yalnızca ALTER'ın vazgeçtiği 2 saniyeyle sınırlı. Başarısız işlem yine yok: işlemler hata almadı, yalnızca bekledi; kullanıcı için bu da kesinti demek." />
+
+<Kirilirsa>
+- **ALTER hemen bitti, kuyruk oluşmadı:** 1. penceredeki işlem açık değil. `BEGIN` ile başlattığından ve henüz `COMMIT` ya da `ROLLBACK` yazmadığından emin ol.
+- **Teşhis sorgusu boş:** 2. penceredeki ALTER henüz başlamadı ya da kuyruk çoktan çözüldü.
+- **`ERROR:  canceling statement due to lock timeout`** ilk turda da çıkıyor: oturumda ya da veritabanında `lock_timeout` zaten ayarlı. `SHOW lock_timeout;` ile bak.
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="kilit-kuyrugu" />

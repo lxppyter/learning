@@ -31,29 +31,48 @@ export function Komut({ id, title, caption }: { id: string; title?: string; capt
       </div>
     );
   }
-  const failed = ex.exitCode !== 0;
+  return <CommandFigure command={ex.command} output={ex.output} exitCode={ex.exitCode} title={title} caption={caption} />;
+}
+
+/** The look of every command box: the commands, then the real output. */
+export function CommandFigure({
+  command,
+  output,
+  exitCode,
+  title,
+  caption,
+  label = "Komut",
+}: {
+  command: string;
+  output: string;
+  exitCode: number;
+  title?: string;
+  caption?: string;
+  label?: string;
+}) {
+  const failed = exitCode !== 0;
 
   return (
     <figure className="not-prose my-7 overflow-hidden rounded-lg border border-rule bg-raised">
       <div className="relative border-b border-rule">
         <div className="flex items-center justify-between px-4 pt-3 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
           <span>
-            <span className="text-signal">●</span> Komut
+            <span className="text-signal">●</span> {label}
             {title && <span className="ml-2 tracking-normal normal-case text-[12px] text-pale">{title}</span>}
           </span>
-          <CopyButton text={withoutNotes(ex.command)} label="Tümünü kopyala" />
+          <CopyButton text={withoutNotes(command)} label="Tümünü kopyala" />
         </div>
-        <CommandLines commands={splitCommands(ex.command)} />
+        <CommandLines commands={splitCommands(command)} />
       </div>
 
       <div className="bg-code px-4 py-3">
         <div data-pagefind-ignore className="mb-2 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.18em] text-muted uppercase">
           <span className={failed ? "text-danger" : "text-tk-string"}>{failed ? "✕" : "✓"}</span>
-          PostgreSQL {PG_VERSION} · çıkış kodu {ex.exitCode}
+          PostgreSQL {PG_VERSION} · çıkış kodu {exitCode}
         </div>
-        {ex.output ? (
+        {output ? (
           <pre className="font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap">
-            {ex.output.split("\n").map((line, i) => (
+            {output.split("\n").map((line, i) => (
               <span key={i} className={lineClass(line)}>
                 {line}
                 {"\n"}

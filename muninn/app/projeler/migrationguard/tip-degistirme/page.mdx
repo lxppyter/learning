@@ -1,0 +1,75 @@
+export const metadata = {
+  title: "Tip değiştirme ve backfill · MigrationGuard",
+  description: "MigrationGuard projesinin altıncı görevi: amount kolonunu int'ten numeric(12,2)'ye expand-contract yöntemiyle, çift yazan bir trigger ve kaldığı yerden devam eden parça parça bir backfill ile yük altında değiştirmek; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="tip-degistirme"
+  lead="Tek bir ALTER COLUMN TYPE bütün tabloyu baştan yazar ve bitene kadar tam kilit tutar. Bu görevde aynı değişikliği küçük, geri alınabilir adımlara böleceksin: genişlet, doldur, daralt."
+/>
+
+<Gorev olcut="Yük boyunca başarısız işlem 0; yarıda kesilen backfill kaldığı yerden devam ediyor; sonunda amount numeric(12,2) ve NOT NULL.">
+`orders.amount` kolonunun tipini `int`'ten `numeric(12,2)`'ye çevir; yük bütün görev boyunca açık kalsın. Muninn'in çalıştırmasında yük 45 saniye sürüyor; sen elle yaparken `-T 180` kullan.
+
+1. **Genişlet** (`migrations/005a_expand.up.sql`): `amount_new numeric(12,2)` kolonunu ekle ve bir trigger ile her yeni ya da güncellenen satırda `amount` değerini ona da yaz.
+2. **Doldur** (`sql/backfill.sql`): eski satırlardaki `amount_new` değerlerini 10.000'lik partiler hâlinde dolduran bir prosedür yaz. Her parti ayrı bir transaction olsun ve ilerleme bir tabloda tutulsun.
+3. Backfill'i 3 saniyelik `statement_timeout` ile **yarıda kestir**, ilerlemeye bak, sonra yeniden başlat: baştan değil, kaldığı yerden devam etmeli.
+4. **Daralt** (`migrations/005b_contract.up.sql`): trigger'ı ve eski kolonu kaldır, yeni kolonun adını `amount` yap ve NOT NULL ekle. Bu dosyayı ancak boş kalan satır sayısı 0 olunca çalıştır.
+</Gorev>
+
+<Ipucu no={1}>
+Prosedürler fonksiyonlardan farklı olarak içlerinde `COMMIT` çalıştırabilir; her parti bitince `COMMIT` yazarsan o partinin satırları kalıcı olur ve kilidi bırakılır. `CALL` ile çağrılırlar. [36.4 Kullanıcı Tanımlı Prosedürler](/bolum/36/4/) ve [41.8 İşlem Yönetimi](/bolum/41/8/) derslerine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Kaldığı yerden devam için prosedür her partiden sonra son işlediği `id`'yi bir tabloya yazsın ve başlarken oradan okusun. Partiler arasında `pg_sleep(0.05)` gibi kısa bir bekleme, canlı trafiğin nefes almasını sağlar. Çift yazma için bir `BEFORE INSERT OR UPDATE OF amount` trigger'ı `NEW.amount_new := NEW.amount` yazar. [37.1 Trigger'ın Davranışı](/bolum/37/1/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="migrationguard" yol="migrations/005a_expand.up.sql" />
+
+<Adim proje="migrationguard" id="tip-degistirme/genislet" title="005a: genişlet" />
+
+<Dosya proje="migrationguard" yol="sql/backfill.sql" />
+
+<Adim proje="migrationguard" id="tip-degistirme/backfill-kur" title="Prosedürü kur" />
+
+İlk deneme 3 saniyede kesiliyor. Gerçekte bu, `Ctrl+C`'ye basmak ya da bağlantının kopması olabilir:
+
+<Adim proje="migrationguard" id="tip-degistirme/yarida-kes" title="Yarıda kesilen backfill" />
+
+Yeniden başlat:
+
+<Adim proje="migrationguard" id="tip-degistirme/devam" title="Kaldığı yerden" />
+
+<Dosya proje="migrationguard" yol="migrations/005b_contract.up.sql" />
+
+<Adim proje="migrationguard" id="tip-degistirme/daralt" title="005b: daralt" />
+
+- Daraltma tek bir transaction: kolon silme ve yeniden adlandırma ya birlikte olur ya hiç olmaz. `SET NOT NULL` tabloyu tararken tam kilit tutar; Muninn'in çalıştırmasında bütün daraltma bir saniyeden biraz uzun sürdü ve yük bu sürede bekledi.
+- `SET NOT NULL` burada tabloyu tarar ve bu sürede tam kilit tutar. Çok büyük bir tabloda bunu da önceki görevdeki CHECK yoluyla, daraltmadan önce yap.
+- Erken çalışırsa `SET NOT NULL` hata verir, transaction geri alınır, migration `failed` olarak kalır; veri kaybolmaz.
+</Cozum>
+
+## Kontrol et
+
+Yarıda kesildikten sonra ilerleme:
+
+<Kontrol proje="migrationguard" id="tip-degistirme/ilerleme" caption="Kesilene kadar tamamlanan partiler kalıcı: her biri kendi transaction'ında COMMIT edildi. Prosedür yeniden çağrılınca last_id'den devam etti." />
+
+<Kontrol proje="migrationguard" id="tip-degistirme/bos-kalmadi" caption="Backfill sırasında eklenen yeni siparişleri trigger doldurdu; eskileri backfill." />
+
+<Kontrol proje="migrationguard" id="tip-degistirme/yeni-tip" />
+
+<Kontrol proje="migrationguard" id="tip-degistirme/yuk" title="1. pencere: 45 saniyelik yük" caption="Backfill boyunca tps en kötü anında yaklaşık yarıya indi ama hiç sıfıra inmedi; başarısız işlem yok." />
+
+Neden tek bir `UPDATE orders SET amount_new = amount` değil? Bir milyon satırlık tek transaction, bitene kadar o satırların eski sürümlerini temizlenemez kılar; tablo şişer, replikalar geride kalır ve yarıda kesilirse bütün iş geri alınır.
+
+<Kirilirsa>
+- **`ERROR:  invalid transaction termination`**: prosedürü bir transaction bloğunun içinden (`BEGIN; CALL ...`) çağırdın. İçinde COMMIT olan bir prosedür tek başına çağrılmalı.
+- **005b `failed`, `column "amount" of relation "orders" contains null values`**: backfill bitmeden daralttın. Backfill'i tamamla, aracı yeniden çalıştır.
+- **Backfill hiç ilerlemiyor:** `backfill_progress` tablosunda eski bir deneme kalmış ve `last_id` zaten en büyük `id`'nin üstünde. `DELETE FROM backfill_progress WHERE job = 'amount';`
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="tip-degistirme" />

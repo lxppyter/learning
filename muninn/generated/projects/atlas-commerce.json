@@ -1,0 +1,298 @@
+{
+  "project": "atlas-commerce",
+  "ranAt": "2026-12-17T22:16:53.072Z",
+  "steps": {
+    "kurulum/hazirlik": {
+      "kind": "adim",
+      "command": "New-Item -ItemType Directory -Force initdb, sql | Out-Null\nCopy-Item .env.example .env",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/baslat": {
+      "kind": "adim",
+      "command": "docker compose up -d --wait\ndocker compose exec -u root db chown postgres:postgres /archive /backups",
+      "output": " Volume atlas-commerce_archive Creating \n Volume atlas-commerce_pgdata Creating \n Volume atlas-commerce_backups Creating \n Network atlas-commerce_default Creating \n Volume atlas-commerce_archive Created \n Volume atlas-commerce_pgdata Created \n Volume atlas-commerce_backups Created \n Network atlas-commerce_default Created \n Container atlas-commerce-db-1 Creating \n Container atlas-commerce-db-1 Created \n Container atlas-commerce-db-1 Starting \n Container atlas-commerce-db-1 Started \n Container atlas-commerce-db-1 Waiting \n Container atlas-commerce-db-1 Healthy",
+      "exitCode": 0
+    },
+    "kurulum/surum": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT version();\"",
+      "output": "                                                      version                                                       \n--------------------------------------------------------------------------------------------------------------------\n PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\n(1 row)",
+      "exitCode": 0
+    },
+    "kurulum/replikasyon-rolu": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT rolname, rolreplication FROM pg_roles WHERE rolname = 'replicator';\"",
+      "output": "  rolname   | rolreplication \n------------+----------------\n replicator | t\n(1 row)",
+      "exitCode": 0
+    },
+    "sema-ve-veri/sema": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -f /sql/01_schema.sql",
+      "output": "CREATE TABLE\nCREATE TABLE\nCREATE TABLE\nDO\nCREATE TABLE\nCREATE TABLE",
+      "exitCode": 0
+    },
+    "sema-ve-veri/veri": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -v n=200000 -f /sql/02_seed.sql",
+      "output": "INSERT 0 3\nINSERT 0 30000\nINSERT 0 200000\nINSERT 0 133333\nANALYZE",
+      "exitCode": 0
+    },
+    "sema-ve-veri/kisit": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"INSERT INTO payments (tenant_id, order_id, order_created_at, amount) VALUES (1, 1, now(), -5);\"",
+      "output": "ERROR:  new row for relation \"payments\" violates check constraint \"payments_amount_check\"\nDETAIL:  Failing row contains (133334, 1, 1, 2026-12-17 22:11:42.202828+00, -5.00).",
+      "exitCode": 1
+    },
+    "sema-ve-veri/budama": {
+      "kind": "kontrol",
+      "command": "$ay = (Get-Date).AddMonths(-3)\n$bas = $ay.ToString(\"yyyy-MM-01\")\n$son = $ay.AddMonths(1).ToString(\"yyyy-MM-01\")\ndocker compose exec db psql -U postgres -d atlas -c \"EXPLAIN SELECT count(*) FROM orders WHERE created_at >= '$bas' AND created_at < '$son';\"",
+      "output": "                                                                         QUERY PLAN                                                                         \n------------------------------------------------------------------------------------------------------------------------------------------------------------\n Aggregate  (cost=444.70..444.71 rows=1 width=8)\n   ->  Seq Scan on orders_2026_09 orders  (cost=0.00..403.32 rows=16552 width=0)\n         Filter: ((created_at >= '2026-09-01 00:00:00+00'::timestamp with time zone) AND (created_at < '2026-10-01 00:00:00+00'::timestamp with time zone))\n(3 rows)",
+      "exitCode": 0
+    },
+    "guvenlik/roller": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -f /sql/03_roles.sql",
+      "output": "CREATE ROLE\nCREATE ROLE\nCREATE ROLE\nGRANT\nGRANT\nGRANT\nGRANT\nALTER TABLE\nCREATE POLICY\nCREATE POLICY\nCREATE FUNCTION\nCREATE TRIGGER",
+      "exitCode": 0
+    },
+    "guvenlik/sema-yetkisi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U app_rw -d atlas -c \"CREATE TABLE deneme(id int);\"",
+      "output": "ERROR:  permission denied for schema public\nLINE 1: CREATE TABLE deneme(id int);\n                     ^",
+      "exitCode": 1
+    },
+    "guvenlik/kiraci-ayrimi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U app_rw -d atlas -c \"SET app.tenant_id = 1\" -c \"SELECT count(*) AS baska_kiraci FROM orders WHERE tenant_id = 2\" -c \"SELECT count(DISTINCT tenant_id) AS gorunen_kiraci FROM orders\" -c \"RESET app.tenant_id\" -c \"SELECT count(*) AS kiracisiz FROM orders\"",
+      "output": "SET\n baska_kiraci \n--------------\n            0\n(1 row)\n\n gorunen_kiraci \n----------------\n              1\n(1 row)\n\nRESET\n kiracisiz \n-----------\n         0\n(1 row)",
+      "exitCode": 0
+    },
+    "guvenlik/rapor-rolu": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U reporting_ro -d atlas -c \"SELECT count(DISTINCT tenant_id) AS gorunen_kiraci FROM orders\"",
+      "output": " gorunen_kiraci \n----------------\n              3\n(1 row)",
+      "exitCode": 0
+    },
+    "guvenlik/temp-tablo-hilesi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U app_rw -d atlas -c \"CREATE TEMP TABLE audit_log (table_name text, op text, row_data jsonb)\" -c \"SET app.tenant_id = 1\" -c \"UPDATE orders SET status = 'paid' WHERE id = (SELECT min(id) FROM orders)\" -c \"SELECT count(*) AS sahte_tabloya_yazilan FROM pg_temp.audit_log\"",
+      "output": "CREATE TABLE\nSET\nUPDATE 1\n sahte_tabloya_yazilan \n-----------------------\n                     0\n(1 row)",
+      "exitCode": 0
+    },
+    "guvenlik/denetim": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U app_rw -d atlas -c \"SET app.tenant_id = 1\" -c \"UPDATE orders SET status = 'paid' WHERE id = (SELECT min(id) FROM orders)\"\ndocker compose exec db psql -U postgres -d atlas -c \"SELECT op, changed_by, changed_at FROM audit_log ORDER BY id DESC LIMIT 1;\"",
+      "output": "SET\nUPDATE 1\n   op   | changed_by |          changed_at           \n--------+------------+-------------------------------\n UPDATE | app_rw     | 2026-12-17 22:11:45.086413+00\n(1 row)",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/mantiksal-yedek": {
+      "kind": "adim",
+      "command": "docker compose exec db pg_dump -U postgres -Fc -d atlas -f /backups/atlas.dump\ndocker compose exec db ls -lh /backups/atlas.dump",
+      "output": "-rw-r--r-- 1 root root 6.3M Dec 17 22:11 /backups/atlas.dump",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/arsiv": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -c \"SELECT archived_count, last_archived_wal, failed_count, (last_failed_time IS NULL OR last_archived_time > last_failed_time) AS saglikli FROM pg_stat_archiver;\"",
+      "output": " archived_count |    last_archived_wal     | failed_count | saglikli \n----------------+--------------------------+--------------+----------\n              5 | 000000010000000000000005 |            0 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/fiziksel-yedek": {
+      "kind": "adim",
+      "command": "docker compose exec -u postgres db pg_basebackup -U postgres -D /backups/base -X stream -c fast\ndocker compose exec db ls /backups/base",
+      "output": "backup_label\nbackup_manifest\nbase\nglobal\npg_commit_ts\npg_dynshmem\npg_hba.conf\npg_hosts.conf\npg_ident.conf\npg_logical\npg_multixact\npg_notify\npg_replslot\npg_serial\npg_snapshots\npg_stat\npg_stat_tmp\npg_subtrans\npg_tblspc\npg_twophase\nPG_VERSION\npg_wal\npg_xact\npostgresql.auto.conf\npostgresql.conf",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/saati-not-et": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -At -c \"SELECT now()\" | Set-Content hedef-saat.txt\ndocker compose exec db psql -U postgres -d atlas -At -c \"SELECT count(*) FROM payments\" | Set-Content odeme-sayisi.txt\nGet-Content hedef-saat.txt, odeme-sayisi.txt",
+      "output": "2026-12-17 22:11:48.920519+00\n133333",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/felaket": {
+      "kind": "adim",
+      "command": "Get-Date -Format o | Set-Content felaket-zamani.txt\ndocker compose exec db psql -U postgres -d atlas -c \"DROP TABLE payments;\" -c \"SELECT pg_switch_wal();\"",
+      "output": "DROP TABLE\n pg_switch_wal \n---------------\n 0/0801AA50\n(1 row)",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/geri-don": {
+      "kind": "adim",
+      "command": "Start-Sleep -Seconds 5\n$hedef = Get-Content hedef-saat.txt\ndocker compose exec -u postgres db bash -c \"cp -a /backups/base /backups/restore && touch /backups/restore/recovery.signal\"\n@\"\nrestore_command = 'cp /archive/%f %p'\nrecovery_target_time = '$hedef'\nrecovery_target_action = 'promote'\narchive_mode = off\n\"@ -replace \"`r\", \"\" | docker compose exec -T -u postgres db bash -c \"cat >> /backups/restore/postgresql.auto.conf\"\ndocker compose --profile pitr up -d --wait pitr\ndocker compose logs pitr | Select-String \"starting point-in-time recovery|recovery stopping before|selected new timeline|ready to accept\"",
+      "output": " Container atlas-commerce-pitr-1 Creating \n Container atlas-commerce-pitr-1 Created \n Container atlas-commerce-pitr-1 Starting \n Container atlas-commerce-pitr-1 Started \n Container atlas-commerce-pitr-1 Waiting \n Container atlas-commerce-pitr-1 Healthy \n\npitr-1  | 2026-12-17 22:11:56.438 UTC [18] LOG:  starting point-in-time recovery to 2026-12-17 22:11:48.920519+00\npitr-1  | 2026-12-17 22:11:56.458 UTC [1] LOG:  database system is ready to accept read-only connections\npitr-1  | 2026-12-17 22:11:56.461 UTC [18] LOG:  recovery stopping before commit of transaction 751, time 2026-12-17 22\n:11:49.630072+00\npitr-1  | 2026-12-17 22:11:56.491 UTC [18] LOG:  selected new timeline ID: 2\npitr-1  | 2026-12-17 22:11:56.545 UTC [1] LOG:  database system is ready to accept connections",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/dogrula": {
+      "kind": "kontrol",
+      "command": "$once = Get-Content odeme-sayisi.txt\n$sonra = docker compose exec pitr psql -U postgres -d atlas -At -c \"SELECT count(*) FROM payments\"\n\"Silmeden önce: $once ödeme. Geri dönüşten sonra: $sonra ödeme.\"\nif ($once -eq $sonra) { \"Sayılar aynı: veri kaybı yok.\" } else { \"Sayılar FARKLI.\" }\n\"RTO: {0:N0} saniye\" -f ((Get-Date) - [datetime](Get-Content felaket-zamani.txt)).TotalSeconds",
+      "output": "Silmeden önce: 133333 ödeme. Geri dönüşten sonra: 133333 ödeme.\nSayılar aynı: veri kaybı yok.\nRTO: 10 saniye",
+      "exitCode": 0
+    },
+    "yedekleme-ve-pitr/temizle": {
+      "kind": "adim",
+      "command": "docker compose --profile pitr rm -sf pitr\ndocker compose exec -u postgres db rm -rf /backups/restore",
+      "output": " Container atlas-commerce-pitr-1 Stopping \n Container atlas-commerce-pitr-1 Stopped \nGoing to remove atlas-commerce-pitr-1\n Container atlas-commerce-pitr-1 Removing \n Container atlas-commerce-pitr-1 Removed",
+      "exitCode": 0
+    },
+    "performans/hazirla": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"CREATE EXTENSION pg_stat_statements;\"",
+      "output": "CREATE EXTENSION",
+      "exitCode": 0
+    },
+    "performans/once-olc": {
+      "kind": "adim",
+      "command": "foreach ($q in 1..5) {\n  docker compose exec db bash -c \"rm -f /tmp/q${q}_once.*\"\n  docker compose exec -w /tmp db pgbench -U postgres -n -c 8 -T 20 -f /sql/q$q.sql -l --log-prefix=q${q}_once atlas | Select-String \"^tps\"\n  docker compose exec -w /tmp db bash /sql/p95.sh q${q}_once\n}",
+      "output": "\ntps = 1735.558202 (without initial connection time)\nq1_once p95: 5.73 ms (34692 işlem)\ntps = 3360.778927 (without initial connection time)\nq2_once p95: 2.82 ms (67168 işlem)\ntps = 310.409795 (without initial connection time)\nq3_once p95: 32.22 ms (6210 işlem)\ntps = 1670.990601 (without initial connection time)\nq4_once p95: 5.69 ms (33401 işlem)\ntps = 1389.822672 (without initial connection time)\nq5_once p95: 7.16 ms (27781 işlem)",
+      "exitCode": 0
+    },
+    "performans/plan-once": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"EXPLAIN (ANALYZE, BUFFERS) SELECT count(*), sum(total) FROM orders WHERE tenant_id = 1 AND created_at >= now() - interval '30 days';\"",
+      "output": "                                                               QUERY PLAN                                                               \n----------------------------------------------------------------------------------------------------------------------------------------\n Aggregate  (cost=4907.96..4907.97 rows=1 width=40) (actual time=4.052..4.053 rows=1.00 loops=1)\n   Buffers: shared hit=242\n   ->  Append  (cost=0.29..4880.35 rows=5523 width=6) (actual time=0.010..3.520 rows=5537.00 loops=1)\n         Buffers: shared hit=242\n         Subplans Removed: 11\n         ->  Seq Scan on orders_2026_11 orders_1  (cost=0.00..482.56 rows=2407 width=6) (actual time=0.009..2.068 rows=2433.00 loops=1)\n               Filter: ((tenant_id = 1) AND (created_at >= (now() - '30 days'::interval)))\n               Rows Removed by Filter: 13995\n               Buffers: shared hit=154\n         ->  Seq Scan on orders_2026_12 orders_2  (cost=0.00..274.26 rows=3104 width=6) (actual time=0.008..1.091 rows=3104.00 loops=1)\n               Filter: ((tenant_id = 1) AND (created_at >= (now() - '30 days'::interval)))\n               Rows Removed by Filter: 6209\n               Buffers: shared hit=88\n         ->  Seq Scan on orders_2027_01 orders_3  (cost=0.00..0.00 rows=1 width=16) (actual time=0.006..0.006 rows=0.00 loops=1)\n               Filter: ((tenant_id = 1) AND (created_at >= (now() - '30 days'::interval)))\n Planning:\n   Buffers: shared hit=840\n Planning Time: 1.793 ms\n Execution Time: 4.115 ms\n(19 rows)",
+      "exitCode": 0
+    },
+    "performans/indeks": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"CREATE INDEX ON orders (tenant_id, created_at) INCLUDE (total);\" -c \"VACUUM (ANALYZE) orders;\"",
+      "output": "CREATE INDEX\nVACUUM",
+      "exitCode": 0
+    },
+    "performans/sonra-olc": {
+      "kind": "adim",
+      "command": "foreach ($q in 1..5) {\n  docker compose exec db bash -c \"rm -f /tmp/q${q}_sonra.*\"\n  docker compose exec -w /tmp db pgbench -U postgres -n -c 8 -T 20 -f /sql/q$q.sql -l --log-prefix=q${q}_sonra atlas | Select-String \"^tps\"\n  docker compose exec -w /tmp db bash /sql/p95.sh q${q}_sonra\n}",
+      "output": "\ntps = 4727.569575 (without initial connection time)\nq1_sonra p95: 1.98 ms (94484 işlem)\ntps = 4992.709552 (without initial connection time)\nq2_sonra p95: 1.92 ms (99783 işlem)\ntps = 13967.324558 (without initial connection time)\nq3_sonra p95: 0.71 ms (279123 işlem)\ntps = 3177.436553 (without initial connection time)\nq4_sonra p95: 2.95 ms (63505 işlem)\ntps = 4312.517253 (without initial connection time)\nq5_sonra p95: 2.24 ms (86190 işlem)",
+      "exitCode": 0
+    },
+    "performans/plan-sonra": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"EXPLAIN (ANALYZE, BUFFERS) SELECT count(*), sum(total) FROM orders WHERE tenant_id = 1 AND created_at >= now() - interval '30 days';\"",
+      "output": "                                                                                            QUERY PLAN                                                                                             \n---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n Aggregate  (cost=333.43..333.44 rows=1 width=40) (actual time=1.621..1.625 rows=1.00 loops=1)\n   Buffers: shared hit=33\n   ->  Append  (cost=0.29..305.82 rows=5522 width=6) (actual time=0.035..1.137 rows=5537.00 loops=1)\n         Buffers: shared hit=33\n         Subplans Removed: 11\n         ->  Index Only Scan using orders_2026_11_tenant_id_created_at_total_idx on orders_2026_11 orders_1  (cost=0.29..100.41 rows=2406 width=6) (actual time=0.035..0.320 rows=2433.00 loops=1)\n               Index Cond: ((tenant_id = 1) AND (created_at >= (now() - '30 days'::interval)))\n               Heap Fetches: 0\n               Index Searches: 1\n               Buffers: shared hit=15\n         ->  Index Only Scan using orders_2026_12_tenant_id_created_at_total_idx on orders_2026_12 orders_2  (cost=0.29..126.37 rows=3104 width=6) (actual time=0.046..0.470 rows=3104.00 loops=1)\n               Index Cond: ((tenant_id = 1) AND (created_at >= (now() - '30 days'::interval)))\n               Heap Fetches: 0\n               Index Searches: 1\n               Buffers: shared hit=18\n         ->  Seq Scan on orders_2027_01 orders_3  (cost=0.00..0.00 rows=1 width=16) (actual time=0.007..0.007 rows=0.00 loops=1)\n               Filter: ((tenant_id = 1) AND (created_at >= (now() - '30 days'::interval)))\n Planning:\n   Buffers: shared hit=1124\n Planning Time: 2.263 ms\n Execution Time: 1.695 ms\n(21 rows)",
+      "exitCode": 0
+    },
+    "performans/en-pahali": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT calls, round(mean_exec_time::numeric, 2) AS ort_ms, left(query, 60) AS sorgu FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 5;\"",
+      "output": " calls  | ort_ms |                            sorgu                             \n--------+--------+--------------------------------------------------------------\n  96906 |   2.67 | SELECT status, count(*) FROM orders                         +\n        |        | WHERE tenant_id = $1 AND\n 129176 |   1.87 | SELECT count(*), sum(total) FROM orders                     +\n        |        | WHERE tenant_id = $1\n 113971 |   1.99 | SELECT avg(total) FROM orders                               +\n        |        | WHERE tenant_id = $1                                        +\n        |        |   AND cre\n 166951 |   1.22 | SELECT date_trunc($1, created_at) AS gun, sum(total) AS ciro\n 285333 |   0.57 | SELECT id, created_at, total FROM orders                    +\n        |        | WHERE tenant_id = $\n(5 rows)",
+      "exitCode": 0
+    },
+    "performans/kullanilmayan": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT s.relname, s.indexrelname, s.idx_scan FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary ORDER BY 1, 2;\"",
+      "output": " relname | indexrelname | idx_scan \n---------+--------------+----------\n(0 rows)",
+      "exitCode": 0
+    },
+    "performans/yazma-indeksli": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -U postgres -n -c 8 -T 20 -f /sql/w1.sql atlas | Select-String \"^tps\"",
+      "output": "\ntps = 5696.846694 (without initial connection time)",
+      "exitCode": 0
+    },
+    "performans/yazma-indekssiz": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"DROP INDEX orders_tenant_id_created_at_total_idx;\"\ndocker compose exec db pgbench -U postgres -n -c 8 -T 20 -f /sql/w1.sql atlas | Select-String \"^tps\"\ndocker compose exec db psql -U postgres -d atlas -c \"CREATE INDEX ON orders (tenant_id, created_at) INCLUDE (total);\"",
+      "output": "DROP INDEX\n\ntps = 5639.464391 (without initial connection time)\nCREATE INDEX",
+      "exitCode": 0
+    },
+    "replika-ve-failover/baslat": {
+      "kind": "adim",
+      "command": "docker compose --profile replica up -d --wait replica",
+      "output": " Container atlas-commerce-db-1 Running \n Volume atlas-commerce_replicadata Creating \n Volume atlas-commerce_replicadata Created \n Container atlas-commerce-replica-1 Creating \n Container atlas-commerce-replica-1 Created \n Container atlas-commerce-db-1 Waiting \n Container atlas-commerce-db-1 Healthy \n Container atlas-commerce-replica-1 Starting \n Container atlas-commerce-replica-1 Started \n Container atlas-commerce-replica-1 Waiting \n Container atlas-commerce-db-1 Waiting \n Container atlas-commerce-db-1 Healthy \n Container atlas-commerce-replica-1 Healthy",
+      "exitCode": 0
+    },
+    "replika-ve-failover/akis": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -c \"SELECT client_addr, state, sync_state FROM pg_stat_replication;\"",
+      "output": " client_addr |   state   | sync_state \n-------------+-----------+------------\n 172.18.0.3  | streaming | async\n(1 row)",
+      "exitCode": 0
+    },
+    "replika-ve-failover/gecikme": {
+      "kind": "kontrol",
+      "command": "foreach ($i in 1..5) {\n  docker compose exec db psql -U postgres -At -c \"SELECT now()::time(0), state, replay_lag FROM pg_stat_replication;\"\n  Start-Sleep -Seconds 2\n}",
+      "output": "22:16:19|streaming|00:00:00.001122\n22:16:22|streaming|00:00:00.001238\n22:16:24|streaming|00:00:00.002056\n22:16:26|streaming|00:00:00.001444\n22:16:28|streaming|00:00:00.009832",
+      "exitCode": 0
+    },
+    "replika-ve-failover/salt-okunur": {
+      "kind": "kontrol",
+      "command": "docker compose exec replica psql -U postgres -d atlas -c \"CREATE TABLE x(id int);\"",
+      "output": "ERROR:  cannot execute CREATE TABLE in a read-only transaction",
+      "exitCode": 1
+    },
+    "replika-ve-failover/failover": {
+      "kind": "kontrol",
+      "command": "$bas = Get-Date\ndocker compose stop db\ndocker compose exec replica psql -U postgres -c \"SELECT pg_promote();\"\ndocker compose exec replica psql -U postgres -d atlas -c \"SELECT pg_is_in_recovery();\"\n\"Failover süresi: {0:N1} saniye\" -f ((Get-Date) - $bas).TotalSeconds",
+      "output": " Container atlas-commerce-db-1 Stopping \n Container atlas-commerce-db-1 Stopped \n pg_promote \n------------\n t\n(1 row)\n\n pg_is_in_recovery \n-------------------\n f\n(1 row)\n\nFailover süresi: 1,2 saniye",
+      "exitCode": 0
+    },
+    "replika-ve-failover/toparla": {
+      "kind": "adim",
+      "command": "docker compose --profile replica rm -sf replica\ndocker volume rm \"$((docker compose config --format json | ConvertFrom-Json).name)_replicadata\"\ndocker compose up -d --wait db",
+      "output": " Container atlas-commerce-replica-1 Stopping \n Container atlas-commerce-replica-1 Stopped \nGoing to remove atlas-commerce-replica-1\n Container atlas-commerce-replica-1 Removing \n Container atlas-commerce-replica-1 Removed \natlas-commerce_replicadata\n Container atlas-commerce-db-1 Starting \n Container atlas-commerce-db-1 Started \n Container atlas-commerce-db-1 Waiting \n Container atlas-commerce-db-1 Healthy",
+      "exitCode": 0
+    },
+    "replika-ve-failover/yazma-yuku": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -U postgres -n -c 8 -T 12 -f /sql/w1.sql atlas | Select-String \"^tps\"",
+      "background": true,
+      "output": "\ntps = 5181.314727 (without initial connection time)",
+      "exitCode": 0
+    },
+    "uc-ariza/teshis": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT pid, pg_blocking_pids(pid) AS bekledigi, state, left(query, 50) AS sorgu FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;\"",
+      "output": " pid | bekledigi | state  |                      sorgu                      \n-----+-----------+--------+-------------------------------------------------\n  57 | {50}      | active | UPDATE customers SET email = email WHERE id = 1\n(1 row)",
+      "exitCode": 0
+    },
+    "uc-ariza/sonlandir": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT pid, pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid IN (SELECT unnest(pg_blocking_pids(pid)) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0);\"",
+      "output": " pid | pg_terminate_backend \n-----+----------------------\n  50 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "uc-ariza/kacagi-bul": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT pid, now() - query_start AS sure, left(query, 45) AS sorgu FROM pg_stat_activity WHERE state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid() ORDER BY query_start LIMIT 1;\"",
+      "output": " pid |      sure       |                  sorgu                   \n-----+-----------------+------------------------------------------\n  86 | 00:00:02.998457 | SELECT count(*) FROM orders a, orders b;\n(1 row)",
+      "exitCode": 0
+    },
+    "uc-ariza/iptal": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT pid, pg_cancel_backend(pid) FROM pg_stat_activity WHERE state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND query LIKE '%orders a, orders b%';\"",
+      "output": " pid | pg_cancel_backend \n-----+-------------------\n  86 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "uc-ariza/kalici-onlem": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"ALTER ROLE reporting_ro SET statement_timeout = '30s';\"",
+      "output": "ALTER ROLE",
+      "exitCode": 0
+    },
+    "uc-ariza/sisme": {
+      "kind": "adim",
+      "command": "$bolum = \"orders_\" + (Get-Date).AddMonths(-3).ToString(\"yyyy_MM\")\n$olc = \"SELECT n_live_tup, n_dead_tup, pg_size_pretty(pg_total_relation_size('$bolum')) AS boyut FROM pg_stat_user_tables WHERE relname = '$bolum';\"\ndocker compose exec db psql -U postgres -d atlas -c $olc\ndocker compose exec db psql -U postgres -d atlas -c \"UPDATE $bolum SET status = status;\"\ndocker compose exec db psql -U postgres -d atlas -c $olc\ndocker compose exec db psql -U postgres -d atlas -c \"VACUUM $bolum;\"\ndocker compose exec db psql -U postgres -d atlas -c $olc",
+      "output": " n_live_tup | n_dead_tup |  boyut  \n------------+------------+---------\n      16555 |          0 | 2480 kB\n(1 row)\n\nUPDATE 16555\n n_live_tup | n_dead_tup |  boyut  \n------------+------------+---------\n      16555 |      16555 | 4872 kB\n(1 row)\n\nVACUUM\n n_live_tup | n_dead_tup |  boyut  \n------------+------------+---------\n      16555 |          0 | 4872 kB\n(1 row)",
+      "exitCode": 0
+    },
+    "uc-ariza/kilidi-tut": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"BEGIN\" -c \"UPDATE customers SET email = email WHERE id = 1\" -c \"SELECT pg_sleep(600)\"",
+      "background": true,
+      "output": "BEGIN\nUPDATE 1\nFATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.\nconnection to server was lost",
+      "exitCode": 2
+    },
+    "uc-ariza/bekleyen": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"UPDATE customers SET email = email WHERE id = 1\"",
+      "background": true,
+      "output": "UPDATE 1",
+      "exitCode": 0
+    },
+    "uc-ariza/kacak-sorgu": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -U postgres -d atlas -c \"SELECT count(*) FROM orders a, orders b;\"",
+      "background": true,
+      "output": "ERROR:  canceling statement due to user request",
+      "exitCode": 1
+    }
+  }
+}

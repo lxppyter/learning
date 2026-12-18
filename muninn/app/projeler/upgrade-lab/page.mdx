@@ -1,0 +1,44 @@
+export const metadata = {
+  title: "Upgrade Lab",
+  description: "Uygulamalı proje: yük altındaki bir PostgreSQL 16'yı pg_dump, pg_upgrade ve logical replication ile 19'a taşımak; her yolda ölçülmüş kesinti, birebir doğrulama ve gerçekten prova edilmiş bir geri dönüş. Her adım gerçek çıktılarla.",
+};
+
+<ProjeBaslik proje="upgrade-lab" />
+
+<Senaryo>
+Şirketin veritabanı hâlâ PostgreSQL 16'da ve yöneticin 19'a geçmenin vaktinin geldiğini söylüyor. İlk sorusu da şu: "Site ne kadar kapalı kalacak?" Bu soruya tahminle değil ölçümle cevap vermek istiyorsun. Bu projede aynı veritabanını üç farklı yolla 19'a taşıyacak, her yolun kesintisini ölçecek ve işler ters giderse nasıl geri döneceğini gerçekten deneyeceksin.
+</Senaryo>
+
+## Bitince elinde ne olacak?
+
+- **Üç yükseltme yolu**, her biri gerçekten çalıştırılmış: pg_dump, pg_upgrade ve logical replication.
+- **Ölçülmüş kesinti süreleri** ve her yolda önceki ve sonraki doğrulama çıktılarının birebir eşleştiğinin kanıtı.
+- **Prova edilmiş bir geri dönüş:** eski kümenin artık açılmadığı bir anda yedekten dönüş, süresiyle.
+- **Bir karar tablosu:** hangi durumda hangi yolu seçeceğin, kendi ölçümlerinle.
+
+## Önce bunu bil: üç yol
+
+Major sürüm değişince veri dosyalarının iç biçimi değişebilir; PostgreSQL 19, 16'nın veri klasörünü doğrudan açamaz. Bu yüzden veriyi bir yolla yeni sürüme taşımak gerekir.
+
+| Yol | Nasıl | Kesinti | Ne zaman |
+|---|---|---|---|
+| **pg_dump** | Veriyi döker, yeni sunucuya yükler | Döküm ve yükleme boyunca yazma durur | Küçük veri; en basit ve en güvenli |
+| **pg_upgrade** | Sistem kataloglarını yeniden kurar, veri dosyalarını kopyalar ya da bağlar | Dakikalar; `--link` ile çok daha kısa | Aynı makine, kısa bir bakım penceresi |
+| **Logical replication** | Yeni sunucu eskisini canlı takip eder, sonra geçilir | Saniyeler | Kesintinin neredeyse sıfır olması gerekiyorsa |
+
+Fiziksel (streaming) replikasyon sürüm yükseltmede kullanılamaz: primary ve standby aynı major sürümde olmalıdır. Aynı sürümde sunucu taşımak için kullanılır; bunu Atlas Commerce projesinin [replika ve failover görevinde](/projeler/atlas-commerce/replika-ve-failover/) yaptın.
+
+## Başlamadan önce
+
+- **Docker Desktop** açık olmalı. Komutları proje klasöründe **PowerShell**'de çalıştıracaksın.
+- pg_upgrade için bir Docker imajı derleyeceksin; ilk derleme internetten paket indirir ve birkaç dakika sürebilir.
+- Veri ve yük dosyaları MigrationGuard projesindekilerle aynı. Kaynak runbook iki milyon sipariş kullanıyor; burada bir milyon, görevler kısa sürsün diye.
+- Komut çıktılarındaki ölçümler Muninn'in kendi bilgisayarından. Seninkiler farklı olacak.
+
+## Görevler
+
+<GorevListesi proje="upgrade-lab" />
+
+## Önce bunları oku
+
+<OnceOku proje="upgrade-lab" />

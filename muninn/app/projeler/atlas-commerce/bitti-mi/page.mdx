@@ -1,0 +1,55 @@
+export const metadata = {
+  title: "Bitti mi? · Atlas Commerce",
+  description: "Atlas Commerce projesinin son görevi: ölçümleri tek tabloda toplamak, ortamı silip sıfırdan kurmak, ana arızayı yeniden üretmek ve projeyi üç dakikada anlatmak.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="bitti-mi"
+  lead="Bir proje, çalıştığı gün değil, başka biri onu dosyalardan yeniden kurabildiği ve sen ne yaptığını kısaca anlatabildiğin gün biter."
+/>
+
+<Gorev olcut="Ölçüm tablosunun her satırı kendi ölçümünle dolu, ortam README'ye bakılarak sıfırdan kurulabiliyor ve projeyi üç dakikada anlatabiliyorsun.">
+Bu görevde yeni bir komut yok. Üç şey yapacaksın:
+
+1. Önceki görevlerdeki çıktılardan **ölçüm tablosunu** doldur.
+2. `docker compose down -v` ile her şeyi sil ve yalnızca kendi README'ne bakarak ortamı **sıfırdan kur**. Takıldığın her yer README'de eksik olan bir satırdır.
+3. Projeyi teknik olmayan birine **üç dakikada anlat**.
+</Gorev>
+
+## Ölçüm tablosu
+
+| Ölçüt | Hedef | Nereden okunur |
+|---|---|---|
+| RTO | ≤ 15 dk | Yedekleme ve PITR görevi, doğrulama çıktısındaki `RTO` satırı |
+| RPO | ≤ 5 dk | `archive_timeout` değeri (60 sn): en kötü durumda kaybedilebilecek süre |
+| p95 iyileşmesi (5 sorgu) | ≥ %50 | Performans görevi, indeksten önceki ve sonraki p95 satırları |
+| Yazmada düşüş | belirgin değil | Performans görevi, indeksli ve indekssiz yazma `tps` satırları |
+| Replikasyon gecikmesi | < 1 sn | Replika ve failover görevi, `replay_lag` kolonu |
+| Failover süresi | ölçülmüş | Replika ve failover görevi, `Failover süresi` satırı |
+| Kiracılar arası sızıntı | 0 satır | Güvenlik görevi, `baska_kiraci` kolonu |
+
+Hedefi tutmayan bir satır varsa sayıyı değiştirme; yanına nedenini yaz. Muninn'in kendi ölçümleri de görev sayfalarında olduğu gibi duruyor, tutmayanlar dahil.
+
+<Ipucu no={1}>
+README için şu sırayı izle: ne kurduğun (tek paragraf), gerekenler (Docker Desktop, PowerShell), kurulum komutları sırayla, nasıl doğrulanacağı, ölçüm tablosu ve bilinen sınırlar. Parola, kişisel yol ya da ekran görüntüsünde görünen gizli bilgi olmasın.
+</Ipucu>
+
+<Ipucu no={2}>
+Üç dakikalık anlatım için şu iskeleti kullan: sorun (üç mağaza, tek veritabanı), yaptığın üç şey (kiracı ayrımı, kanıtlanmış geri dönüş, ölçülerek hızlandırma), bir sayı (RTO ya da p95) ve öğrendiğin bir şey. Teknik terimi yalnızca açıklayabiliyorsan kullan.
+</Ipucu>
+
+<Cozum>
+Örnek bir anlatım:
+
+> Üç küçük mağazanın aynı veritabanını paylaştığı bir e-ticaret sistemi kurdum. Önce mağazaların birbirinin verisini görmemesini veritabanının kendisine zorlattım; uygulama hata yapsa bile 2. mağaza 1. mağazanın siparişini göremiyor. Sonra bir tabloyu bilerek sildim ve veritabanını silmeden hemen önceki ana geri döndürdüm; bunun kaç saniye sürdüğünü ölçtüm. Son olarak yavaş rapor sorgularını önce ölçtüm, tek bir indeks ekledim ve yeniden ölçtüm. Öğrendiğim en önemli şey: yedek almak yetmiyor, geri dönebildiğini kanıtlaman gerekiyor.
+
+Bitirmeden önce kontrol listesi:
+
+- [ ] `docker compose down -v` sonrası README'deki komutlarla ortam yeniden kuruldu.
+- [ ] Ölçüm tablosundaki her sayı bir komut çıktısından geliyor.
+- [ ] Repoda `.env`, `*.dump`, parola ya da PITR görevinin not dosyaları (`hedef-saat.txt`, `odeme-sayisi.txt`, `felaket-zamani.txt`) yok; `.gitignore` bunları dışarıda tutuyor.
+- [ ] Postmortem ve runbook dosyaları (restore, failover) yerinde.
+</Cozum>
+
+<GorevGezinti proje="atlas-commerce" gorev="bitti-mi" />

@@ -1,0 +1,92 @@
+export const metadata = {
+  title: "Ad değiştirme ve geri alma · MigrationGuard",
+  description: "MigrationGuard projesinin yedinci görevi: bir tabloyu ve kolonunu uyumluluk view'ı ile yeniden adlandırmak, down betiklerini gerçekten çalıştırmak ve lock_timeout'a takılan bir migration'ı fark edip temizlemek; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="ad-ve-geri-alma"
+  lead="Bir adı değiştirdiğin anda o adı kullanan bütün kod kırılır. Bu görevde eski ve yeni kodun bir süre birlikte çalışmasını sağlayacaksın; sonra her değişikliği geri alıp yeniden uygulayarak geri alma betiklerinin gerçekten çalıştığını kanıtlayacaksın."
+/>
+
+<Gorev olcut="Eski ad üzerinden okuma ve yazma çalışıyor; down betikleri çalışmış ve kayıtları silinmiş; kilide takılan migration failed olarak kaydedilmiş, temizlenip yeniden uygulanmış; yük boyunca başarısız işlem 0.">
+1. `migrations/006_rename_via_view.up.sql`: `customers` tablosunun adını `customers_v2`, `email` kolonunun adını `email_address` yap. Eski kod `customers` ve `email` adlarıyla çalışmaya devam etsin: okuyabilsin ve yeni müşteri ekleyebilsin.
+2. `006`, `004`, `003` ve `001` için birer `.down.sql` yaz. Ters sırayla çalıştır ve her birinin `schema_migrations` kaydını sil.
+3. **Arıza tatbikatı:** bir pencerede `orders` üzerinde açık bir işlem bırak. Diğer pencerede aracı çalıştır: `001` kilide takılmalı ve `failed` olarak kaydedilmeli.
+4. Açık işlemi kapat ve aracı yeniden çalıştır: geri aldığın dört migration yeniden uygulanmalı.
+
+Yük bütün görev boyunca açık kalsın. Muninn'in çalıştırmasında yük 30 saniye sürüyor; sen elle yaparken pencereler arasında vaktin olsun diye `-T 120` kullan ya da yükü gerektiğinde yeniden başlat.
+</Gorev>
+
+<Ipucu no={1}>
+Tek bir tablodan seçim yapan, toplama ya da birleştirme içermeyen basit bir view otomatik olarak güncellenebilir: üzerine yapılan INSERT, UPDATE ve DELETE alttaki tabloya geçer. INSERT'te değer verilmeyen kolonlara, o kolon view'da olsa bile, alttaki tablonun varsayılanı yazılır; `id` böylece tablonun kendi sayacından gelir. [39.2 View'lar](/bolum/39/2/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Bir down betiği, up betiğinin bıraktığı durumu varsaymamalı. Örneğin bir indeksi silen down betiği `IF EXISTS` kullanmazsa, indeks başka bir değişiklikle zaten gitmişse hata verir. Aracın `failed` bir migration'ı yeniden denerken kaydını silmen gerekiyor mu? Kendi `migrate.sh` dosyana bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="migrationguard" yol="migrations/006_rename_via_view.up.sql" />
+
+<Adim proje="migrationguard" id="ad-ve-geri-alma/yeniden-adlandir" title="006" />
+
+Down betikleri:
+
+<Dosya proje="migrationguard" yol="migrations/006_rename_via_view.down.sql" />
+<Dosya proje="migrationguard" yol="migrations/004_foreign_key.down.sql" />
+<Dosya proje="migrationguard" yol="migrations/003_index_concurrently.down.sql" />
+<Dosya proje="migrationguard" yol="migrations/001_add_column.down.sql" />
+
+<Adim proje="migrationguard" id="ad-ve-geri-alma/geri-al" title="Ters sırayla geri al" />
+
+Döngü `ON_ERROR_STOP=1` ile çalışıyor: bir down betiği hata verirse durur ve kaydı silmez. Yoksa psql hatayı yazıp 0 ile çıkar, kayıt silinir ve veritabanının durumu ile `schema_migrations` birbirini tutmaz.
+
+`003`'ün down betiğindeki `IF EXISTS` gerçek bir ihtiyaçtan geldi: `orders_amount_idx` indeksi, tip değiştirme görevinde eski `amount` kolonu silinirken onunla birlikte gitti. `IF EXISTS` olmadan bu betik `index "orders_amount_idx" does not exist` hatası veriyordu. Yeniden uygulanınca indeks yeni `amount` kolonunda açılacak.
+
+Arıza tatbikatı. 1. pencere bir işlem açıp bekliyor:
+
+<Adim proje="migrationguard" id="ad-ve-geri-alma/kilidi-tut" title="1. pencere: açık işlem" caption="Tatbikatın sonunda bu bağlantı kapatıldı; açık işlem geri alındı." />
+
+Açık işlemi kapat. Gerçekte 1. pencerede `ROLLBACK` yazarsın; burada bağlantıyı kapatıyoruz, sonuç aynı:
+
+<Adim proje="migrationguard" id="ad-ve-geri-alma/kilidi-birak" title="Açık işlemi kapat" />
+
+Bir migration takıldığında çoğu zaman dosyasına bir not ya da düzeltme eklersin. Araç yalnızca `done` durumundaki dosyaların checksum'ını denetler; `failed` bir dosyayı değiştirip yeniden çalıştırabilirsin ve kaydını silmen gerekmez:
+
+<Adim proje="migrationguard" id="ad-ve-geri-alma/duzelt" title="Takılan migration'a not düş" />
+
+Sonra aracı yeniden çalıştır.
+</Cozum>
+
+## Kontrol et
+
+Eski ad hâlâ çalışıyor:
+
+<Kontrol proje="migrationguard" id="ad-ve-geri-alma/eski-ad" caption="Eski kod customers.email adıyla okudu ve yeni bir müşteri ekledi; satır customers_v2 tablosuna yazıldı ve id değerini tablonun kendi sayacından aldı." />
+
+Geri almadan sonra:
+
+<Kontrol proje="migrationguard" id="ad-ve-geri-alma/geri-alindi" caption="Kayıtları silinen dört migration listede yok; customers yeniden bir tablo (relkind r) ve orders_amount_idx yok." />
+
+Kilide takılan migration:
+
+<Kontrol proje="migrationguard" id="ad-ve-geri-alma/takilan" caption="Bu kontrolün hata vermesi bekleniyor: 001, kilidi 2 saniyede alamadı ve durdu. Bekleseydi arkasındaki bütün işlemler de bekleyecekti." />
+
+<Kontrol proje="migrationguard" id="ad-ve-geri-alma/kayit" />
+
+Açık işlem kapanınca:
+
+<Kontrol proje="migrationguard" id="ad-ve-geri-alma/yeniden" caption="Geri alınan dört migration yeniden uygulandı; diğerleri atlandı. Down ve up betikleri birlikte çalışıyor." />
+
+<Kontrol proje="migrationguard" id="ad-ve-geri-alma/yuk" title="1. pencere: 30 saniyelik yük" caption="Migration kilidi beklediği 2 saniyede tps düştü; lock_timeout olmasaydı açık işlem bitene kadar sıfırda kalacaktı. Başarısız işlem yok." />
+
+Her arıza için `docs/runbooks/failed-migration.md` dosyasına "nasıl fark ettim, nasıl temizledim" yaz: yarım kalan CONCURRENTLY indeks (indeks görevi), yarıda kesilen backfill (tip değiştirme görevi) ve kilide takılan migration (bu görev).
+
+<Kirilirsa>
+- **`ERROR:  null value in column "id" of relation "customers_v2" violates not-null constraint`**: INSERT, view üzerinden `id` kolonuna açıkça `NULL` gönderiyor. `id` kolonunu INSERT'te hiç yazma; tablonun sayacı doldurur.
+- **`ERROR:  relation "customers" already exists`** (006'yı yeniden uygularken): down betiği çalıştı ama kaydı silinmedi ya da tersi. `schema_migrations` ile veritabanının durumunu karşılaştır.
+- **Migration `failed` olarak kaldı ve yeniden çalıştırınca yine takılıyor:** açık işlem hâlâ duruyor. `SELECT pid, state, xact_start FROM pg_stat_activity WHERE xact_start IS NOT NULL;` ile bul.
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="ad-ve-geri-alma" />

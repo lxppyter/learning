@@ -1,0 +1,61 @@
+export const metadata = {
+  title: "İş kuralı veritabanında · Atlas Sertleştirme",
+  description: "Atlas Sertleştirme projesinin dördüncü görevi: stoğun eksiye düşmesini engelleyen bir PL/pgSQL trigger'ı, sipariş iptalini tek transaction'da yapan ve ay sonu özetini çıkaran iki prosedür; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-hardening"
+  gorev="plpgsql"
+  lead="Bir kural yalnızca uygulamada yazılıysa, o uygulamayı atlayan her yol (elle çalıştırılan bir SQL, başka bir servis, gece çalışan bir betik) kuralı da atlar. Bu görevde üç kuralı veritabanının kendisine yazacaksın: bir trigger ve iki prosedür."
+/>
+
+<Gorev olcut="Stoğu eksiye düşürmeye çalışan UPDATE senin mesajınla reddediliyor; cancel_order ödemeyi silip siparişi iptal ediyor ve olmayan bir sipariş için hata veriyor; close_month aynı ay için iki kez çağrılınca da her mağazaya tek satır yazıyor.">
+`sql/10_rules.sql` dosyasına yaz:
+
+1. **Stok kuralı:** `stock (product_id, qty)` tablosu ve 1 numaralı üründen 5 adet. Stoğu eksiye düşürecek bir `INSERT` ya da `UPDATE`'i reddeden bir `BEFORE INSERT OR UPDATE` trigger'ı; hata mesajı ürünü ve istenen sonucu söylesin.
+2. **Sipariş iptali:** `cancel_order(p_id, p_created)` prosedürü siparişin ödemelerini silsin ve siparişin durumunu `cancelled` yapsın. Sipariş yoksa hata versin; o zaman silinen ödemeler de geri gelmeli.
+3. **Ay sonu özeti:** `monthly_summary (month, tenant_id, revenue)` tablosu ve `close_month(p_month)` prosedürü: o ayın iptal edilmemiş siparişlerinin toplamını mağaza başına yazsın. Aynı ay yeniden kapatılırsa satırı güncellesin, ikinci satır açmasın.
+</Gorev>
+
+<Dosyalar proje="atlas-hardening" gorev="plpgsql" />
+
+<Ipucu no={1}>
+`BEFORE INSERT OR UPDATE ... FOR EACH ROW` trigger'ı her satır yazılmadan önce çalışır ve satırın yeni hâlini `NEW` olarak görür. `RAISE EXCEPTION` bütün komutu geri alır; `%` yer tutucuları mesaja değer yerleştirir.
+</Ipucu>
+
+<Ipucu no={2}>
+Bir prosedür, kendi içinde `COMMIT` çalıştırmadıkça, onu çağıran `CALL` komutunun transaction'ı içinde çalışır. Prosedürün sonunda bir `RAISE EXCEPTION` olursa, önce yapılmış `DELETE` de geri alınır. `UPDATE`'ten hemen sonra `FOUND` değişkeni, en az bir satırın güncellenip güncellenmediğini söyler.
+</Ipucu>
+
+<Ipucu no={3}>
+"Varsa güncelle, yoksa ekle" için `INSERT ... ON CONFLICT (month, tenant_id) DO UPDATE SET revenue = EXCLUDED.revenue`. `EXCLUDED`, eklenmek istenen ama çakışan satırdır.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-hardening" yol="sql/10_rules.sql" />
+
+<Adim proje="atlas-hardening" id="plpgsql/kur" title="Kuralları kur" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-hardening" id="plpgsql/stok" caption="Hata senin mesajınla geliyor ve stok 5'te kalıyor. Bu kadar basit bir kural için CHECK (qty >= 0) kısıtı daha kısa ve daha hızlıdır; trigger, mesajın ya da kuralın bir kısıttan fazlasını gerektirdiği durumlar içindir." />
+
+<Kontrol proje="atlas-hardening" id="plpgsql/iptal" caption="Bir ödemesi olan siparişi iptal ediyoruz. Son satır Atlas'ın audit trigger'ından: iptal, uygulama hiçbir şey yapmadan audit_log'a da yazıldı." />
+
+<Kontrol proje="atlas-hardening" id="plpgsql/bulunamadi" caption="Olmayan bir sipariş: prosedür hata veriyor ve aynı transaction'daki DELETE de geri alınıyor." />
+
+<Kontrol proje="atlas-hardening" id="plpgsql/ay-sonu" caption="Geçen ay iki kez kapatıldı; her mağaza için yine tek satır var." />
+
+<Kirilirsa>
+- **`ERROR:  cancel_order(integer, unknown) is a procedure`** ve **`HINT:  To call a procedure, use CALL.`**: prosedürü `SELECT` ile çağırdın.
+- **`ERROR:  procedure cancel_order(...) does not exist`**: argümanların sayısı ya da türleri eşleşmiyor.
+- **`close_month` ikinci çağrıda `duplicate key value violates unique constraint "monthly_summary_pkey"`**: `ON CONFLICT` satırı eksik.
+- **`cancel_order` iptal ediyor ama `audit_log`'da satır yok**: Atlas'ın `03_roles.sql` dosyası yüklenmemiş; audit trigger'ı orada.
+</Kirilirsa>
+
+## Neden veritabanında?
+
+Kural veritabanındaysa hiçbir uygulama onu atlayamaz. Bedeli: mantık artık iki yerde yaşar. Prosedürlerin de testleri olmalı ve şemadaki her değişiklik gibi migration'larla sürümlenmeli (MigrationGuard'daki gibi).
+
+<GorevGezinti proje="atlas-hardening" gorev="plpgsql" />

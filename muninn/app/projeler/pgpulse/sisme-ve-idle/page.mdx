@@ -1,0 +1,96 @@
+export const metadata = {
+  title: "Şişme ve açık bırakılan işlem · pgPulse",
+  description: "pgPulse projesinin altıncı görevi: pgstattuple ile şişmeyi ölçmek, VACUUM'un alanı neden diske geri vermediğini görmek ve boşta bekleyen bir transaction'ın VACUUM'u nasıl engellediğini üretip bulmak; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="sisme-ve-idle"
+  lead="PostgreSQL'de bir UPDATE eski satırı silmez, yanına yenisini yazar; eskisini sonra VACUUM temizler. Bu görevde bu ölü satırları ölçecek, VACUUM'un onları temizleyişini izleyecek ve tek bir unutulmuş işlemin bu temizliği nasıl durdurduğunu göreceksin."
+/>
+
+<Gorev olcut="Ölü satır oranı UPDATE sonrası yükseldi ve VACUUM sonrası sıfıra indi; açık bir işlem varken VACUUM ölü satırları silemedi, idle_in_tx_sec WARN oldu; işlem kapatılınca silindi.">
+**Şişme**
+
+1. `pgstattuple('orders')` ile tablonun boyutunu, canlı, ölü ve boş alan yüzdesini ölç.
+2. Satırların yarısını güncelle (`UPDATE orders SET note = note WHERE id % 2 = 0`) ve yeniden ölç.
+3. `VACUUM (VERBOSE) orders` çalıştır ve yeniden ölç. Boyuta dikkat et.
+
+**Açık bırakılan işlem**
+
+4. 1. pencerede bir işlem aç, ona bir işlem kimliği aldır (`pg_current_xact_id()`) ve öylece bırak. Kaynak runbook burada `BEGIN; SELECT 1;` yazıyor; bu, aşağıdaki ipucunda anlatılan nedenle VACUUM'u engellemez.
+5. 2. pencerede güncellemeyi tekrarla ve VACUUM'u yeniden çalıştır. Çıktıda ölü satırlara ne olduğuna bak.
+6. Bir dakika bekle ve sağlık kontrollerine bak.
+7. Boşta bekleyen işlemi bul ve kapat; VACUUM'u yeniden çalıştır.
+8. Kalıcı önlem: veritabanında boşta bekleyen işlemlere bir süre sınırı koy.
+</Gorev>
+
+<Ipucu no={1}>
+VACUUM ölü satırların yerini aynı tablonun yeni satırları için yeniden kullanılabilir yapar; dosyayı küçültmez. Dosya ancak sonundaki sayfalar tamamen boşalmışsa kısalır. Alanı diske geri vermek `VACUUM FULL` ister, o da tabloyu baştan yazar ve bu sürede tam kilit tutar. [24.1.2 Vakum ve Disk Alanı](/bolum/24/1/2/) ve [F.35 Şişmeyi Ölçmek](/bolum/F/35/) derslerine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+VACUUM, hâlâ açık olan en eski işlemin görebileceği satırları silemez. O işlem hiçbir şey yapmadan beklese bile, başladığı andan sonra ölen her satır tabloda kalır. Ama varsayılan READ COMMITTED düzeyinde düz bir `SELECT`'in görüntüsü sorgu bitince bırakılır; yalnızca `BEGIN; SELECT 1;` yazıp bekleyen bir oturum VACUUM'u engellemez. Engellemesi için işlemin bir işlem kimliği alması gerekir: bir şey yazması ya da `pg_current_xact_id()` çağırması yeterli. [27.2.3 pg_stat_activity](/bolum/27/2/3/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Adim proje="pgpulse" id="sisme-ve-idle/guncelle" title="Satırların yarısını güncelle" />
+
+<Adim proje="pgpulse" id="sisme-ve-idle/vacuum" title="VACUUM" caption="tuples satırı: ölü satırların hepsi silindi, hiçbiri &quot;not yet removable&quot; değil." />
+
+Açık bırakılan işlem, 1. pencere:
+
+```powershell
+docker compose exec db psql
+```
+
+```sql
+BEGIN;
+SELECT pg_current_xact_id();
+-- burada bırak
+```
+
+Muninn'in çalıştırmasında aynı işlem, ekrana bir şey yazmadan bekleyen bir psql ile açık tutuluyor:
+
+<Adim proje="pgpulse" id="sisme-ve-idle/bosta-bekleyen" title="1. pencere: boşta bekleyen işlem" />
+
+2. pencerede:
+
+<Adim proje="pgpulse" id="sisme-ve-idle/yeniden-guncelle" title="Güncellemeyi tekrarla" />
+
+Boşta bekleyen işlemi bul ve kapat:
+
+<Adim proje="pgpulse" id="sisme-ve-idle/kapat" title="Kapat" />
+
+<Adim proje="pgpulse" id="sisme-ve-idle/kalici-onlem" title="Kalıcı önlem" caption="Bu ayar yeni bağlantılarda geçerli olur: 5 dakikadan uzun boşta bekleyen işlemin oturumu sunucu tarafından kapatılır." />
+</Cozum>
+
+## Kontrol et
+
+Güncellemeden önce, sonra ve VACUUM'dan sonra:
+
+<Kontrol proje="pgpulse" id="sisme-ve-idle/once" title="Önce" />
+
+<Kontrol proje="pgpulse" id="sisme-ve-idle/guncellemeden-sonra" title="Güncellemeden sonra" caption="Güncellenen her satırın yeni sürümü yazıldı, eskisi ölü olarak kaldı: tablo büyüdü ve ölü satır oranı yaklaşık üçte bir." />
+
+<Kontrol proje="pgpulse" id="sisme-ve-idle/vacuumdan-sonra" title="VACUUM'dan sonra" caption="Ölü satır kalmadı ama boyut değişmedi: ölülerin yeri boş alan oldu. Bir sonraki güncelleme bu boş alanı kullanacak ve tablo büyümeyecek." />
+
+Açık işlem varken:
+
+<Kontrol proje="pgpulse" id="sisme-ve-idle/silinemiyor" caption="tuples satırı: 0 removed; ölü satırların hepsi &quot;dead but not yet removable&quot;. removable cutoff, açık işlemin kimliğinde takılı kaldı. Bu sefer tablo büyümedi: önceki VACUUM'un boşalttığı alan kullanıldı." />
+
+<Kontrol proje="pgpulse" id="sisme-ve-idle/uyari" caption="Bir dakika sonra idle_in_tx_sec WARN ve ölü satır oranı CRIT. Asıl uyarı birincisi: ikincisi onun sonucu. longest_tx_sec henüz OK, çünkü eşiği 5 dakika." />
+
+Kapattıktan sonra:
+
+<Kontrol proje="pgpulse" id="sisme-ve-idle/silindi" caption="Engel kalkınca VACUUM bütün ölü satırları sildi." />
+
+Postmortem'leri `incidents/03-sisme.md` ve `incidents/04-idle.md` olarak yaz; teşhis sürelerini `benchmarks/incident-detection-times.csv` dosyasına ekle.
+
+<Kirilirsa>
+- **`ERROR:  function pgstattuple(unknown) does not exist`**: uzantı oluşturulmamış. `CREATE EXTENSION pgstattuple;`
+- **VACUUM ölü satırları hemen siliyor**: 1. penceredeki işlem gerçek bir işlem kimliği almamış ya da güncellemeden sonra açılmış. İşlemi güncellemeden **önce** aç ve içinde `pg_current_xact_id()` çağır.
+- **`FATAL:  terminating connection due to idle-in-transaction timeout`**: kalıcı önlem çalışıyor. Tatbikatı tekrarlamak istersen önce `ALTER DATABASE shop RESET idle_in_transaction_session_timeout;`
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="sisme-ve-idle" />

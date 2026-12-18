@@ -257,6 +257,11 @@ html[data-sidebar="closed"] .site-sidebar {
   font-family: var(--font-mono), monospace;
   font-size: 0.85em;
 }
+/* A long line in a plain code block scrolls inside the block, not the page. */
+.prose-lesson pre:not(.not-prose *) {
+  overflow-x: auto;
+}
+
 .prose-lesson :not(pre) > code:not(.not-prose *) {
   font-family: var(--font-mono), monospace;
   font-size: 0.86em;

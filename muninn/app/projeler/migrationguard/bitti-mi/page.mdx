@@ -1,0 +1,48 @@
+export const metadata = {
+  title: "Bitti mi? · MigrationGuard",
+  description: "MigrationGuard projesinin son görevi: yük altındaki her şema değişikliğinin ölçümlerini tek tabloda toplamak, ortamı sıfırdan yeniden kurmak ve projeyi üç dakikada anlatmak.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="bitti-mi"
+  lead="Bu projenin iddiası tek cümle: şemayı site çalışırken değiştirebiliyorum ve bunun bedelini ölçtüm. Son görevde bu iddianın her parçasını bir sayıya bağlayacaksın."
+/>
+
+<Gorev olcut="Ölçüm tablosunun her satırı kendi ölçümünle dolu, migration'lar sıfırdan kurulan bir ortamda baştan sona çalışıyor ve projeyi üç dakikada anlatabiliyorsun.">
+1. `benchmarks/migration-impact.csv` dosyandan **ölçüm tablosunu** doldur.
+2. `docker compose down -v` ile her şeyi sil ve **sıfırdan** kur: veri, `bash migrate.sh 001`, boş notları doldurma (`UPDATE orders SET note = 'yok' WHERE note IS NULL`), `bash migrate.sh 005a`, backfill, sonra `bash migrate.sh`. Migration'ların dışında kalan her elle adım bu listede olmalı; unuttuğun bir adım, sıfırdan kurulumda kırılan bir migration olarak çıkar.
+3. Projeyi teknik olmayan birine **üç dakikada anlat**.
+</Gorev>
+
+## Ölçüm tablosu
+
+| Ölçüt | Hedef | Nereden okunur |
+|---|---|---|
+| Yük altında başarısız işlem | 0 | Her görevdeki yük çıktısında `number of failed transactions` |
+| Her değişikliğin süresi | ölçülmüş | Aracın `uygulandı: ... (N ms)` satırları |
+| En kötü yük düşüşü | biliniyor | Yük çıktılarının `progress` satırlarındaki en düşük tps |
+| Backfill (1 milyon satır) | < 10 dk | Tip değiştirme görevi, `Time:` satırı |
+| Her down betiği | denenmiş | Ad değiştirme ve geri alma görevi |
+| İnceleme betiği | 3/3 yakaladı | İnceleme listesi görevi |
+
+Muninn'in ölçümlerinde en büyük düşüş, kasıtlı olarak yapılan iki şeyde görüldü: kilit kuyruğu deneyinde yük saniyelerce sıfıra indi, `DEFAULT random()` tabloyu yeniden yazarken tps belirgin düştü. Güvenli yolla yapılan altı değişikliğin hiçbirinde yük durmadı.
+
+<Ipucu no={1}>
+Üç dakikalık anlatım için şu iskeleti kullan: sorun (çalışan bir sitede şema değiştirmek), asıl tehlike (değişikliğin kendisi değil, kilit beklerken arkasında biriken kuyruk), yaptığın üç şey (lock_timeout, NOT VALID + VALIDATE, expand-contract), bir sayı ve öğrendiğin bir şey.
+</Ipucu>
+
+<Cozum>
+Örnek bir anlatım:
+
+> Bir milyondan fazla siparişi olan ve saniyede binlerce işlem alan bir veritabanında, siteyi kapatmadan altı şema değişikliği yaptım. Önce asıl tehlikeyi gördüm: birkaç milisaniyelik bir ALTER, açık kalmış bir işlemin arkasında kilit beklerken bütün siteyi saniyelerce durdurdu. Bu yüzden her değişikliğe bir kilit bekleme sınırı koydum, ağır işleri tabloyu kilitlemeden yapılabilen adımlara böldüm ve bir milyondan fazla satırlık bir veri taşımasını küçük partilerle, yarıda kesilse bile kaldığı yerden devam edecek şekilde yaptım. Her değişiklikte yük testi açıktı; hiçbir işlem hata almadı.
+
+Bitirmeden önce kontrol listesi:
+
+- [ ] `docker compose down -v` sonrası bütün migration'lar baştan sona çalıştı.
+- [ ] Ölçüm tablosundaki her sayı bir komut çıktısından geliyor.
+- [ ] Repoda `.env` ya da parola yok.
+- [ ] `docs/migration-review-checklist.md` ve `docs/runbooks/failed-migration.md` yerinde.
+</Cozum>
+
+<GorevGezinti proje="migrationguard" gorev="bitti-mi" />

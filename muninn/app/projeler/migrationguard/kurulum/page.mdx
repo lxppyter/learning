@@ -1,0 +1,76 @@
+export const metadata = {
+  title: "Kurulum ve temel ölçüm · MigrationGuard",
+  description: "MigrationGuard projesinin ilk görevi: PostgreSQL 19'u Docker Compose ile kurmak, bir milyon siparişlik veri yüklemek ve pgbench ile canlı trafiği taklit ederek temel ölçümü almak; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="kurulum"
+  lead="Bir değişikliğin sistemi ne kadar etkilediğini söyleyebilmek için önce sistemin normalde nasıl davrandığını bilmen gerekir. Bu görevde sunucuyu kurup ona sürekli trafik vereceksin ve o trafiğin normal hâlini ölçeceksin."
+/>
+
+<Gorev olcut="Veri yüklü, 20 saniyelik yük testi bitiyor ve number of failed transactions: 0.">
+1. Bir `compose.yaml` yaz: `postgres:19` imajı, `shop` adında bir veritabanı, parola `.env` dosyasından, `5435` portu ve bir sağlık kontrolü. Proje klasörünün tamamı container'da `/work` olarak bağlansın; sonraki görevlerde betikleri oradan çalıştıracaksın.
+2. `sql/00_seed.sql` dosyasını yaz:
+   - `customers` (`id`, `email`) ve `orders` (`id`, `customer_id`, `amount int`, `note`, `created_at`) tabloları;
+   - 100.000 müşteri ve psql değişkeni `:n` kadar sipariş; her onuncu siparişin `note` kolonu boş;
+   - sonraki görevin migration aracı için bir `schema_migrations` tablosu: `version`, `checksum`, `status`, `started_at`, `finished_at`.
+3. Bir milyon sipariş yükle ve `orders.customer_id` üzerinde bir indeks aç.
+4. Hazır verilen `sql/load.sql` ile 8 istemciden 20 saniye yük ver ve sonucu not et.
+</Gorev>
+
+## Hazırlık
+
+Boş bir klasör aç (örneğin `migrationguard`) ve PowerShell'i orada başlat. Proje boyunca klasör şöyle büyüyecek:
+
+```text
+migrationguard/
+├── .env              # parola, repoya girmez
+├── .env.example      # hazır veriliyor
+├── compose.yaml      # bu görevde
+├── migrate.sh        # 3. görevde (LF)
+├── review.sh         # 8. görevde hazır veriliyor (LF)
+├── migrations/       # her değişiklik bir dosya
+├── evidence/         # bilerek hatalı migration'lar
+├── sql/              # veri, yük ve backfill
+├── benchmarks/       # ölçüm sonuçların (csv)
+└── docs/             # inceleme listesi ve runbook'lar
+```
+
+<Adim proje="migrationguard" id="kurulum/hazirlik" title="Klasörler ve .env" caption="Çıktı vermez. .env içindeki parolayı kendininkiyle değiştir." />
+
+<Dosyalar proje="migrationguard" gorev="kurulum" />
+
+`load.sql` bir pgbench betiği: her işlemde rastgele bir müşteri için bir sipariş ekliyor ve o müşterinin siparişlerini sayıyor. Bütün görevler boyunca "site trafiği" bu olacak.
+
+<Ipucu no={1}>
+Ortam değişkenleri `PGUSER` ve `PGDATABASE` container'da tanımlıysa `psql` ve `pgbench` her seferinde `-U postgres -d shop` yazmadan doğru yere bağlanır. Proje klasörünü bağlamak için `volumes` altına `- ./:/work` yaz.
+</Ipucu>
+
+<Ipucu no={2}>
+psql'e `-v n=1000000` ile verdiğin değişkeni dosyada `:n` olarak okursun. Boş notlar için `CASE WHEN g % 10 = 0 THEN NULL ELSE 'ok' END`. pgbench'te `-n` kendi örnek tablolarını aramamasını, `-P 5` beş saniyede bir ara sonuç yazmasını sağlar. [pgbench](/referans/pgbench/) sayfasına bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="migrationguard" yol="compose.yaml" />
+<Dosya proje="migrationguard" yol="sql/00_seed.sql" />
+
+<Adim proje="migrationguard" id="kurulum/baslat" title="Sunucuyu başlat" />
+
+<Adim proje="migrationguard" id="kurulum/veri" title="Bir milyon sipariş ve indeks" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="migrationguard" id="kurulum/temel-olcum" caption="Bu senin temel çizgin: saniyede yaklaşık kaç işlem, ortalama gecikme ve 0 başarısız işlem. Sonraki görevlerde her değişikliğin etkisini bu sayılarla karşılaştıracaksın." />
+
+Sonuçları `benchmarks/baseline.csv` dosyasına yaz: tarih, tps, ortalama gecikme.
+
+<Kirilirsa>
+- **`could not open file "/work/sql/00_seed.sql"`**: proje klasörü bağlanmamış ya da `compose.yaml` başka bir klasörden çalıştırılıyor. `docker compose exec db ls /work` ile bak.
+- **`ERROR:  syntax error at or near ":"`**: `-v n=...` verilmedi.
+- **`Bind for 127.0.0.1:5435 failed: port is already allocated`**: bu portu başka bir program kullanıyor; `ports` satırındaki ilk sayıyı değiştir.
+- **pgbench `could not open file "sql/load.sql"`**: yolu container içinden ver: `/work/sql/load.sql`.
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="kurulum" />

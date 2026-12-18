@@ -43,3 +43,6 @@ next-env.d.ts
 # editor-assistant instruction files
 AGENTS.md
 CLAUDE.md
+
+# Project examples keep their sample env file
+!.env.example

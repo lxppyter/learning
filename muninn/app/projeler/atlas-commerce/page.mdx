@@ -1,0 +1,39 @@
+export const metadata = {
+  title: "Atlas Commerce",
+  description: "Uygulamalı proje: üç mağazanın paylaştığı bir e-ticaret veritabanını Docker Compose ile kur; satır güvenliği, yedekleme ve PITR, ölçülerek indeksleme, replika ve failover, üç arıza tatbikatı. Her adım gerçek çıktılarla.",
+};
+
+<ProjeBaslik proje="atlas-commerce" />
+
+<Senaryo>
+Üç küçük mağaza (**mağaza A, B ve C**) tek bir e-ticaret platformunda satış yapıyor ve aynı PostgreSQL veritabanını paylaşıyor. Senden istenen, bu veritabanını sıfırdan kurmak: tek komutla ayağa kalkan, verisi kısıtlarla korunan, büyüyen sipariş tablosu aylara bölünmüş, yedeklemeye ve replikasyona hazır bir sunucu.
+</Senaryo>
+
+## Bitince elinde ne olacak?
+
+Docker Compose ile tanımlanmış bir PostgreSQL 19 sistemi ve her iddiası için bir ölçüm:
+
+- **Ortam kod:** `docker compose down -v` ile silip aynı komutlarla aynısını yeniden kurabilirsin.
+- **Kiracı ayrımı veritabanında:** uygulama filtreyi unutsa bile bir mağaza ötekinin siparişini göremez.
+- **Geri dönüş kanıtlı:** bir tabloyu silip silmeden önceki ana döndün ve süresini ölçtün.
+- **Performans ölçülerek:** her değişiklikten önce ve sonra p95.
+- **Replika ve failover tatbik edilmiş**, üç yaygın arıza için de postmortem yazılmış.
+
+Görevler sırayla birbirinin üstüne kurulur; her biri bir öncekinin bıraktığı sunucuyla başlar.
+
+## Başlamadan önce
+
+- **Docker Desktop** açık olmalı. Komutları proje klasöründe **PowerShell**'de çalıştıracaksın.
+- Bir proje klasörü aç, örneğin `atlas-commerce`. Komut çıktılarındaki konteyner adları bu klasörün adından gelir.
+- **Parolalar** `.env` dosyasında durur. Kurulum görevindeki `.env.example` dosyasını `.env` adıyla kopyala ve parolaları kendininkiyle değiştir. `.env` dosyasını hiçbir zaman bir repoya koyma.
+- **`.sh` dosyalarının satır sonu LF olmalı.** VS Code'da sağ alttaki `CRLF` yazısına tıklayıp `LF` seç; yoksa container `cannot execute: required file not found` hatasıyla kapanır.
+
+## Görevler
+
+<GorevListesi proje="atlas-commerce" />
+
+## Önce bunları oku
+
+Görevler bu derslerin üstüne kurulu. Takıldığında ipuçları da seni bunlara yönlendirecek.
+
+<OnceOku proje="atlas-commerce" />

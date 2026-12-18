@@ -1,0 +1,65 @@
+export const metadata = {
+  title: "12 sağlık kontrolü · pgPulse",
+  description: "pgPulse projesinin ikinci görevi: PostgreSQL'in istatistik görünümlerinden 12 sağlık kontrolünü tek bir view'da toplamak; her birinin uyarı ve kritik eşiği ve gerekçesi; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="saglik-kontrolleri"
+  lead="&quot;Yavaş&quot; şikâyetine ilk cevap tek bir sorgu olmalı: neresi kırmızı? Bu görevde PostgreSQL'in kendi istatistiklerinden 12 kontrolü tek bir view'da toplayacaksın; her birinin bir uyarı eşiği, bir kritik eşiği ve bu eşiğin bir gerekçesi olacak."
+/>
+
+<Gorev olcut="SELECT * FROM dba.health 12 satır döndürüyor; her satırda durum (OK, WARN, CRIT), değer, iki eşik ve bir not var.">
+`sql/10_health.sql` dosyasında `dba` şemasını ve `dba.health` view'ını yaz. Her satır bir kontrol:
+
+| Kontrol | Uyarı | Kritik | Kaynak |
+|---|---|---|---|
+| `cache_hit_pct` (düşüğü kötü) | 99 | 95 | `pg_stat_database` |
+| `connections_pct` | 70 | 90 | `pg_stat_activity`, `max_connections` |
+| `replication_lag_sec` | 5 | 30 | `pg_stat_replication` |
+| `max_dead_tuple_pct` | 10 | 20 | `pg_stat_user_tables` (10.000 satırdan büyük tablolar) |
+| `xid_age_million` | 200 | 1000 | `pg_database` |
+| `max_sequence_used_pct` | 75 | 90 | `pg_sequences` |
+| `longest_tx_sec` | 300 | 1800 | `pg_stat_activity` |
+| `idle_in_tx_sec` | 60 | 300 | `pg_stat_activity` |
+| `blocked_sessions` | 1 | 5 | `pg_blocking_pids` |
+| `invalid_indexes` | 1 | 1 | `pg_index` |
+| `unused_indexes` | 1 | 1000 | `pg_stat_user_indexes` |
+| `wal_archive_age_min` | 60 | 1440 | `pg_stat_archiver` |
+
+Bir değer yoksa (replika yok, arşiv kapalı) 0 göster; boş satır göstermek, kontrolün çalışmadığı izlenimini verir.
+</Gorev>
+
+<Ipucu no={1}>
+Her kontrolü `SELECT 'ad', değer, uyarı, kritik, düşüğü_kötü_mü, 'not' FROM ...` biçiminde yaz ve hepsini `UNION ALL` ile birleştir. Bunu bir `WITH m (...) AS (...)` içine koyarsan, durumu (`CASE ... END`) tek bir yerde, bütün satırlar için bir kez hesaplarsın. [27.2.2 İstatistikleri Görmek](/bolum/27/2/2/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Süre ölçen kontrollerde `now()` değil `clock_timestamp()` kullan. `now()` bu sorgunun transaction'ının başladığı anı verir; başka bir oturumun durumu o andan sonra değişmişse fark eksi çıkar. Değeri olmayabilecek her kontrolü `coalesce(..., 0)` ile sar. [27.2.3 pg_stat_activity](/bolum/27/2/3/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="pgpulse" yol="sql/10_health.sql" />
+
+<Adim proje="pgpulse" id="saglik-kontrolleri/kur" title="View'ı kur" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="pgpulse" id="saglik-kontrolleri/ilk-bakis" caption="12 satır. Tek uyarı unused_indexes: customer_id üzerinde az önce açtığın indeks henüz hiç okunmadı. Kontrol doğru çalışıyor; indeksin işe yarayıp yaramadığına yük gelince bakılır." />
+
+Biraz yük ver ve yeniden bak:
+
+<Adim proje="pgpulse" id="saglik-kontrolleri/isinma" title="10 saniyelik yük" />
+
+<Kontrol proje="pgpulse" id="saglik-kontrolleri/yukten-sonra" caption="Yük customer_id ile arama yaptığı için indeks okundu ve uyarı kalktı. Yeni açılmış bir sunucuda cache_hit_pct de ilk dakikalarda düşük çıkabilir; o da yük biraz döndükten sonra anlamlı olur." />
+
+Her eşiğin yanında gerekçesi var. Gerekçesi yazılmamış bir eşik gürültüdür: gece seni uyandıran bir uyarının neden önemli olduğunu bilmiyorsan, ya görmezden gelirsin ya da gereksiz yere panik yaparsın.
+
+<Kirilirsa>
+- **`ERROR:  each UNION query must have the same number of columns`**: bir kontrolde altı kolondan biri eksik.
+- **`ERROR:  UNION types numeric and text cannot be matched`**: bir kontrolün değer kolonuna metin yazdın (örneğin sayı yerine `'yok'`). Değer kolonu her satırda sayı olmalı; `count(*)`'un `bigint`'i ile `round(...)`'un `numeric`'i ise sorunsuz birleşir.
+- **Bir kontrol hiç satır döndürmüyor**: toplama fonksiyonu olmadan yazılmış bir sorgu boş tabloda satır üretmez. `max(...)` ya da `count(*)` kullan ve `coalesce` ile sar.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="saglik-kontrolleri" />

@@ -1,0 +1,37 @@
+export const metadata = {
+  title: "pgPulse",
+  description: "Uygulamalı proje: \"veritabanı yavaş\" dendiğinde nedenini dakikalar içinde bulan bir PostgreSQL teşhis kiti; 12 sağlık kontrolü, geçmiş, kilit ağacı, şişme ölçümü ve beş arıza tatbikatı. Her adım gerçek çıktılarla.",
+};
+
+<ProjeBaslik proje="pgpulse" />
+
+<Senaryo>
+Gece yarısı bir mesaj geliyor: "Veritabanı yavaş." Ne zamandan beri, neresi, neden? Panik içinde rastgele sorgular çalıştırmak yerine, her seferinde aynı sırayla bakan ve birkaç dakikada kök nedeni gösteren bir kitin olsun istiyorsun. Bu projede o kiti kuracaksın ve beş arızayı kendin üretip kitle bulacaksın.
+</Senaryo>
+
+## Bitince elinde ne olacak?
+
+- **12 sağlık kontrolü** tek bir view'da; her birinin uyarı ve kritik eşiği, eşiğin de bir gerekçesi var.
+- **Kendiliğinden biriken bir geçmiş:** küçük bir toplayıcı container belirli aralıklarla anlık görüntü alır.
+- **Sırası belli bir teşhis yolu:** sağlık → bağlantılar → kilitler → ağır sorgular → şişme.
+- **Beş arıza tatbikatı:** bağlantı tükenmesi, kilit fırtınası, şişme, açık bırakılan işlem ve sequence tükenmesi; her biri üretildi, bulundu ve düzeltildi.
+- **Bir kapasite tahmini** ve sınırlarını açıkça söyleyen bir geriye dönük test.
+
+## Teşhis sırası
+
+Biri "yavaş" dediğinde hep aynı sırayla bak: **sağlık kontrolleri → bağlantılar ve bekleme olayları → kilitler → ağır sorgular → şişme.** Her adım bir öncekinden biraz daha pahalı bir sorgu; en sık görülen nedenler ilk adımlarda çıkar.
+
+## Başlamadan önce
+
+- **Docker Desktop** açık olmalı. Komutları proje klasöründe **PowerShell**'de çalıştıracaksın.
+- Arıza tatbikatlarında **birden fazla PowerShell penceresi** açacaksın.
+- Veri ve yük dosyaları MigrationGuard projesindekilerle aynı; o projeyi yaptıysan oradan kopyalayabilirsin. Kaynak runbook iki milyon sipariş kullanıyor; burada bir milyon, bütün görevlerin kısa sürmesi için.
+- Komut çıktılarındaki ölçümler Muninn'in kendi bilgisayarından. Seninkiler farklı olacak.
+
+## Görevler
+
+<GorevListesi proje="pgpulse" />
+
+## Önce bunları oku
+
+<OnceOku proje="pgpulse" />

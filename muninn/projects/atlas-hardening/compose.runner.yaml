@@ -1,0 +1,6 @@
+# Used only by `npm run projects`: moves the ports out of the reader's way.
+services:
+  db:
+    ports: !override ["127.0.0.1:55460:5432"]
+  pgbouncer:
+    ports: !override ["127.0.0.1:56432:5432"]

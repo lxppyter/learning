@@ -1,0 +1,207 @@
+{
+  "project": "atlas-hardening",
+  "ranAt": "2026-12-18T02:07:32.553Z",
+  "steps": {
+    "kurulum/hazirlik": {
+      "kind": "adim",
+      "command": "New-Item -ItemType Directory -Force sql, db, pgbackrest, docs | Out-Null\nif (-not (Test-Path .env)) { Copy-Item .env.example .env }",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/baslat": {
+      "kind": "adim",
+      "command": "docker compose build --quiet db\ndocker compose up -d --wait db",
+      "output": " Image atlas-hardening-db Building \n Image atlas-hardening-db Built \n Network atlas-hardening_default Creating \n Volume atlas-hardening_pgbackrest Creating \n Volume atlas-hardening_pgdata Creating \n Volume atlas-hardening_pgbackrest Created \n Volume atlas-hardening_pgdata Created \n Network atlas-hardening_default Created \n Container atlas-hardening-db-1 Creating \n Container atlas-hardening-db-1 Created \n Container atlas-hardening-db-1 Starting \n Container atlas-hardening-db-1 Started \n Container atlas-hardening-db-1 Waiting \n Container atlas-hardening-db-1 Healthy",
+      "exitCode": 0
+    },
+    "kurulum/veri": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -q -f /sql/01_schema.sql\ndocker compose exec db psql -q -v n=200000 -f /sql/02_seed.sql\ndocker compose exec db psql -q -f /sql/03_roles.sql",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/araclar": {
+      "kind": "kontrol",
+      "command": "docker compose exec db bash -c \"pgbackrest version && ps --version\"\ndocker compose exec db psql -c \"SELECT count(*) AS siparis FROM orders;\" -c \"SHOW archive_command;\"",
+      "output": "pgBackRest 2.60.1\nps from procps-ng 4.0.4\n siparis \n---------\n  200000\n(1 row)\n\n              archive_command              \n-------------------------------------------\n pgbackrest --stanza=atlas archive-push %p\n(1 row)",
+      "exitCode": 0
+    },
+    "pgbouncer/dogrudan-surec": {
+      "kind": "kontrol",
+      "command": "Start-Sleep -Seconds 6\ndocker compose exec db psql -c \"SELECT count(*) AS sunucu_sureci FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid();\"",
+      "output": " sunucu_sureci \n---------------\n            40\n(1 row)",
+      "exitCode": 0
+    },
+    "pgbouncer/yuk-bitsin": {
+      "kind": "adim",
+      "command": "while ((docker compose exec db psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pgbench' AND state <> 'idle';\") -ne '0') { Start-Sleep -Seconds 1 }",
+      "output": "",
+      "exitCode": 0
+    },
+    "pgbouncer/havuz": {
+      "kind": "adim",
+      "command": "docker compose up -d pgbouncer\nStart-Sleep -Seconds 3\ndocker compose logs pgbouncer --no-log-prefix | Select-String \"Wrote authentication|listening on\"",
+      "output": " Container atlas-hardening-db-1 Running \n Container atlas-hardening-pgbouncer-1 Creating \n Container atlas-hardening-pgbouncer-1 Created \n Container atlas-hardening-db-1 Waiting \n Container atlas-hardening-db-1 Healthy \n Container atlas-hardening-pgbouncer-1 Starting \n Container atlas-hardening-pgbouncer-1 Started \n\nWrote authentication credentials for 'postgres' to /etc/pgbouncer/userlist.txt\n2026-12-18 02:06:19.551 UTC [1] LOG listening on 0.0.0.0:5432",
+      "exitCode": 0
+    },
+    "pgbouncer/havuz-surec": {
+      "kind": "kontrol",
+      "command": "Start-Sleep -Seconds 6\ndocker compose exec db psql -c \"SELECT count(*) AS sunucu_sureci FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid();\"",
+      "output": " sunucu_sureci \n---------------\n            10\n(1 row)",
+      "exitCode": 0
+    },
+    "pgbouncer/havuz-bitsin": {
+      "kind": "adim",
+      "command": "while ((docker compose exec db psql -Atc \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pgbench' AND state <> 'idle';\") -ne '0') { Start-Sleep -Seconds 1 }\ndocker compose exec db psql -c \"SELECT state, count(*) AS sunucu_sureci FROM pg_stat_activity WHERE application_name = 'pgbench' GROUP BY state;\"",
+      "output": " state | sunucu_sureci \n-------+---------------\n idle  |            10\n(1 row)",
+      "exitCode": 0
+    },
+    "pgbouncer/sizinti": {
+      "kind": "kontrol",
+      "command": "docker compose restart pgbouncer\nStart-Sleep -Seconds 2\ndocker compose exec db psql -h pgbouncer -c \"SET app.tenant_id = '1';\"\ndocker compose exec db psql -h pgbouncer -Atc \"SELECT 'B istemcisi görüyor: app.tenant_id = ' || coalesce(nullif(current_setting('app.tenant_id', true), ''), '(boş)');\"",
+      "output": " Container atlas-hardening-pgbouncer-1 Restarting \n Container atlas-hardening-pgbouncer-1 Started \nSET\nB istemcisi görüyor: app.tenant_id = 1",
+      "exitCode": 0
+    },
+    "pgbouncer/set-local": {
+      "kind": "kontrol",
+      "command": "docker compose restart pgbouncer\nStart-Sleep -Seconds 2\ndocker compose exec db psql -h pgbouncer -c \"BEGIN;\" -c \"SET LOCAL app.tenant_id = '2';\" -c \"SELECT current_setting('app.tenant_id') AS a_istemcisi;\" -c \"COMMIT;\"\ndocker compose exec db psql -h pgbouncer -Atc \"SELECT 'B istemcisi görüyor: app.tenant_id = ' || coalesce(nullif(current_setting('app.tenant_id', true), ''), '(boş)');\"",
+      "output": " Container atlas-hardening-pgbouncer-1 Restarting \n Container atlas-hardening-pgbouncer-1 Started \nBEGIN\nSET\n a_istemcisi \n-------------\n 2\n(1 row)\n\nCOMMIT\nB istemcisi görüyor: app.tenant_id = (boş)",
+      "exitCode": 0
+    },
+    "pgbouncer/dogrudan": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 40 -T 20 -f /sql/q1.sql | Select-String \"^tps|failed\"",
+      "background": true,
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 2184.772215 (without initial connection time)",
+      "exitCode": 0
+    },
+    "pgbouncer/havuzdan": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -h pgbouncer -n -c 40 -T 20 -f /sql/q1.sql | Select-String \"^tps|failed\"",
+      "background": true,
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 1971.380034 (without initial connection time)",
+      "exitCode": 0
+    },
+    "pgbackrest/stanza": {
+      "kind": "adim",
+      "command": "docker compose exec -u postgres db pgbackrest --stanza=atlas --log-level-console=info stanza-create",
+      "output": "2026-12-18 02:06:50.961 P00   INFO: stanza-create command begin 2.60.1: --exec-id=601-de64fb6c --log-level-console=info --pg1-path=/var/lib/postgresql/19/docker --repo1-path=/var/lib/pgbackrest --stanza=atlas\n2026-12-18 02:06:50.977 P00   INFO: stanza-create for stanza 'atlas' on repo1\n2026-12-18 02:06:50.989 P00   INFO: stanza-create command end: completed successfully (35ms)",
+      "exitCode": 0
+    },
+    "pgbackrest/denetim": {
+      "kind": "kontrol",
+      "command": "docker compose exec -u postgres db pgbackrest --stanza=atlas --log-level-console=info check",
+      "output": "2026-12-18 02:06:51.341 P00   INFO: check command begin 2.60.1: --exec-id=608-033c98ed --log-level-console=info --pg1-path=/var/lib/postgresql/19/docker --repo1-path=/var/lib/pgbackrest --stanza=atlas\n2026-12-18 02:06:51.350 P00   INFO: check repo1 configuration (primary)\n2026-12-18 02:06:51.360 P00   INFO: check repo1 archive for WAL (primary)\n2026-12-18 02:06:54.562 P00   INFO: WAL segment 000000010000000000000006 successfully archived to '/var/lib/pgbackrest/archive/atlas/19-1/0000000100000000/000000010000000000000006-0676e514be3a438e3be86a5380096859d44133be.gz' on repo1\n2026-12-18 02:06:54.562 P00   INFO: check command end: completed successfully (3225ms)",
+      "exitCode": 0
+    },
+    "pgbackrest/tam-yedek": {
+      "kind": "adim",
+      "command": "$sure = Measure-Command { docker compose exec -u postgres db pgbackrest --stanza=atlas --type=full --log-level-console=info backup | Select-String \"new backup label|backup size|completed successfully\" | Out-Host }\n\"Tam yedek: {0:N1} saniye\" -f $sure.TotalSeconds",
+      "output": "\n2026-12-18 02:07:00.097 P00   INFO: new backup label = 20261218-020654F\n2026-12-18 02:07:00.136 P00   INFO: full backup size = 66.9MB, file total = 1376\n2026-12-18 02:07:00.136 P00   INFO: backup command end: completed successfully (5163ms)\n2026-12-18 02:07:00.136 P00   INFO: expire command end: completed successfully (0ms)\n\n\nTam yedek: 5,4 saniye",
+      "exitCode": 0
+    },
+    "pgbackrest/bilgi": {
+      "kind": "kontrol",
+      "command": "docker compose exec -u postgres db pgbackrest --stanza=atlas info",
+      "output": "stanza: atlas\n    status: ok\n    cipher: none\n\n    db (current)\n        wal archive min/max (19): 000000010000000000000001/000000010000000000000008\n\n        full backup: 20261218-020654F\n            timestamp start/stop: 2026-12-18 02:06:54+00 / 2026-12-18 02:06:59+00\n            wal start/stop: 000000010000000000000007 / 000000010000000000000008\n            database size: 66.9MB, database backup size: 66.9MB\n            repo1: backup set size: 13.3MB, backup size: 13.3MB",
+      "exitCode": 0
+    },
+    "pgbackrest/saati-not-et": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -At -c \"SELECT now()\" | Set-Content hedef-saat.txt\ndocker compose exec db psql -At -c \"SELECT count(*) FROM payments\" | Set-Content odeme-sayisi.txt\nGet-Content hedef-saat.txt, odeme-sayisi.txt",
+      "output": "2026-12-18 02:07:00.911333+00\n133333",
+      "exitCode": 0
+    },
+    "pgbackrest/felaket": {
+      "kind": "adim",
+      "command": "Get-Date -Format o | Set-Content felaket-zamani.txt\ndocker compose exec db psql -c \"DROP TABLE payments;\"",
+      "output": "DROP TABLE",
+      "exitCode": 0
+    },
+    "pgbackrest/arsivlendi": {
+      "kind": "kontrol",
+      "command": "$wal = docker compose exec db psql -Atc \"SELECT pg_walfile_name(pg_switch_wal());\"\nwhile ((docker compose exec db psql -Atc \"SELECT last_archived_wal FROM pg_stat_archiver;\") -ne $wal) { Start-Sleep -Seconds 1 }\n\"Silme işlemini içeren WAL dosyası arşivde: $wal\"",
+      "output": "Silme işlemini içeren WAL dosyası arşivde: 000000010000000000000009",
+      "exitCode": 0
+    },
+    "pgbackrest/geri-don": {
+      "kind": "adim",
+      "command": "$hedef = Get-Content hedef-saat.txt\ndocker compose stop db\ndocker compose --profile restore run --rm restore pgbackrest --stanza=atlas --delta --type=time \"--target=$hedef\" --target-action=promote --log-level-console=info restore\ndocker compose up -d --wait db\ndocker compose logs db --no-log-prefix | Select-String \"starting point-in-time recovery|recovery stopping before|selected new timeline|ready to accept\" | Select-Object -Last 4",
+      "output": " Container atlas-hardening-db-1 Stopping \n Container atlas-hardening-db-1 Stopped \n Container atlas-hardening-restore-run-9763d1332c05 Creating \n Container atlas-hardening-restore-run-9763d1332c05 Created \n2026-12-18 02:07:03.602 P00   INFO: restore command begin 2.60.1: --delta --exec-id=1-b7f6cffa --log-level-console=info --pg1-path=/var/lib/postgresql/19/docker --repo1-path=/var/lib/pgbackrest --stanza=atlas --target=\"2026-12-18 02:07:00.911333+00\" --target-action=promote --type=time\n2026-12-18 02:07:03.614 P00   INFO: repo1: restore backup set 20261218-020654F, recovery will start at 2026-12-18 02:06:54\n2026-12-18 02:07:03.614 P00   WARN: unknown group 'root' in backup manifest mapped to current group\n2026-12-18 02:07:03.616 P00   INFO: remove invalid files/links/paths from '/var/lib/postgresql/19/docker'\n2026-12-18 02:07:04.026 P00   INFO: write updated /var/lib/postgresql/19/docker/postgresql.auto.conf\n2026-12-18 02:07:04.032 P00   INFO: restore global/pg_control (performed last to ensure aborted restores cannot be started)\n2026-12-18 02:07:04.034 P00   INFO: restore size = 66.9MB, file total = 1376\n2026-12-18 02:07:04.034 P00   INFO: restore command end: completed successfully (439ms)\n Container atlas-hardening-db-1 Starting \n Container atlas-hardening-db-1 Started \n Container atlas-hardening-db-1 Waiting \n Container atlas-hardening-db-1 Healthy \n\n2026-12-18 02:07:05.132 UTC [1] LOG:  database system is ready to accept read-only connections\n2026-12-18 02:07:05.201 UTC [31] LOG:  recovery stopping before commit of transaction 757, time 2026-12-18 02:07:01.613\n143+00\n2026-12-18 02:07:05.272 UTC [31] LOG:  selected new timeline ID: 2\n2026-12-18 02:07:05.335 UTC [1] LOG:  database system is ready to accept connections",
+      "exitCode": 0
+    },
+    "pgbackrest/dogrula": {
+      "kind": "kontrol",
+      "command": "$once = Get-Content odeme-sayisi.txt\n$sonra = docker compose exec db psql -At -c \"SELECT count(*) FROM payments\"\n\"Silmeden önce: $once ödeme. Geri dönüşten sonra: $sonra ödeme.\"\nif ($once -eq $sonra) { \"Sayılar aynı: veri kaybı yok.\" } else { \"Sayılar FARKLI.\" }\n\"RTO: {0:N0} saniye\" -f ((Get-Date) - [datetime](Get-Content felaket-zamani.txt)).TotalSeconds",
+      "output": "Silmeden önce: 133333 ödeme. Geri dönüşten sonra: 133333 ödeme.\nSayılar aynı: veri kaybı yok.\nRTO: 6 saniye",
+      "exitCode": 0
+    },
+    "plpgsql/kur": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -f /sql/10_rules.sql",
+      "output": "CREATE TABLE\nINSERT 0 1\nCREATE FUNCTION\nCREATE TRIGGER\nCREATE PROCEDURE\nCREATE TABLE\nCREATE PROCEDURE",
+      "exitCode": 0
+    },
+    "plpgsql/stok": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"UPDATE stock SET qty = qty - 10 WHERE product_id = 1;\"",
+      "output": "ERROR:  Ürün 1 için stok yetersiz (istenen sonuç: -5)\nCONTEXT:  PL/pgSQL function stock_guard() line 4 at RAISE",
+      "exitCode": 1
+    },
+    "plpgsql/iptal": {
+      "kind": "kontrol",
+      "command": "$satir = docker compose exec db psql -Atc \"SELECT order_id || '|' || order_created_at FROM payments ORDER BY id LIMIT 1;\"\n$id, $zaman = $satir -split '\\|'\ndocker compose exec db psql -c \"CALL cancel_order($id, '$zaman');\" -c \"SELECT status FROM orders WHERE id = $id AND created_at = '$zaman';\" -c \"SELECT count(*) AS odeme FROM payments WHERE order_id = $id AND order_created_at = '$zaman';\" -c \"SELECT op, row_data->>'status' AS durum FROM audit_log ORDER BY id DESC LIMIT 1;\"",
+      "output": "CALL\n  status   \n-----------\n cancelled\n(1 row)\n\n odeme \n-------\n     0\n(1 row)\n\n   op   |   durum   \n--------+-----------\n UPDATE | cancelled\n(1 row)",
+      "exitCode": 0
+    },
+    "plpgsql/bulunamadi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"CALL cancel_order(-1, now());\"",
+      "output": "ERROR:  Sipariş -1 bulunamadı\nCONTEXT:  PL/pgSQL function cancel_order(bigint,timestamp with time zone) line 6 at RAISE",
+      "exitCode": 1
+    },
+    "plpgsql/ay-sonu": {
+      "kind": "kontrol",
+      "command": "$ay = (Get-Date).AddMonths(-1).ToString(\"yyyy-MM-01\")\ndocker compose exec db psql -c \"CALL close_month('$ay');\" -c \"CALL close_month('$ay');\" -c \"SELECT * FROM monthly_summary ORDER BY tenant_id;\"",
+      "output": "CALL\nCALL\n   month    | tenant_id |  revenue   \n------------+-----------+------------\n 2026-11-01 |         1 | 1361979.97\n 2026-11-01 |         2 | 1328630.12\n 2026-11-01 |         3 | 1390705.61\n(3 rows)",
+      "exitCode": 0
+    },
+    "linux-teshis/surecler": {
+      "kind": "kontrol",
+      "command": "Start-Sleep -Seconds 4\ndocker compose exec db bash -c \"ps -eo pid,pcpu,rss,cmd --sort=-pcpu | grep -E 'PID|postgres' | grep -v grep | head -14\"",
+      "output": "    PID %CPU   RSS CMD\n    128 98.2 21048 postgres: postgres atlas [local] SELECT\n    129 98.2 21216 postgres: postgres atlas [local] SELECT\n    130 98.1 21104 postgres: postgres atlas [local] SELECT\n    131 98.1 21152 postgres: postgres atlas [local] SELECT\n    121  6.3  5900 /usr/lib/postgresql/19/bin/pgbench -n -c 4 -T 20 -f /sql/q1.sql\n      1  0.7 38348 postgres -c shared_preload_libraries=pg_stat_statements -c wal_level=replica -c archive_mode=on -c archive_command=pgbackrest --stanza=atlas archive-push %p\n     27  0.0 15588 postgres: io worker 0\n     28  0.0 10024 postgres: io worker 1\n     29  0.0  9292 postgres: checkpointer \n     30  0.0  6892 postgres: background writer \n     50  0.0 10800 postgres: walwriter \n     51  0.0  9956 postgres: autovacuum launcher \n     52  0.0  7056 postgres: archiver last was 00000002.history",
+      "exitCode": 0
+    },
+    "linux-teshis/disk": {
+      "kind": "kontrol",
+      "command": "docker compose exec db bash -c \"df -h /var/lib/postgresql && du -sh /var/lib/postgresql/19/docker/* | sort -h | tail -5\"",
+      "output": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sdf       1007G  8.0G  948G   1% /var/lib/postgresql\n28K\t/var/lib/postgresql/19/docker/pg_multixact\n48K\t/var/lib/postgresql/19/docker/postgresql.conf\n584K\t/var/lib/postgresql/19/docker/global\n67M\t/var/lib/postgresql/19/docker/base\n81M\t/var/lib/postgresql/19/docker/pg_wal",
+      "exitCode": 0
+    },
+    "linux-teshis/top": {
+      "kind": "kontrol",
+      "command": "docker compose exec db bash -c \"top -b -n 1 | head -12\"",
+      "output": "top - 02:07:18 up  6:48,  0 users,  load average: 6.59, 3.67, 2.31\nTasks:  17 total,   5 running,  12 sleeping,   0 stopped,   0 zombie\n%Cpu(s): 33.3 us,  0.8 sy,  0.0 ni, 65.9 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st \nMiB Mem :   7914.8 total,   6384.1 free,    847.0 used,    894.4 buff/cache     \nMiB Swap:   2048.0 total,   2048.0 free,      0.0 used.   7067.8 avail Mem \n\n    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND\n    128 postgres  20   0  233816  21048  17212 R 100.0   0.3   0:07.85 postgres\n    129 postgres  20   0  233816  21216  17380 R 100.0   0.3   0:07.85 postgres\n    130 postgres  20   0  233816  21104  17268 R 100.0   0.3   0:07.84 postgres\n    131 postgres  20   0  233816  21152  17316 R  90.0   0.3   0:07.84 postgres\n    121 root      20   0   14884   5900   4900 S  10.0   0.1   0:00.51 pgbench",
+      "exitCode": 0
+    },
+    "linux-teshis/pid-den-sorguya": {
+      "kind": "kontrol",
+      "command": "$satir = docker compose exec db bash -c \"ps -eo pid=,pcpu=,cmd= --sort=-pcpu | grep -m1 '[p]ostgres: postgres atlas'\"\n$surec = ($satir.Trim() -split '\\s+')[0]\n\"En çok CPU kullanan bağlantı süreci: $surec\"\ndocker compose exec db psql -c \"SELECT pid, state, wait_event_type, left(query, 70) AS sorgu FROM pg_stat_activity WHERE pid = $surec;\"",
+      "output": "En çok CPU kullanan bağlantı süreci: 128\n pid | state  | wait_event_type |                  sorgu                  \n-----+--------+-----------------+-----------------------------------------\n 128 | active |                 | SELECT count(*), sum(total) FROM orders+\n     |        |                 | WHERE tenant_id = 2 AND create\n(1 row)",
+      "exitCode": 0
+    },
+    "linux-teshis/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 4 -T 20 -f /sql/q1.sql | Select-String \"^tps|failed\"",
+      "background": true,
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 1198.362773 (without initial connection time)",
+      "exitCode": 0
+    },
+    "bitti-mi/son-durum": {
+      "kind": "kontrol",
+      "command": "docker compose exec -u postgres db pgbackrest --stanza=atlas info",
+      "output": "stanza: atlas\n    status: ok\n    cipher: none\n\n    db (current)\n        wal archive min/max (19): 000000010000000000000001/00000001000000000000000A\n\n        full backup: 20261218-020654F\n            timestamp start/stop: 2026-12-18 02:06:54+00 / 2026-12-18 02:06:59+00\n            wal start/stop: 000000010000000000000007 / 000000010000000000000008\n            database size: 66.9MB, database backup size: 66.9MB\n            repo1: backup set size: 13.3MB, backup size: 13.3MB",
+      "exitCode": 0
+    }
+  }
+}

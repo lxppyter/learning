@@ -27,6 +27,7 @@ Muninn stays with the source: it does not invent its own curriculum, it follows 
 - **Interactive visuals.** More than 30 visuals (joins, set operations, recursion, time zones, row-level security, partition pruning…) let you change the input and see what PostgreSQL does.
 - **Roadmap.** The [roadmap page](https://lxppyter.github.io/muninn/yol-haritasi/) orders every lesson in the order a DBA learns it, in 13 stages: from SQL to server setup, from backups to monitoring, from performance to replication. Opened lessons are ticked in your browser and "Kaldığın yer" points to the next one. Every lesson also shows its stage. Stages live in `lib/roadmap.ts`; the build fails if a lesson is missing.
 - **Level badges.** Every lesson has a level: Junior (needed from day one), Mid (everyday DBA work and tuning), Senior (internals, high availability, rare but critical topics). The badge shows in the lesson header, the sidebar and search results; levels live in `lib/levels.ts`.
+- **Hands-on projects.** The [Projeler](https://lxppyter.github.io/muninn/projeler/) section puts what you learned together on a real system, from Docker setup to the result, task by task. You try each task first, open a hint or the full solution when stuck, and compare with Muninn's real output. Every task has a level badge. Five projects: Atlas Commerce (a multi-tenant e-commerce database), MigrationGuard (zero-downtime schema changes), pgPulse (monitoring and diagnosis), Upgrade Lab (upgrading from 16 to 19) and Atlas Hardening (PgBouncer, pgBackRest, PL/pgSQL and container diagnostics).
 - **Pitfalls and interview questions.** Each section ends with a common mistake, a short summary and an interview question with a model answer.
 - **Curated where the docs are huge.** From chapter 9 on, sections are chosen by what is used daily and asked in interviews; the menu keeps the documentation's numbering. Installation (chapters 16–17) and Regression Tests (31) are left out.
 
@@ -79,7 +80,8 @@ The plan follows this order. Like every page on the site, new content is based o
 
 The planned PostgreSQL scope is complete: developer topics, psql, DBA tools and the missing DBA topics (pg_stat_statements, auto_explain, kernel resources, physical storage) are now on the site. Search, level badges and the roadmap are in too. Next:
 
-1. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL. Widely used PostgreSQL tools (PgBouncer, pgBackRest, Patroni) are under consideration.
+1. **Site speed and smoothness:** measuring and improving menu and scrolling performance.
+2. **Longer term:** Linux, Docker and monitoring (Prometheus, Grafana), the skills a DBA needs alongside PostgreSQL, and Patroni. PgBouncer and pgBackRest are now covered in the Atlas Hardening project.
 
 ## Tech stack
 
@@ -94,6 +96,8 @@ The planned PostgreSQL scope is complete: developer topics, psql, DBA tools and 
 app/bolum/<chapter>/<section>/page.mdx   lesson pages
 examples/<section>.sql                   every query shown on the site
 examples/<section>.sh                    every command-line example (initdb, pg_ctl, psql)
+app/projeler/<project>/<task>/page.mdx   task pages of the hands-on projects
+projects/<project>/                      project files and the task commands (tasks.ps1)
 generated/                               outputs saved from PostgreSQL 19
 components/                              page blocks and interactive visuals
 scripts/                                 run examples, build and check visual data
@@ -119,6 +123,14 @@ npm run data              # run all examples, build and check visual data
 ```
 
 `npm run data` starts a `postgres:19` container bound to `127.0.0.1:55419` if it is not running, runs every example in a fresh database, and fails if any query behaves differently from what the page expects. Command-line examples run in a second container from the same image (`pg19-guide-shell`), so servers they start or stop never touch the first one.
+
+Project outputs are produced separately (needs Windows, PowerShell and Docker Desktop):
+
+```bash
+npm run projects -- atlas-commerce   # builds the project from scratch and runs its tasks in order
+```
+
+The runner copies the project folder to a temporary place, writes a `.env` with random passwords and runs the commands in `projects/<project>/tasks.ps1` in PowerShell, the way a reader would type them. Containers are named `muninn-<project>` and use ports from 55420 up, so the reader's own setup is untouched. It stops when a check does not give the expected result, masks passwords and writes the result to `generated/projects/<project>.json`.
 
 ### Building
 

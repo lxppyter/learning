@@ -1,0 +1,78 @@
+export const metadata = {
+  title: "Güvenlik · Atlas Commerce",
+  description: "Atlas Commerce projesinin güvenlik görevi: en az yetkili roller, satır güvenliğiyle kiracı ayrımı ve SECURITY DEFINER bir trigger ile denetim kaydı; ipucu, tam çözüm ve gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="guvenlik"
+  lead="Üç mağaza aynı tabloları paylaşıyor. Uygulamadaki bir hata, bir mağazanın siparişlerini ötekine göstermemeli; bunu uygulamaya değil veritabanına güvenerek sağlayacaksın."
+/>
+
+<Gorev olcut="app_rw şemada tablo açamıyor, 1. mağaza olarak 2. mağazanın hiçbir siparişini görmüyor, mağazasını söylemeyen bir oturum hiç sipariş görmüyor, reporting_ro üç mağazayı da okuyor ve app_rw'nin güncellemesi denetim kaydına app_rw adıyla düşüyor; sahte bir audit_log tablosuyla bile.">
+`sql/03_roles.sql` dosyasını yaz:
+
+- Üç giriş rolü: uygulama için `app_rw` (dört tabloda okuma ve yazma), raporlar için `reporting_ro` (yalnızca okuma), denetim için `audit_reader` (yalnızca `audit_log`'u okuma).
+- `orders` tablosunda **satır güvenliği**: her oturum hangi mağaza olduğunu `app.tenant_id` ayarıyla söyler; oturum yalnızca o mağazanın siparişlerini görür. Rapor rolü ise bütün mağazaları okuyabilsin.
+- `orders` üzerindeki her ekleme, güncelleme ve silme, satırın kendisiyle birlikte `audit_log`'a yazılsın. `app_rw`'nin `audit_log`'a doğrudan yazma yetkisi olmasın.
+</Gorev>
+
+<Dosyalar proje="atlas-commerce" gorev="guvenlik" />
+
+<Ipucu no={1}>
+Satır güvenliği için `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` ve `CREATE POLICY ... USING (...)` gerekir. Oturumun mağazasını `current_setting('app.tenant_id', true)` ile okursun; ikinci argüman `true` olunca ayar yoksa hata yerine boş değer döner. [5.10 Satır Güvenliği Politikaları](/bolum/5/10/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Trigger fonksiyonunu `SECURITY DEFINER` yaparsan, fonksiyon onu tanımlayan rolün yetkileriyle çalışır; `app_rw`'ye `audit_log` üzerinde yetki vermeden kayıt yazılabilir. Kaydı kimin yaptığını `session_user` söyler: `SECURITY DEFINER` fonksiyon içinde `current_user` değişir, `session_user` değişmez.
+
+Böyle bir fonksiyon, tablo adlarını çağıranın `search_path` ayarıyla arar. Çağıran kendi geçici şemasında `audit_log` adında bir tablo açarsa kayıt oraya gider. Fonksiyona `SET search_path = ...` ekleyerek bunu kapat. [21.6 Fonksiyon Güvenliği](/bolum/21/6/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-commerce" yol="sql/03_roles.sql" />
+
+- `nullif(..., '')::int`: ayar hiç verilmemişse `current_setting(..., true)` `NULL` döner; bir kez verilip `RESET` ile kaldırılmışsa boş metin döner. `nullif` boş metni de `NULL` yapar ve `tenant_id = NULL` hiçbir satırda doğru olmaz. Mağazasını söylemeyen oturum hiçbir şey görmez.
+- `reporting_all` politikası yalnızca `reporting_ro` için ve yalnızca okuma için. Bir rolün birden fazla politikası varsa satır, herhangi birini sağladığında görünür.
+- `SET search_path = pg_catalog, public, pg_temp`: `pg_temp` en sona konunca geçici bir tablo, `public.audit_log`'un önüne geçemez.
+- Politika bölümlenmiş ana tabloda tanımlı; sorgular `orders` üzerinden geldiğinde bütün aylara uygulanır.
+- Trigger da ana tabloda tanımlı; PostgreSQL onu her aya kendisi kopyalar.
+
+<Adim proje="atlas-commerce" id="guvenlik/roller" title="Rolleri ve politikaları kur" />
+
+Rollerin parolası yok. Bu projede bütün bağlantılar container'ın içinden geliyor ve resmi imaj yerel bağlantılara parola sormuyor. Bir uygulama ağ üzerinden bağlanacaksa önce psql içinde `\password app_rw` ile parola ver: komut parolayı iki kez sorar ve ekrana ya da komut geçmişine yazmaz.
+</Cozum>
+
+## Kontrol et
+
+Uygulama rolü şema değiştirememeli:
+
+<Kontrol proje="atlas-commerce" id="guvenlik/sema-yetkisi" caption="Bu kontrolün hata vermesi bekleniyor. PostgreSQL 15'ten beri public şemasında herkese CREATE yetkisi yok." />
+
+Kiracı ayrımı: aynı oturumda önce 1. mağaza olarak, sonra mağaza söylemeden sorgula. Birden fazla `-c` aynı oturumda sırayla çalışır, bu yüzden `SET` sonraki sorgulara da geçer.
+
+<Kontrol proje="atlas-commerce" id="guvenlik/kiraci-ayrimi" caption="Sorgu 2. mağazayı açıkça istese bile 0 satır geldi. Mağaza söylenmeyince hiçbir sipariş görünmüyor." />
+
+Testi `postgres` ile değil `app_rw` ile yapıyoruz: `postgres` hem süper kullanıcı hem tablonun sahibi, ikisi de satır güvenliğine takılmaz.
+
+Rapor rolü üç mağazayı da görmeli:
+
+<Kontrol proje="atlas-commerce" id="guvenlik/rapor-rolu" />
+
+`SECURITY DEFINER` fonksiyonun açığı kapalı mı? `app_rw` kendi geçici `audit_log` tablosunu açıp bir sipariş güncelliyor:
+
+<Kontrol proje="atlas-commerce" id="guvenlik/temp-tablo-hilesi" caption="Sahte tabloya hiçbir şey yazılmadı; kayıt gerçek audit_log tablosuna gitti. search_path sabitlenmeseydi burada 1 görürdün." />
+
+Denetim kaydı: `app_rw` bir siparişi güncellesin, kaydı `postgres` okusun.
+
+<Kontrol proje="atlas-commerce" id="guvenlik/denetim" caption="changed_by = app_rw: trigger SECURITY DEFINER ile çalıştı ama kaydı yapan oturumun kullanıcısını yazdı." />
+
+<Kirilirsa>
+- **`ERROR:  permission denied for table audit_log`**: trigger fonksiyonu `SECURITY DEFINER` değil; `app_rw`'nin kendi yetkileriyle çalışıyor.
+- **`ERROR:  invalid input syntax for type integer: ""`**: politikada `nullif` yok; `SET` sonra `RESET` yapılmış bir oturumda boş metin sayıya çevrilmeye çalışılıyor.
+- **1. mağaza olarak hâlâ bütün siparişler görünüyor:** testi `postgres` ile yapıyorsun. Süper kullanıcı ve tablo sahibi satır güvenliğine takılmaz; `-U app_rw` ile bağlan.
+- **`reporting_ro` hiç sipariş görmüyor:** satır güvenliği açık ve bu role uyan bir politika yok. Politika yoksa hiçbir satır görünmez.
+- **`ERROR:  role "app_rw" already exists`**: dosyayı ikinci kez çalıştırdın.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="guvenlik" />

@@ -1,0 +1,6 @@
+# Used only by `npm run projects`: moves the ports out of the reader's way.
+services:
+  pg16:
+    ports: !override ["127.0.0.1:55450:5432"]
+  pg19:
+    ports: !override ["127.0.0.1:55451:5432"]

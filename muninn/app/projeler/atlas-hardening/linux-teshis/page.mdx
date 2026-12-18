@@ -1,0 +1,52 @@
+export const metadata = {
+  title: "Container içinde teşhis · Atlas Sertleştirme",
+  description: "Atlas Sertleştirme projesinin beşinci görevi: yük altındaki bir PostgreSQL container'ında ps, df, du ve top ile süreçlere, diske ve CPU'ya bakmak ve en çok CPU kullanan süreçten çalıştığı sorguya ulaşmak; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-hardening"
+  gorev="linux-teshis"
+  lead="Yavaşlık her zaman SQL'de değildir: disk dolmuş, bir süreç CPU'yu yiyor ya da pg_wal klasörü şişiyor olabilir. Bu görevde yük altındaki container'ın içine bakacak ve işletim sisteminin gördüğü bir süreçten PostgreSQL'in gördüğü sorguya ulaşacaksın."
+/>
+
+<Gorev olcut="Yük altında PostgreSQL'in arka plan süreçlerini ve bağlantı süreçlerini ayırt edebiliyorsun; diskte en çok yer kaplayan klasörleri biliyorsun; en çok CPU kullanan sürecin PID'inden pg_stat_activity'de çalıştığı sorguyu buluyorsun.">
+1. İkinci pencerede db'ye 20 saniyelik, dört istemcili bir yük ver (`pgbench`, `/sql/q1.sql`).
+2. Yük sürerken container'ın içinde:
+   - süreçleri CPU kullanımına göre sırala; arka plan süreçlerini ve bağlantı süreçlerini ayırt et;
+   - veri diskinin doluluğuna ve veri klasöründe en çok yer kaplayan klasörlere bak;
+   - `top` ile anlık bir görüntü al.
+3. En çok CPU kullanan bağlantı sürecinin PID'ini al ve `pg_stat_activity`'de o sürecin sorgusunu bul.
+</Gorev>
+
+<Ipucu no={1}>
+PostgreSQL süreç tabanlıdır: her bağlantı ayrı bir işletim sistemi sürecidir ve `ps` çıktısında kendini `postgres: kullanıcı veritabanı adres durum` diye tanıtır. `checkpointer`, `walwriter`, `autovacuum launcher` ve `archiver` gibi arka plan süreçleri de ayrı satırlardır. `ps -eo pid,pcpu,rss,cmd --sort=-pcpu` istediğin sütunları CPU'ya göre sıralı verir.
+</Ipucu>
+
+<Ipucu no={2}>
+`top`'u bir betikte ya da `docker compose exec` ile tek seferlik çalıştırmak için `top -b -n 1` (toplu mod, bir tur). İşletim sisteminin gördüğü PID, `pg_stat_activity.pid` ile aynıdır.
+</Ipucu>
+
+<Cozum>
+<Adim proje="atlas-hardening" id="linux-teshis/yuk" title="İkinci pencere: yük" caption="Yük bitince pgbench'in özeti; komutlar bu sırada ilk pencerede çalışıyor." />
+
+Kendi bilgisayarında komutları tek tek çalıştırmak yerine `docker compose exec db bash` ile container'a girip aynı komutları orada da yazabilirsin.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-hardening" id="linux-teshis/surecler" caption="Dört pgbench bağlantısı en üstte; altta checkpointer, walwriter, autovacuum launcher, archiver gibi arka plan süreçleri. RSS sütunu her sürecin bellekteki boyutunu kilobayt olarak gösterir; paylaşılan belleğin dokunulan sayfaları da bu sayıya girer, bu yüzden süreçlerin RSS'lerini toplamak gerçek kullanımı abartır." />
+
+<Kontrol proje="atlas-hardening" id="linux-teshis/disk" caption="df, Docker'ın sanal diskinin bütününü gösterir: container'lar ve volume'lar aynı diski paylaşır. du'da genelde en büyükler base (tablolar) ve pg_wal. pg_wal sürekli büyüyorsa arşivleme takılmış ya da bir replikasyon slotu tüketilmiyor olabilir; bunu pgPulse'taki sağlık kontrolleri de yakalar." />
+
+<Kontrol proje="atlas-hardening" id="linux-teshis/top" />
+
+<Kontrol proje="atlas-hardening" id="linux-teshis/pid-den-sorguya" caption="İşletim sisteminin gördüğü süreçten sorguya. Kısa sorgularda state idle görünebilir: query sütunu o zaman şu an çalışanı değil, o bağlantının son çalıştırdığı sorguyu gösterir; yük sürerken tekrar bakmak active olanı yakalar. Gerçek bir olayda bu, &quot;sunucu yavaş&quot; şikâyetini &quot;şu sorgu CPU'yu yiyor&quot; cümlesine çevirir." />
+
+<Kirilirsa>
+- **`bash: ps: command not found`**: imaja `procps` girmemiş. Dockerfile'a bak ve `docker compose up -d --build db`.
+- **PID ile sorgu boş sonuç veriyor**: yük bitmişti ya da grep kendi komut satırını yakaladı. PID'i yük sürerken al; kalıbın ilk harfini köşeli paranteze almak (`[p]ostgres:`) grep'in kendini bulmasını engeller.
+- **PowerShell `Cannot overwrite variable PID` diyor**: `$PID` PowerShell'in ayrılmış değişkeni (kendi süreç numarası); başka bir ad kullan.
+- **`top` çıktısında `postgres` süreçleri yok ama CPU yüksek**: bilgisayarındaki başka bir container olabilir. `docker stats` her container'ın CPU ve bellek kullanımını gösterir.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-hardening" gorev="linux-teshis" />

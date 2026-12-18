@@ -1,0 +1,74 @@
+export const metadata = {
+  title: "Bağlantı havuzu: PgBouncer · Atlas Sertleştirme",
+  description: "Atlas Sertleştirme projesinin ikinci görevi: kırk istemcinin sunucuda kırk süreç açtığını görmek, PgBouncer'ı transaction modunda araya koyup aynı yükü on süreçle karşılamak ve transaction modunun oturum ayarlarını başka istemcilere sızdırdığını kanıtlamak; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-hardening"
+  gorev="pgbouncer"
+  lead="PostgreSQL'de her bağlantı sunucuda ayrı bir süreçtir ve bellek tüketir. Kampanya günü yüzlerce uygulama süreci bağlanınca sunucu bağlantı yönetmeye boğulur ya da max_connections sınırına çarpar. Bu görevde önce sorunu ölçecek, sonra bir bağlantı havuzuyla çözecek ve havuzun en sinsi tuzağını kendi gözünle göreceksin."
+/>
+
+<Gorev olcut="Doğrudan bağlanan 40 istemci sunucuda 40 süreç açıyor; PgBouncer üzerinden bağlanan 40 istemci 10 süreçle hizmet alıyor ve hiçbir transaction başarısız olmuyor; transaction modunda düz SET'in başka bir istemciye sızdığını, SET LOCAL'in sızmadığını gösterdin.">
+1. **Sorunu gör.** İkinci pencerede db'ye 40 istemciyle 20 saniyelik bir yük ver (`pgbench`, `/sql/q1.sql`). Yük sürerken sunucudaki istemci süreçlerini say. Yük bitince `tps` değerini yaz.
+2. **Havuzu aç.** `pgbouncer` servisini başlat ve logunda dinlemeye başladığını gör.
+3. **Aynı yükü havuzdan ver** (`-h pgbouncer`). Süreçleri yine say, `tps`'i karşılaştır.
+4. **Tuzağı kanıtla.** PgBouncer üzerinden bir istemciyle `SET app.tenant_id = '1'` çalıştır ve çık. Başka bir istemciyle bağlanıp `app.tenant_id`'yi oku. Sonra aynı denemeyi bir transaction içinde `SET LOCAL` ile yap.
+</Gorev>
+
+<Ipucu no={1}>
+Sunucudaki istemci süreçlerini `pg_stat_activity` gösterir: `backend_type = 'client backend'` olan satırlar. Sayarken kendi oturumunu (`pid <> pg_backend_pid()`) dışarıda bırak.
+</Ipucu>
+
+<Ipucu no={2}>
+`transaction` modunda PgBouncer bir istemciye sunucu bağlantısını yalnızca bir transaction boyunca verir; transaction bitince o bağlantı başka bir istemciye geçebilir. Bu yüzden 40 istemci 10 sunucu bağlantısını paylaşabilir. Ama oturum düzeyindeki her şey (`SET`, geçici tablolar, `LISTEN`, oturum kilitleri) sunucu bağlantısında kalır ve onu sonra alan istemci de görür.
+</Ipucu>
+
+<Ipucu no={3}>
+Testi kesinleştirmek için önce `docker compose restart pgbouncer` ile havuzu boşalt. Böylece iki istemci de havuzdaki aynı ve tek sunucu bağlantısını alır.
+</Ipucu>
+
+<Cozum>
+### 1. Doğrudan bağlantı
+
+<Adim proje="atlas-hardening" id="pgbouncer/dogrudan" title="İkinci pencere: 40 istemci doğrudan" caption="Yük bitince pgbench'in özeti. Komut db container'ında çalışıyor ve yerel soketle bağlanıyor." />
+
+Yük biterken sıradaki adıma geçme: ikinci ölçüm başlamadan önce yükü veren bütün bağlantıların bitmesini bekle.
+
+<Adim proje="atlas-hardening" id="pgbouncer/yuk-bitsin" title="Yükün bitmesini bekle" caption="Çıktı vermez: pgbench'in aktif bağlantısı kalmayınca döngü biter." />
+
+### 2. Havuz
+
+<Adim proje="atlas-hardening" id="pgbouncer/havuz" title="PgBouncer'ı başlat" caption="İmaj, ortam değişkenlerinden ayar dosyasını ve kullanıcı listesini yazıyor; PgBouncer container içinde 5432'de dinliyor (bilgisayarından 6432)." />
+
+<Adim proje="atlas-hardening" id="pgbouncer/havuzdan" title="İkinci pencere: 40 istemci havuzdan" caption="Aynı yük, tek fark -h pgbouncer. Parolayı db servisindeki PGPASSWORD veriyor." />
+
+<Adim proje="atlas-hardening" id="pgbouncer/havuz-bitsin" title="Yük bitti; havuzun sunucu süreçleri" caption="pgbench bitti ama 10 sunucu süreci yerinde, boşta (idle) bekliyor: PgBouncer onları server_idle_timeout (varsayılan 600 saniye) dolana kadar sonraki istemciler için açık tutar. application_name hâlâ pgbench, çünkü o adı son istemci ayarlamıştı." />
+
+### 3. Tuzak
+
+<Adim proje="atlas-hardening" id="pgbouncer/sizinti" title="Düz SET sızıyor" />
+
+<Adim proje="atlas-hardening" id="pgbouncer/set-local" title="SET LOCAL sızmıyor" caption="Önce PgBouncer yine yeniden başlatılıyor: yoksa önceki denemeden sızan app.tenant_id = 1 sunucu bağlantısında duruyor olurdu ve test bir şey kanıtlamazdı." />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-hardening" id="pgbouncer/dogrudan-surec" caption="Doğrudan: 40 istemci, sunucuda 40 süreç." />
+
+<Kontrol proje="atlas-hardening" id="pgbouncer/havuz-surec" caption="Havuzdan: 40 istemci, sunucuda 10 süreç (DEFAULT_POOL_SIZE)." />
+
+İki `tps` değerini karşılaştır. Muninn'in makinesinde ikisi birbirine yakın çıktı ve havuz biraz daha yavaştı: sorgu kısa ve CPU'ya bağlı, araya giren her katman da küçük bir gecikme ekler. Havuz bu deneyde hız kazandırmadı; kazandırdığı şey sunucuda 30 süreç ve onların belleği. Gerçek bir sistemde asıl fark, istemci sayısı yüzlere çıkınca ve bağlantılar kısa ömürlü olunca görünür: her yeni bağlantı sunucuda yeni bir süreç başlatmak demektir, havuz ise hazır bağlantıyı verir.
+
+<Kontrol proje="atlas-hardening" id="pgbouncer/sizinti" caption="A istemcisi SET çalıştırıp çıktı. B istemcisi başka bir bağlantı ama havuzdaki aynı sunucu bağlantısını aldı ve A'nın ayarını görüyor. Atlas'ın RLS politikası bu ayara bakıyor: transaction modunda düz SET kullanan bir uygulama başka bir mağazanın siparişlerini görebilir." />
+
+<Kontrol proje="atlas-hardening" id="pgbouncer/set-local" caption="SET LOCAL yalnızca kendi transaction'ı boyunca geçerli; COMMIT ile bitti, B istemcisi boş görüyor. Transaction modunda kiracı ayarı her transaction'da SET LOCAL ile (ya da set_config(..., true) ile) yapılmalı." />
+
+<Kirilirsa>
+- **pgbench havuzdan `password authentication failed for user "postgres"`** ya da **`fe_sendauth: no password supplied`**: db servisinde `PGPASSWORD` yok ya da `.env`'deki parola PgBouncer başladıktan sonra değişti. `docker compose up -d --force-recreate pgbouncer`.
+- **`FATAL:  no more connections allowed (max_client_conn)`**: istemci sayısı `MAX_CLIENT_CONN`'u aştı.
+- **Havuzdan bağlanınca `prepared statement "P_1" does not exist`**: bazı sürücüler bağlantıya bağlı hazırlanmış ifadeler kullanır. PgBouncer 1.21'den beri transaction modunda protokol düzeyindeki hazırlanmış ifadeleri destekler ve 1.22'den beri bu varsayılan olarak açıktır (`max_prepared_statements = 200`). SQL'deki `PREPARE` ise yine oturuma bağlıdır.
+- **Bekleme döngüsü hiç bitmiyor**: koşulda `state <> 'idle'` yoksa, yük bittikten sonra boşta bekleyen havuz bağlantılarını da sayarsın.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-hardening" gorev="pgbouncer" />

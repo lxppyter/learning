@@ -1,0 +1,62 @@
+export const metadata = {
+  title: "Bitti mi? · Upgrade Lab",
+  description: "Upgrade Lab projesinin son görevi: üç yükseltme yolunun ölçümlerini bir karar tablosunda toplamak, hangi durumda hangisinin seçileceğini gerekçelendirmek ve 16'dan 19'a geçişi üç dakikada anlatmak; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="bitti-mi"
+  lead="Üç yolu da gerçekten yürüdün. Bu son görevde ölçümlerini bir karar tablosunda toplayacak ve &quot;16'dan 19'a nasıl çıkarız?&quot; sorusuna seçenekleriyle cevap verebileceğini göstereceksin."
+/>
+
+<Gorev olcut="pg19 shop veritabanına hizmet veriyor ve abonelik kalmadı; docs/decision-table.md kendi ölçümlerinle dolu; kontrol listesindeki her madde işaretli.">
+1. Son durumu doğrula: `shop` artık pg19'da ve geride abonelik kalmadı.
+2. `docs/decision-table.md` dosyasına karar tablosunu kendi ölçümlerinle yaz.
+3. Kontrol listesini tamamla.
+</Gorev>
+
+<Kontrol proje="upgrade-lab" id="bitti-mi/son-durum" caption="shop PostgreSQL 19'da; sipariş sayısı, geçişten sonra pg19'a verilen yük kadar arttı; abonelik yok." />
+
+## Ölçüm tablosu
+
+| Yol | Kesinti | Nereden okunur | Geri dönüş |
+|---|---|---|---|
+| pg_dump | Muninn'de 4 saniye; veriyle doğrusal büyür | 1. yol görevi, `Kesinti:` satırı | Eski sunucu olduğu gibi duruyor |
+| pg_upgrade `--copy` | Muninn'de 2,4 saniye; kopyalama veriyle büyür | 2. yol görevi, `real` satırı | Eski küme sağlam |
+| pg_upgrade `--link` | Muninn'de 2,3 saniye; veriden neredeyse bağımsız | 2. yol görevi, `real` satırı | Yedekten: Muninn'de yaklaşık 7 saniye |
+| Logical replication | Muninn'de yaklaşık 1 saniye | 3. yol görevi, `yeni sunucu hazır` satırı | Ters yönde ikinci bir abonelik |
+
+pg_upgrade'in süresine yükseltme öncesi eski sunucuyu durdurma, sonrası yeni sunucuyu açma ve istatistik toplama da eklenir; gerçek kesinti `real` satırından uzundur.
+
+<Ipucu no={1}>
+Karar tablosuna bir de "Ne zaman seçerim" kolonu ekle ve her yol için tek cümle yaz. İpucu: veri boyutu, kabul edilebilir kesinti, aynı makinede kalıp kalmadığın ve geri dönüş süresi bu kararı belirleyen dört şey.
+</Ipucu>
+
+<Cozum>
+Örnek "Ne zaman seçerim" satırları:
+
+- **pg_dump:** veri küçükse ya da sunucu da değişiyorsa ve dakikalarca kesinti kabul edilebiliyorsa; en basit ve en az sürprizli yol.
+- **pg_upgrade `--copy`:** aynı makinede, kısa bir bakım penceresinde, iki kat disk alanı varsa; eski küme geri dönüş için hazır bekler.
+- **pg_upgrade `--link`:** veri büyük ve disk alanı yoksa; ama geri dönüş yalnızca yedekten olacağı için önce o süreyi kabul etmelisin.
+- **Logical replication:** kesinti saniyelerle sınırlı olmalıysa; karşılığında şemanın, sequence'lerin ve geçiş adımlarının ayrıca yönetilmesi gerekir.
+
+Örnek bir anlatım:
+
+> 16'dan 19'a geçişi aynı veritabanında üç yolla denedim ve her birinde önceki ve sonraki doğrulama çıktılarının birebir aynı olduğunu gösterdim. pg_dump en basitiydi ama kesintisi veriyle büyüyor. pg_upgrade'i önce `--check` ile çalıştırdım; `--link`'in diski kopyalamadığını ve pg_upgrade'in eski kümenin `pg_control` dosyasının adını değiştirdiğini gördüm. Yeni küme başlatıldıktan sonra geri dönüş yalnızca yedekten olabileceği için yedekten dönüşü gerçekten prova ettim. Logical replication ile yük altındayken geçtim; kesinti yaklaşık bir saniyeydi. En sık hatayı da geçişten önce ürettim: sequence'ler taşınmadığı için yeni sunucudaki ilk INSERT çakışıyor; bu yüzden geçişte sequence'leri elle eşitledim.
+
+Kontrol listesi:
+
+- [ ] Üç yolda da doğrulama çıktıları eşleşiyor.
+- [ ] Her yolun kesinti süresi ölçülmüş.
+- [ ] Sequence hatası görülmüş ve `docs/runbooks/cutover.md` dosyasına yazılmış.
+- [ ] En az bir geri dönüş prova edilmiş ve süresi `docs/runbooks/rollback.md` dosyasında.
+- [ ] "16'dan 19'a nasıl çıkarız?" sorusunu üç dakikada, seçenekleriyle anlatabiliyorum.
+- [ ] Repoda `.env`, parola, yedek ya da üretilmiş dosya yok (kurulumdaki `.gitignore`).
+</Cozum>
+
+## İsteğe bağlı alıştırmalar
+
+- `compose.yaml`'da `postgres:16`'yı `postgres:15`'e, Dockerfile'da `16`'yı `15`'e çevirip 2. yolu tekrarla ve farkları yaz.
+- Aynı sürümde sunucu taşımak için (örneğin 19'dan 19'a, eski diskten yeni sunucuya) fiziksel replikasyon kullanılır: `pg_basebackup -R` ile standby kur, gecikme sıfıra inince `pg_promote()`. Adımları Atlas Commerce projesinin [replika ve failover görevinde](/projeler/atlas-commerce/replika-ve-failover/) yaptın.
+
+<GorevGezinti proje="upgrade-lab" gorev="bitti-mi" />

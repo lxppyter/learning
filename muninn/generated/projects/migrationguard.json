@@ -1,0 +1,352 @@
+{
+  "project": "migrationguard",
+  "ranAt": "2026-12-17T22:43:24.338Z",
+  "steps": {
+    "kurulum/hazirlik": {
+      "kind": "adim",
+      "command": "New-Item -ItemType Directory -Force sql, migrations, evidence, benchmarks, docs | Out-Null\nCopy-Item .env.example .env",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/baslat": {
+      "kind": "adim",
+      "command": "docker compose up -d --wait",
+      "output": " Volume migrationguard_pgdata Creating \n Network migrationguard_default Creating \n Volume migrationguard_pgdata Created \n Network migrationguard_default Created \n Container migrationguard-db-1 Creating \n Container migrationguard-db-1 Created \n Container migrationguard-db-1 Starting \n Container migrationguard-db-1 Started \n Container migrationguard-db-1 Waiting \n Container migrationguard-db-1 Healthy",
+      "exitCode": 0
+    },
+    "kurulum/veri": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -v n=1000000 -f /work/sql/00_seed.sql\ndocker compose exec db psql -c \"CREATE INDEX ON orders (customer_id);\"",
+      "output": "CREATE TABLE\nCREATE TABLE\nINSERT 0 100000\nINSERT 0 1000000\nCREATE TABLE\nANALYZE\nCREATE INDEX",
+      "exitCode": 0
+    },
+    "kurulum/temel-olcum": {
+      "kind": "kontrol",
+      "command": "docker compose exec db pgbench -n -c 8 -T 20 -P 5 -f /work/sql/load.sql",
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\nprogress: 5.0 s, 4661.1 tps, lat 1.678 ms stddev 0.445, 0 failed\nprogress: 10.0 s, 4666.0 tps, lat 1.683 ms stddev 0.457, 0 failed\nprogress: 15.0 s, 4696.1 tps, lat 1.673 ms stddev 0.399, 0 failed\nprogress: 20.0 s, 4293.2 tps, lat 1.830 ms stddev 0.835, 0 failed\ntransaction type: /work/sql/load.sql\nscaling factor: 1\nquery mode: simple\nnumber of clients: 8\nnumber of threads: 1\nmaximum number of tries: 1\nduration: 20 s\nnumber of transactions actually processed: 91589\nnumber of failed transactions: 0 (0.000%)\nlatency average = 1.714 ms\nlatency stddev = 0.558 ms\ninitial connection time = 17.914 ms\ntps = 4582.988755 (without initial connection time)",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/pencere-4": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pid, pg_blocking_pids(pid) AS bekledigi, wait_event_type, left(query, 50) AS sorgu FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0 ORDER BY query_start;\"",
+      "output": " pid | bekledigi | wait_event_type |                       sorgu                        \n-----+-----------+-----------------+----------------------------------------------------\n 262 | {240}     | Lock            | ALTER TABLE orders ADD COLUMN x int\n 221 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 222 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 224 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 219 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 223 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 225 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 218 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 220 | {262}     | Lock            | INSERT INTO orders (customer_id, amount, note) VAL\n 279 | {262}     | Lock            | SELECT count(*) FROM orders WHERE customer_id = 5\n(10 rows)",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/pencere-1-kapat": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(600)'\"",
+      "output": " pg_terminate_backend \n----------------------\n t\n(1 row)",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/lock-timeout": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SET lock_timeout = '2s'\" -c \"ALTER TABLE orders ADD COLUMN x int\"",
+      "output": "SET\nERROR:  canceling statement due to lock timeout\nCONTEXT:  waiting for AccessExclusiveLock on relation 16396 of database 16384",
+      "exitCode": 1
+    },
+    "kilit-kuyrugu/select-gecti": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"\\timing on\" -c \"SELECT count(*) FROM orders WHERE customer_id = 5\"",
+      "output": "Timing is on.\n count \n-------\n    11\n(1 row)\n\nTime: 1.270 ms",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/toparla": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(601)'\" -c \"ALTER TABLE orders DROP COLUMN IF EXISTS x\"",
+      "output": " pg_terminate_backend \n----------------------\n t\n(1 row)\n\nNOTICE:  column \"x\" of relation \"orders\" does not exist, skipping\nALTER TABLE",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 30 -P 2 -f /work/sql/load.sql",
+      "background": true,
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\nprogress: 2.0 s, 3699.0 tps, lat 2.105 ms stddev 1.517, 0 failed\nprogress: 4.0 s, 4358.0 tps, lat 1.803 ms stddev 0.562, 0 failed\nprogress: 6.0 s, 3317.4 tps, lat 2.375 ms stddev 1.913, 0 failed\nprogress: 8.0 s, 256.8 tps, lat 1.991 ms stddev 0.488, 0 failed\nprogress: 10.0 s, 0.0 tps, lat 0.000 ms stddev 0.000, 0 failed\nprogress: 12.0 s, 0.0 tps, lat 0.000 ms stddev 0.000, 0 failed\nprogress: 14.0 s, 3584.8 tps, lat 8.750 ms stddev 209.646, 0 failed\nprogress: 16.0 s, 4212.3 tps, lat 1.768 ms stddev 0.511, 0 failed\nprogress: 18.0 s, 122.5 tps, lat 68.542 ms stddev 355.283, 0 failed\nprogress: 20.0 s, 4392.0 tps, lat 1.788 ms stddev 0.697, 0 failed\nprogress: 22.0 s, 4749.0 tps, lat 1.653 ms stddev 0.487, 0 failed\nprogress: 24.0 s, 4789.3 tps, lat 1.638 ms stddev 0.394, 0 failed\nprogress: 26.0 s, 4687.7 tps, lat 1.674 ms stddev 0.378, 0 failed\nprogress: 28.0 s, 4629.3 tps, lat 1.695 ms stddev 0.414, 0 failed\nprogress: 30.0 s, 4760.6 tps, lat 1.647 ms stddev 0.360, 0 failed\ntransaction type: /work/sql/load.sql\nscaling factor: 1\nquery mode: simple\nnumber of clients: 8\nnumber of threads: 1\nmaximum number of tries: 1\nduration: 30 s\nnumber of transactions actually processed: 95125\nnumber of failed transactions: 0 (0.000%)\nlatency average = 2.488 ms\nlatency stddev = 60.434 ms\ninitial connection time = 18.490 ms\ntps = 3172.647876 (without initial connection time)",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/pencere-1": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"BEGIN\" -c \"SELECT id FROM orders LIMIT 1\" -c \"SELECT pg_sleep(600)\"",
+      "background": true,
+      "output": "BEGIN\n id \n----\n  1\n(1 row)\n\nFATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.\nconnection to server was lost",
+      "exitCode": 2
+    },
+    "kilit-kuyrugu/pencere-2": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"ALTER TABLE orders ADD COLUMN x int\" -c \"ALTER TABLE orders DROP COLUMN x\"",
+      "background": true,
+      "output": "ALTER TABLE\nALTER TABLE",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/pencere-3": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"\\timing on\" -c \"SELECT count(*) FROM orders WHERE customer_id = 5\"",
+      "background": true,
+      "output": "Timing is on.\n count \n-------\n    11\n(1 row)\n\nTime: 3410.444 ms (00:03.410)",
+      "exitCode": 0
+    },
+    "kilit-kuyrugu/tekrar-pencere-1": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"BEGIN\" -c \"SELECT id FROM orders LIMIT 1\" -c \"SELECT pg_sleep(601)\"",
+      "background": true,
+      "output": "BEGIN\n id \n----\n  1\n(1 row)\n\nFATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.\nconnection to server was lost",
+      "exitCode": 2
+    },
+    "migration-araci/ilk": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 000",
+      "output": "1\nuygulandı: 000_test (63 ms)",
+      "exitCode": 0
+    },
+    "migration-araci/ikinci": {
+      "kind": "kontrol",
+      "command": "docker compose exec -w /work db bash migrate.sh 000",
+      "output": "atlandı: 000_test",
+      "exitCode": 0
+    },
+    "migration-araci/degisen": {
+      "kind": "kontrol",
+      "command": "Copy-Item migrations/000_test.up.sql 000_test.yedek\nAdd-Content migrations/000_test.up.sql \" \"\ndocker compose exec -w /work db bash migrate.sh 000",
+      "output": "CHECKSUM UYUŞMUYOR: 000_test",
+      "exitCode": 1
+    },
+    "migration-araci/geri-al": {
+      "kind": "adim",
+      "command": "Move-Item -Force 000_test.yedek migrations/000_test.up.sql\ndocker compose exec -w /work db bash migrate.sh 000\ndocker compose exec db psql -c \"SELECT version, status, finished_at - started_at AS sure FROM schema_migrations;\"",
+      "output": "atlandı: 000_test\n version  | status |      sure      \n----------+--------+----------------\n 000_test | done   | 00:00:00.06419\n(1 row)",
+      "exitCode": 0
+    },
+    "kolon-ve-not-null/kolon": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 001",
+      "output": "atlandı: 000_test\nuygulandı: 001_add_column (79 ms)",
+      "exitCode": 0
+    },
+    "kolon-ve-not-null/dosya-numarasi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pg_relation_filenode('orders') AS once\" -c \"ALTER TABLE orders ADD COLUMN s2 text DEFAULT 'a'\" -c \"SELECT pg_relation_filenode('orders') AS sabit_defaulttan_sonra\" -c \"\\timing on\" -c \"ALTER TABLE orders ADD COLUMN r float DEFAULT random()\" -c \"\\timing off\" -c \"SELECT pg_relation_filenode('orders') AS volatile_defaulttan_sonra\" -c \"ALTER TABLE orders DROP COLUMN r, DROP COLUMN s2\"",
+      "output": " once  \n-------\n 16396\n(1 row)\n\nALTER TABLE\n sabit_defaulttan_sonra \n------------------------\n                  16396\n(1 row)\n\nTiming is on.\nALTER TABLE\nTime: 2112.407 ms (00:02.112)\nTiming is off.\n volatile_defaulttan_sonra \n---------------------------\n                     16440\n(1 row)\n\nALTER TABLE",
+      "exitCode": 0
+    },
+    "kolon-ve-not-null/bosluklari-doldur": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"UPDATE orders SET note = 'yok' WHERE note IS NULL;\"",
+      "output": "UPDATE 100000",
+      "exitCode": 0
+    },
+    "kolon-ve-not-null/not-null": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 002",
+      "output": "atlandı: 000_test\natlandı: 001_add_column\npsql:migrations/002_not_null.up.sql:3: NOTICE:  constraint \"orders_note_nn\" of relation \"orders\" does not exist, skipping\nuygulandı: 002_not_null (232 ms)",
+      "exitCode": 0
+    },
+    "kolon-ve-not-null/kisa-yol": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"\\timing on\" -c \"ALTER TABLE orders ADD CONSTRAINT orders_status_nn NOT NULL status NOT VALID\" -c \"ALTER TABLE orders VALIDATE CONSTRAINT orders_status_nn\" -c \"\\timing off\" -c \"SELECT attname, attnotnull FROM pg_attribute WHERE attrelid = 'orders'::regclass AND attname IN ('note', 'status') ORDER BY 1\"",
+      "output": "Timing is on.\nALTER TABLE\nTime: 3.737 ms\nALTER TABLE\nTime: 170.944 ms\nTiming is off.\n attname | attnotnull \n---------+------------\n note    | t\n status  | t\n(2 rows)",
+      "exitCode": 0
+    },
+    "kolon-ve-not-null/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 30 -P 2 -f /work/sql/load.sql",
+      "background": true,
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\nprogress: 2.0 s, 4408.5 tps, lat 1.767 ms stddev 0.682, 0 failed\nprogress: 4.0 s, 3620.0 tps, lat 1.915 ms stddev 0.910, 0 failed\nprogress: 6.0 s, 184.5 tps, lat 48.406 ms stddev 304.264, 0 failed\nprogress: 8.0 s, 3278.2 tps, lat 2.406 ms stddev 2.428, 0 failed\nprogress: 10.0 s, 3957.0 tps, lat 1.988 ms stddev 0.650, 0 failed\nprogress: 12.0 s, 4407.0 tps, lat 1.783 ms stddev 0.449, 0 failed\nprogress: 14.0 s, 4609.5 tps, lat 1.704 ms stddev 0.375, 0 failed\nprogress: 16.0 s, 4517.5 tps, lat 1.740 ms stddev 0.467, 0 failed\nprogress: 18.0 s, 4507.3 tps, lat 1.742 ms stddev 0.747, 0 failed\nprogress: 20.0 s, 4679.6 tps, lat 1.680 ms stddev 0.393, 0 failed\nprogress: 22.0 s, 4503.0 tps, lat 1.744 ms stddev 0.435, 0 failed\nprogress: 24.0 s, 4581.4 tps, lat 1.715 ms stddev 0.826, 0 failed\nprogress: 26.0 s, 4438.4 tps, lat 1.768 ms stddev 0.809, 0 failed\nprogress: 28.0 s, 4369.1 tps, lat 1.800 ms stddev 0.416, 0 failed\nprogress: 30.0 s, 4551.2 tps, lat 1.727 ms stddev 0.375, 0 failed\ntransaction type: /work/sql/load.sql\nscaling factor: 1\nquery mode: simple\nnumber of clients: 8\nnumber of threads: 1\nmaximum number of tries: 1\nduration: 30 s\nnumber of transactions actually processed: 121233\nnumber of failed transactions: 0 (0.000%)\nlatency average = 1.946 ms\nlatency stddev = 17.002 ms\ninitial connection time = 16.159 ms\ntps = 4043.025693 (without initial connection time)",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/duz-indeks": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"\\timing on\" -c \"CREATE INDEX orders_amount_idx ON orders (amount)\" -c \"DROP INDEX orders_amount_idx\"",
+      "output": "Timing is on.\nCREATE INDEX\nTime: 452.709 ms\nDROP INDEX\nTime: 5.462 ms",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/concurrently": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 003",
+      "output": "atlandı: 000_test\natlandı: 001_add_column\natlandı: 002_not_null\nuygulandı: 003_index_concurrently (762 ms)",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/islem-icinde": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"BEGIN; CREATE INDEX CONCURRENTLY x ON orders (created_at);\"",
+      "output": "ERROR:  CREATE INDEX CONCURRENTLY cannot run inside a transaction block\nBEGIN",
+      "exitCode": 1
+    },
+    "indeks-ve-yabanci-anahtar/yarim-kalan": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SET statement_timeout = '50ms'\" -c \"CREATE INDEX CONCURRENTLY orders_created_idx ON orders (created_at, note)\"",
+      "output": "SET\nERROR:  canceling statement due to statement timeout",
+      "exitCode": 1
+    },
+    "indeks-ve-yabanci-anahtar/gecersiz": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT indexrelid::regclass AS indeks, indisvalid FROM pg_index WHERE NOT indisvalid;\"",
+      "output": "       indeks       | indisvalid \n--------------------+------------\n orders_created_idx | f\n(1 row)",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/temizle": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"DROP INDEX CONCURRENTLY orders_created_idx;\"",
+      "output": "DROP INDEX",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/yabanci-anahtar": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 004",
+      "output": "atlandı: 000_test\natlandı: 001_add_column\natlandı: 002_not_null\natlandı: 003_index_concurrently\npsql:migrations/004_foreign_key.up.sql:2: NOTICE:  constraint \"orders_customer_fk\" of relation \"orders\" does not exist, skipping\nuygulandı: 004_foreign_key (371 ms)",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/dogrulandi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT conname, convalidated FROM pg_constraint WHERE conname = 'orders_customer_fk';\"",
+      "output": "      conname       | convalidated \n--------------------+--------------\n orders_customer_fk | t\n(1 row)",
+      "exitCode": 0
+    },
+    "indeks-ve-yabanci-anahtar/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 30 -P 1 -f /work/sql/load.sql",
+      "background": true,
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\nprogress: 1.0 s, 4103.9 tps, lat 1.882 ms stddev 0.549, 0 failed\nprogress: 2.0 s, 4215.0 tps, lat 1.864 ms stddev 0.677, 0 failed\nprogress: 3.0 s, 4300.7 tps, lat 1.827 ms stddev 0.957, 0 failed\nprogress: 4.0 s, 2319.2 tps, lat 3.415 ms stddev 26.540, 0 failed\nprogress: 5.0 s, 4372.7 tps, lat 1.798 ms stddev 0.437, 0 failed\nprogress: 6.0 s, 4081.7 tps, lat 1.926 ms stddev 0.570, 0 failed\nprogress: 7.0 s, 4125.2 tps, lat 1.902 ms stddev 0.508, 0 failed\nprogress: 8.0 s, 4294.1 tps, lat 1.830 ms stddev 0.520, 0 failed\nprogress: 9.0 s, 4369.9 tps, lat 1.801 ms stddev 0.916, 0 failed\nprogress: 10.0 s, 4727.3 tps, lat 1.663 ms stddev 0.497, 0 failed\nprogress: 11.0 s, 4615.8 tps, lat 1.701 ms stddev 0.452, 0 failed\nprogress: 12.0 s, 4472.9 tps, lat 1.756 ms stddev 0.505, 0 failed\nprogress: 13.0 s, 4410.4 tps, lat 1.783 ms stddev 0.358, 0 failed\nprogress: 14.0 s, 4581.4 tps, lat 1.712 ms stddev 0.416, 0 failed\nprogress: 15.0 s, 4645.5 tps, lat 1.690 ms stddev 0.335, 0 failed\nprogress: 16.0 s, 4373.1 tps, lat 1.800 ms stddev 1.614, 0 failed\nprogress: 17.0 s, 4613.8 tps, lat 1.703 ms stddev 0.449, 0 failed\nprogress: 18.0 s, 4616.0 tps, lat 1.703 ms stddev 0.957, 0 failed\nprogress: 19.0 s, 4447.2 tps, lat 1.768 ms stddev 0.461, 0 failed\nprogress: 20.0 s, 4555.5 tps, lat 1.724 ms stddev 0.336, 0 failed\nprogress: 21.0 s, 4277.2 tps, lat 1.839 ms stddev 0.625, 0 failed\nprogress: 22.0 s, 4522.2 tps, lat 1.737 ms stddev 0.343, 0 failed\nprogress: 23.0 s, 4548.8 tps, lat 1.728 ms stddev 0.396, 0 failed\nprogress: 24.0 s, 4570.8 tps, lat 1.717 ms stddev 0.331, 0 failed\nprogress: 25.0 s, 4590.3 tps, lat 1.711 ms stddev 0.396, 0 failed\nprogress: 26.0 s, 4591.8 tps, lat 1.712 ms stddev 0.559, 0 failed\nprogress: 27.0 s, 4560.8 tps, lat 1.722 ms stddev 0.396, 0 failed\nprogress: 28.0 s, 4243.5 tps, lat 1.855 ms stddev 1.339, 0 failed\nprogress: 29.0 s, 4424.7 tps, lat 1.774 ms stddev 0.375, 0 failed\nprogress: 30.0 s, 4592.3 tps, lat 1.712 ms stddev 0.495, 0 failed\ntransaction type: /work/sql/load.sql\nscaling factor: 1\nquery mode: simple\nnumber of clients: 8\nnumber of threads: 1\nmaximum number of tries: 1\nduration: 30 s\nnumber of transactions actually processed: 131172\nnumber of failed transactions: 0 (0.000%)\nlatency average = 1.797 ms\nlatency stddev = 3.594 ms\ninitial connection time = 17.225 ms\ntps = 4374.523394 (without initial connection time)",
+      "exitCode": 0
+    },
+    "tip-degistirme/genislet": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 005a",
+      "output": "atlandı: 000_test\natlandı: 001_add_column\natlandı: 002_not_null\natlandı: 003_index_concurrently\natlandı: 004_foreign_key\nuygulandı: 005a_expand (83 ms)",
+      "exitCode": 0
+    },
+    "tip-degistirme/backfill-kur": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -f /work/sql/backfill.sql",
+      "output": "CREATE TABLE\nCREATE PROCEDURE",
+      "exitCode": 0
+    },
+    "tip-degistirme/yarida-kes": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"SET statement_timeout = '3s'\" -c \"CALL backfill_amount()\"",
+      "output": "SET\nERROR:  canceling statement due to statement timeout\nCONTEXT:  SQL statement \"UPDATE orders SET amount_new = amount\n    WHERE id > cur AND id <= cur + batch AND amount_new IS NULL\"\nPL/pgSQL function backfill_amount(integer) line 8 at SQL statement",
+      "exitCode": 1
+    },
+    "tip-degistirme/ilerleme": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT job, last_id FROM backfill_progress\" -c \"SELECT count(*) AS bos_kalan FROM orders WHERE amount_new IS NULL\"",
+      "output": "  job   | last_id \n--------+---------\n amount |  120000\n(1 row)\n\n bos_kalan \n-----------\n   1334430\n(1 row)",
+      "exitCode": 0
+    },
+    "tip-degistirme/devam": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"\\timing on\" -c \"CALL backfill_amount()\"",
+      "output": "Timing is on.\nCALL\nTime: 27038.526 ms (00:27.039)",
+      "exitCode": 0
+    },
+    "tip-degistirme/bos-kalmadi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT count(*) AS bos_kalan FROM orders WHERE amount_new IS NULL\"",
+      "output": " bos_kalan \n-----------\n         0\n(1 row)",
+      "exitCode": 0
+    },
+    "tip-degistirme/daralt": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 005b",
+      "output": "atlandı: 000_test\natlandı: 001_add_column\natlandı: 002_not_null\natlandı: 003_index_concurrently\natlandı: 004_foreign_key\natlandı: 005a_expand\nuygulandı: 005b_contract (1333 ms)",
+      "exitCode": 0
+    },
+    "tip-degistirme/yeni-tip": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT column_name, data_type, numeric_precision, numeric_scale, is_nullable FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'amount';\"",
+      "output": " column_name | data_type | numeric_precision | numeric_scale | is_nullable \n-------------+-----------+-------------------+---------------+-------------\n amount      | numeric   |                12 |             2 | NO\n(1 row)",
+      "exitCode": 0
+    },
+    "tip-degistirme/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 45 -P 3 -f /work/sql/load.sql",
+      "background": true,
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\nprogress: 3.0 s, 4529.3 tps, lat 1.725 ms stddev 0.626, 0 failed\nprogress: 6.0 s, 4256.3 tps, lat 1.848 ms stddev 0.869, 0 failed\nprogress: 9.0 s, 3804.7 tps, lat 2.070 ms stddev 1.523, 0 failed\nprogress: 12.0 s, 3762.2 tps, lat 2.095 ms stddev 1.979, 0 failed\nprogress: 15.0 s, 3811.4 tps, lat 2.067 ms stddev 1.716, 0 failed\nprogress: 18.0 s, 2478.0 tps, lat 3.196 ms stddev 12.927, 0 failed\nprogress: 21.0 s, 3326.6 tps, lat 2.329 ms stddev 3.267, 0 failed\nprogress: 24.0 s, 3191.4 tps, lat 2.503 ms stddev 3.419, 0 failed\nprogress: 27.0 s, 3871.0 tps, lat 2.047 ms stddev 1.602, 0 failed\nprogress: 30.0 s, 3937.4 tps, lat 2.000 ms stddev 1.379, 0 failed\nprogress: 33.0 s, 3735.3 tps, lat 2.108 ms stddev 2.917, 0 failed\nprogress: 36.0 s, 3933.7 tps, lat 1.999 ms stddev 0.659, 0 failed\nprogress: 39.0 s, 2360.6 tps, lat 3.355 ms stddev 41.652, 0 failed\nprogress: 42.0 s, 4469.7 tps, lat 1.758 ms stddev 0.475, 0 failed\nprogress: 45.0 s, 4368.3 tps, lat 1.800 ms stddev 0.694, 0 failed\ntransaction type: /work/sql/load.sql\nscaling factor: 1\nquery mode: simple\nnumber of clients: 8\nnumber of threads: 1\nmaximum number of tries: 1\nduration: 45 s\nnumber of transactions actually processed: 167516\nnumber of failed transactions: 0 (0.000%)\nlatency average = 2.116 ms\nlatency stddev = 9.160 ms\ninitial connection time = 17.328 ms\ntps = 3723.851583 (without initial connection time)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/yeniden-adlandir": {
+      "kind": "adim",
+      "command": "docker compose exec -w /work db bash migrate.sh 006",
+      "output": "atlandı: 000_test\natlandı: 001_add_column\natlandı: 002_not_null\natlandı: 003_index_concurrently\natlandı: 004_foreign_key\natlandı: 005a_expand\natlandı: 005b_contract\nuygulandı: 006_rename_via_view (84 ms)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/eski-ad": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT id, email FROM customers ORDER BY id LIMIT 1\" -c \"INSERT INTO customers (email) VALUES ('yeni@ornek.test') RETURNING id, email\" -c \"SELECT id, email_address FROM customers_v2 WHERE email_address = 'yeni@ornek.test'\"",
+      "output": " id |     email     \n----+---------------\n  1 | m1@ornek.test\n(1 row)\n\n   id   |      email      \n--------+-----------------\n 100001 | yeni@ornek.test\n(1 row)\n\nINSERT 0 1\n   id   |  email_address  \n--------+-----------------\n 100001 | yeni@ornek.test\n(1 row)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/geri-al": {
+      "kind": "adim",
+      "command": "foreach ($v in \"006_rename_via_view\", \"004_foreign_key\", \"003_index_concurrently\", \"001_add_column\") {\n  docker compose exec db psql -v ON_ERROR_STOP=1 -f /work/migrations/$v.down.sql\n  if ($LASTEXITCODE) { \"DURDU: $v geri alınamadı\"; break }\n  docker compose exec db psql -c \"DELETE FROM schema_migrations WHERE version = '$v'\"\n}",
+      "output": "SET\nBEGIN\nDROP VIEW\nALTER TABLE\nALTER TABLE\nCOMMIT\nDELETE 1\nSET\nALTER TABLE\nDELETE 1\nSET\nDROP INDEX\npsql:/work/migrations/003_index_concurrently.down.sql:3: NOTICE:  index \"orders_amount_idx\" does not exist, skipping\nDELETE 1\nSET\nALTER TABLE\nDELETE 1",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/geri-alindi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT version, status FROM schema_migrations ORDER BY version\" -c \"SELECT relname, relkind FROM pg_class WHERE relname IN ('customers', 'customers_v2', 'orders_amount_idx')\"",
+      "output": "    version    | status \n---------------+--------\n 000_test      | done\n 002_not_null  | done\n 005a_expand   | done\n 005b_contract | done\n(4 rows)\n\n  relname  | relkind \n-----------+---------\n customers | r\n(1 row)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/takilan": {
+      "kind": "kontrol",
+      "command": "docker compose exec -w /work db bash migrate.sh",
+      "output": "atlandı: 000_test\npsql:migrations/001_add_column.up.sql:3: ERROR:  canceling statement due to lock timeout\nCONTEXT:  waiting for AccessExclusiveLock on relation 16396 of database 16384\nFAILED: 001_add_column",
+      "exitCode": 1
+    },
+    "ad-ve-geri-alma/kayit": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT version, status FROM schema_migrations WHERE status <> 'done'\"",
+      "output": "    version     | status \n----------------+--------\n 001_add_column | failed\n(1 row)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/duzelt": {
+      "kind": "adim",
+      "command": "Add-Content migrations/001_add_column.up.sql \"-- lock_timeout nedeniyle yeniden denendi\"",
+      "output": "",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/kilidi-birak": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(60)'\"",
+      "output": " pg_terminate_backend \n----------------------\n t\n(1 row)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/yeniden": {
+      "kind": "kontrol",
+      "command": "docker compose exec -w /work db bash migrate.sh",
+      "output": "atlandı: 000_test\nuygulandı: 001_add_column (85 ms)\natlandı: 002_not_null\nuygulandı: 003_index_concurrently (1924 ms)\npsql:migrations/004_foreign_key.up.sql:2: NOTICE:  constraint \"orders_customer_fk\" of relation \"orders\" does not exist, skipping\nuygulandı: 004_foreign_key (503 ms)\natlandı: 005a_expand\natlandı: 005b_contract\nuygulandı: 006_rename_via_view (87 ms)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 30 -P 2 -f /work/sql/load.sql",
+      "background": true,
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\nprogress: 2.0 s, 3647.5 tps, lat 2.143 ms stddev 11.008, 0 failed\nprogress: 4.0 s, 4353.9 tps, lat 1.806 ms stddev 0.561, 0 failed\nprogress: 6.0 s, 3200.5 tps, lat 2.457 ms stddev 1.432, 0 failed\nprogress: 8.0 s, 4375.6 tps, lat 1.796 ms stddev 0.458, 0 failed\nprogress: 10.0 s, 4484.3 tps, lat 1.750 ms stddev 0.534, 0 failed\nprogress: 12.0 s, 1506.2 tps, lat 1.906 ms stddev 0.525, 0 failed\nprogress: 14.0 s, 2646.5 tps, lat 4.907 ms stddev 77.711, 0 failed\nprogress: 16.0 s, 4395.1 tps, lat 1.787 ms stddev 0.471, 0 failed\nprogress: 18.0 s, 4326.5 tps, lat 1.817 ms stddev 0.466, 0 failed\nprogress: 20.0 s, 4695.2 tps, lat 1.675 ms stddev 0.470, 0 failed\nprogress: 22.0 s, 4439.4 tps, lat 1.770 ms stddev 0.610, 0 failed\nprogress: 24.0 s, 4523.7 tps, lat 1.738 ms stddev 0.470, 0 failed\nprogress: 26.0 s, 4592.9 tps, lat 1.711 ms stddev 0.445, 0 failed\nprogress: 28.0 s, 4685.5 tps, lat 1.677 ms stddev 0.350, 0 failed\nprogress: 30.0 s, 4419.1 tps, lat 1.780 ms stddev 1.079, 0 failed\ntransaction type: /work/sql/load.sql\nscaling factor: 1\nquery mode: simple\nnumber of clients: 8\nnumber of threads: 1\nmaximum number of tries: 1\nduration: 30 s\nnumber of transactions actually processed: 120591\nnumber of failed transactions: 0 (0.000%)\nlatency average = 1.957 ms\nlatency stddev = 16.528 ms\ninitial connection time = 16.680 ms\ntps = 4021.620190 (without initial connection time)",
+      "exitCode": 0
+    },
+    "ad-ve-geri-alma/kilidi-tut": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"BEGIN\" -c \"SELECT id FROM orders LIMIT 1\" -c \"SELECT pg_sleep(60)\"",
+      "background": true,
+      "output": "BEGIN\n   id   \n--------\n 400417\n(1 row)\n\nFATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.\nconnection to server was lost",
+      "exitCode": 2
+    },
+    "inceleme-listesi/hatalilar": {
+      "kind": "kontrol",
+      "command": "docker compose exec -w /work db bash -c \"bash review.sh evidence/*.sql\"",
+      "output": "evidence/007_kilitsiz.up.sql: madde 1 — lock_timeout ayarlanmamış\nevidence/008_islemde_concurrently.up.sql: madde 5 — CONCURRENTLY bir transaction bloğunun içinde\nevidence/009_volatile_default.up.sql: madde 2 — volatile default: tablo baştan yazılır",
+      "exitCode": 1
+    },
+    "inceleme-listesi/gercek-hata": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -v ON_ERROR_STOP=1 -f /work/evidence/008_islemde_concurrently.up.sql",
+      "output": "SET\nBEGIN\npsql:/work/evidence/008_islemde_concurrently.up.sql:3: ERROR:  CREATE INDEX CONCURRENTLY cannot run inside a transaction block",
+      "exitCode": 3
+    },
+    "inceleme-listesi/temizler": {
+      "kind": "kontrol",
+      "command": "docker compose exec -w /work db bash -c \"bash review.sh migrations/*.up.sql\"",
+      "output": "sorun yok: 8 dosya",
+      "exitCode": 0
+    }
+  }
+}

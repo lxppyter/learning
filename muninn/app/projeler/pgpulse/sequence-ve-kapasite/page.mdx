@@ -1,0 +1,96 @@
+export const metadata = {
+  title: "Sequence tükenmesi ve kapasite · pgPulse",
+  description: "pgPulse projesinin yedinci görevi: dolmak üzere olan bir sequence'i sağlık kontrolüyle yakalamak ve doluşunu görmek; boyut geçmişinden doğrusal bir büyüme tahmini ve onun geriye dönük testi; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="sequence-ve-kapasite"
+  lead="Dolan bir sequence ve dolan bir disk aylar önceden görünür. Bu görevde birincisini sağlık kontrolüyle önceden yakalayacak, ikincisi için de biriken boyut geçmişinden bir tahmin çıkaracak ve tahminin ne kadar güvenilir olduğunu sınayacaksın."
+/>
+
+<Gorev olcut="max_sequence_used_pct önce WARN sonra CRIT oldu; sequence dolunca hata görüldü ve düzeltildi; büyüme tahmini ve geriye dönük testin sapması yazıldı.">
+**Sequence tükenmesi**
+
+1. En fazla 100'e kadar sayan bir sequence oluştur ve 80'e getir. Kontrole bak.
+2. 95'e getir ve yeniden bak.
+3. Ondan 10 değer daha istemeyi dene.
+4. Sınırı yükselt ve kontrolün yeniden OK olduğunu gör.
+
+**Kapasite**
+
+5. `dba.size_history`'den günlük büyümeyi ve şimdiki boyutu hesapla.
+6. Geriye dönük test: son görüntü hariç bütün görüntülerle bir doğru çiz, son görüntünün boyutunu tahmin et ve gerçekle karşılaştır; sapmayı yüzde olarak yaz.
+7. Bir disk bütçesi seç (örneğin 50 GB) ve kaç gün kaldığını hesapla.
+</Gorev>
+
+<Ipucu no={1}>
+`setval('seq', n)` sequence'in son değerini ayarlar; `pg_sequences` görünümünde `last_value` ve `max_value` yan yana durur. `serial` ya da `int` identity kolonların sequence'i zaten 2.147.483.647'de biter ve bu kontrol onu yakalar. Kontrolün göremediği durum, `bigint` bir sequence'in `int` bir kolona yazmasıdır: kontrol düşük gösterirken INSERT `integer out of range` hatası verir. [9.18 Sequence Fonksiyonları](/bolum/9/18/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+`regr_slope(y, x)` en küçük kareler doğrusunun eğimini, `regr_intercept(y, x)` kesişimini verir. x'i gün cinsinden verirsen (`extract(epoch FROM taken_at) / 86400`) eğim, günde kaç bayt büyüdüğünü söyler. Geriye dönük testte doğruyu son görüntü hariç verilerle kur; yoksa tahmin ettiğin noktayı zaten bilerek tahmin etmiş olursun.
+</Ipucu>
+
+<Cozum>
+```sql
+CREATE SEQUENCE kucuk_seq MAXVALUE 100;
+SELECT setval('kucuk_seq', 80);
+SELECT check_name, status, value FROM dba.health WHERE check_name = 'max_sequence_used_pct';
+```
+
+<Adim proje="pgpulse" id="sequence-ve-kapasite/duzelt" title="Sınırı yükselt" caption="0,01, yani 100 / 1.000.000: sequence 100'de kaldı. Hata veren sorgunun aldığı 96–100 değerleri geri verilmedi; sequence'ler işlem geri alınsa bile geri dönmez. Gerçekte bunun karşılığı, int kolonu bigint'e taşımaktır; bunu MigrationGuard'daki genişlet ve daralt yöntemiyle yaparsın." />
+
+Büyüme:
+
+```sql
+SELECT pg_size_pretty(regr_slope(db_bytes, extract(epoch FROM taken_at) / 86400)::bigint) AS gunluk_buyume,
+       pg_size_pretty(max(db_bytes)) AS simdi
+FROM dba.size_history;
+```
+
+Geriye dönük test:
+
+```sql
+WITH egitim AS (
+  SELECT regr_slope(db_bytes, extract(epoch FROM taken_at)) AS egim,
+         regr_intercept(db_bytes, extract(epoch FROM taken_at)) AS kesim
+  FROM dba.size_history
+  WHERE taken_at < (SELECT max(taken_at) FROM dba.size_history)
+), son AS (
+  SELECT taken_at, db_bytes FROM dba.size_history ORDER BY taken_at DESC LIMIT 1
+)
+SELECT pg_size_pretty((kesim + egim * extract(epoch FROM taken_at))::bigint) AS tahmin,
+       pg_size_pretty(db_bytes) AS gercek,
+       round((100 * ((kesim + egim * extract(epoch FROM taken_at)) - db_bytes) / db_bytes)::numeric, 1) AS sapma_pct
+FROM egitim, son;
+```
+
+Kalan gün: `(bütçe - şimdi) / günlük büyüme`.
+
+Sequence tatbikatı için `incidents/05-sequence.md` dosyasına kısa bir postmortem yaz.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="pgpulse" id="sequence-ve-kapasite/uyari" />
+
+<Kontrol proje="pgpulse" id="sequence-ve-kapasite/kritik" />
+
+<Kontrol proje="pgpulse" id="sequence-ve-kapasite/doldu" caption="Bütün sorgu başarısız oldu. Bu bir INSERT'in içinde olsaydı, o tabloya yazma tamamen dururdu." />
+
+Kapasite:
+
+<Kontrol proje="pgpulse" id="sequence-ve-kapasite/buyume" caption="Görüntüler yalnızca birkaç dakikaya yayılıyor ve bu sürede yarım milyon satırlık iki güncelleme yapıldı. Doğru, bu birkaç dakikanın büyümesini bir güne uzatıyor ve gülünç bir sonuç veriyor." />
+
+<Kontrol proje="pgpulse" id="sequence-ve-kapasite/geriye-donuk-test" caption="Tahmin gerçek boyuttan belirgin biçimde büyük çıktı, çünkü boyut doğrusal büyümedi: tatbikatlardaki güncellemeler basamak basamak büyüttü, VACUUM'lar ise büyümeyi durdurdu." />
+
+Doğrusal tahmin, büyümenin düzenli olduğunu varsayar; ani büyümelerde ve kısa veride yanılır. Raporda tahminin üzerine şunları yaz: kaç günlük veriye dayandığı, geriye dönük testin sapması ve hangi durumda yanılacağı. Anlamlı bir sonuç için toplayıcıyı 300 saniyelik aralıkla en az birkaç gün, hafif bir yükle çalıştır: `pgbench -n -c 2 -R 20 -T 86400 -f /work/sql/load.sql` saniyede 20 işlemle sınırlı kalır ve günde yaklaşık 1,7 milyon satır ekler. Sınırsız yük saniyede binlerce satır ekler ve diskini bir günde doldurur.
+
+<Kirilirsa>
+- **`gunluk_buyume` boş**: `size_history`'de iki kayıttan az var; toplayıcı çalışmıyor.
+- **Sapma eksi**: tahmin gerçek değerden küçük; boyut son görüntüde beklenenden çok büyüdü. Sapmanın işareti de bir bilgidir: hep eksiyse tahminin hep iyimser olduğunu gösterir.
+- **`ERROR:  setval: value 150 is out of bounds for sequence "kucuk_seq" (1..100)`**: `setval` sınırın dışına çıkamaz.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="sequence-ve-kapasite" />

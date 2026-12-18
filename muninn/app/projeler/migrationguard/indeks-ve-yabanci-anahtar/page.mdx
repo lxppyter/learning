@@ -1,0 +1,76 @@
+export const metadata = {
+  title: "İndeks ve yabancı anahtar · MigrationGuard",
+  description: "MigrationGuard projesinin beşinci görevi: yük altında CREATE INDEX CONCURRENTLY, yarım kalan bir indeksi INVALID olarak bulup temizlemek ve yabancı anahtarı NOT VALID + VALIDATE ile eklemek; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="indeks-ve-yabanci-anahtar"
+  lead="Sıradan bir CREATE INDEX, indeks bitene kadar tabloya yazmayı durdurur. CONCURRENTLY bunu önler ama kendi tuzaklarıyla gelir: yarıda kalırsa geride kullanılmayan ama her yazmada güncellenen bir indeks bırakır."
+/>
+
+<Gorev olcut="Yük boyunca başarısız işlem 0; orders_amount_idx CONCURRENTLY ile oluşmuş; yarım kalan indeks bulunup silinmiş; yabancı anahtar doğrulanmış (convalidated = t).">
+Yük açıkken:
+
+1. Farkı görmek için `amount` kolonuna önce sıradan bir indeks aç ve hemen sil.
+2. `migrations/003_index_concurrently.up.sql`: aynı indeksi `CONCURRENTLY` ile aç.
+3. Hataları bilerek üret:
+   - `CREATE INDEX CONCURRENTLY`'yi bir transaction bloğunun içinde dene.
+   - Çok kısa bir `statement_timeout` ile `(created_at, note)` üzerinde bir indeksi yarıda kestir.
+4. Yarıda kalan indeksi katalogdan bul ve tabloyu kilitlemeden sil.
+5. `migrations/004_foreign_key.up.sql`: `orders.customer_id`'den `customers.id`'ye bir yabancı anahtar ekle; var olan bir milyondan fazla satırı yazmayı durdurmadan doğrula. Dosya, yarıda kalmış bir önceki denemeden kalan kısıtı silerek başlasın ki yeniden çalışabilsin.
+</Gorev>
+
+<Ipucu no={1}>
+`CONCURRENTLY` tabloyu birkaç kez tarar ve her taramadan önce başlamış işlemlerin bitmesini bekler; bu yüzden bir transaction bloğunun içinde çalışamaz. psql `-f` ile verilen dosyadaki her komutu ayrı çalıştırır; dosyaya `BEGIN` koymazsan sorun olmaz. [11.1 İndekslere Giriş](/bolum/11/1/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Yarıda kalan bir CONCURRENTLY indeksi katalogda kalır ve `pg_index.indisvalid = false` olarak işaretlenir. Sorgular onu kullanmaz ama her INSERT onu da günceller. `DROP INDEX CONCURRENTLY` onu tabloyu kilitlemeden siler. Yabancı anahtar için NOT NULL'daki yolu kullan: `NOT VALID` ile ekle, `VALIDATE CONSTRAINT` ile doğrula.
+</Ipucu>
+
+<Cozum>
+Önce sıradan indeks:
+
+<Adim proje="migrationguard" id="indeks-ve-yabanci-anahtar/duz-indeks" title="Sıradan CREATE INDEX" caption="Bu sürede tabloya yazan her işlem bekledi; aşağıdaki yük çıktısında o saniyenin tps değeri düşük." />
+
+<Dosya proje="migrationguard" yol="migrations/003_index_concurrently.up.sql" />
+
+<Adim proje="migrationguard" id="indeks-ve-yabanci-anahtar/concurrently" title="003" caption="Sıradan indeksten daha uzun sürdü ama yazmalar devam etti." />
+
+Yarım kalan indeksi sil:
+
+<Adim proje="migrationguard" id="indeks-ve-yabanci-anahtar/temizle" title="DROP INDEX CONCURRENTLY" />
+
+Bu indeks yalnızca hata üretmek içindi; yeniden açmıyoruz. Gerçek bir migration'da sildikten sonra aynı komutla yeniden oluşturursun.
+
+<Dosya proje="migrationguard" yol="migrations/004_foreign_key.up.sql" />
+
+<Adim proje="migrationguard" id="indeks-ve-yabanci-anahtar/yabanci-anahtar" title="004" />
+</Cozum>
+
+## Kontrol et
+
+Transaction içinde CONCURRENTLY:
+
+<Kontrol proje="migrationguard" id="indeks-ve-yabanci-anahtar/islem-icinde" caption="Bu kontrolün hata vermesi bekleniyor. Tek bir -c içindeki birden fazla komut tek bir transaction olarak gönderilir." />
+
+Yarıda kesilen indeks ve geride kalanı:
+
+<Kontrol proje="migrationguard" id="indeks-ve-yabanci-anahtar/yarim-kalan" caption="Bu kontrolün hata vermesi bekleniyor." />
+
+<Kontrol proje="migrationguard" id="indeks-ve-yabanci-anahtar/gecersiz" caption="indisvalid = f: indeks katalogda duruyor ama kullanılmıyor." />
+
+Yabancı anahtar doğrulandı:
+
+<Kontrol proje="migrationguard" id="indeks-ve-yabanci-anahtar/dogrulandi" />
+
+<Kontrol proje="migrationguard" id="indeks-ve-yabanci-anahtar/yuk" title="1. pencere: 30 saniyelik yük" caption="Sıradan indeksin açıldığı saniyede tps belirgin düştü; CONCURRENTLY ve VALIDATE sırasında yük sürdü. Başarısız işlem yok." />
+
+<Kirilirsa>
+- **`ERROR:  relation "orders_amount_idx" already exists`**: 1. adımdaki sıradan indeksi silmeyi unuttun.
+- **Migration `failed`, indeks INVALID kaldı:** CONCURRENTLY yarıda kesildi (lock_timeout ya da başka bir hata). Önce `DROP INDEX CONCURRENTLY orders_amount_idx;`, sonra aracı yeniden çalıştır.
+- **`ERROR:  insert or update on table "orders" violates foreign key constraint`** (VALIDATE sırasında): müşterisi olmayan bir sipariş var. Önce o satırları bul: `SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE c.id IS NULL;`
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="indeks-ve-yabanci-anahtar" />

@@ -1,0 +1,71 @@
+export const metadata = {
+  title: "Şema ve veri · Atlas Commerce",
+  description: "Atlas Commerce projesinin ikinci görevi: kiracılar, müşteriler, aylara bölünmüş siparişler ve ödemeler için şema, 200.000 siparişlik veri, CHECK kısıtı ve partition pruning; ipucu, tam çözüm ve gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="sema-ve-veri"
+  lead="Üç mağazanın verisi aynı tablolarda duracak. Şema kötü veriyi kapıda durdurmalı, sipariş tablosu da büyüdükçe yavaşlamamalı."
+/>
+
+<Gorev olcut="Tek bir ayın siparişlerini sayan sorgunun planında yalnızca o ayın bölümü var ve eksi tutarlı bir ödeme reddediliyor.">
+İki SQL dosyası yaz ve kurulum görevindeki sunucuda çalıştır.
+
+`sql/01_schema.sql`:
+
+- `tenants`: mağazalar (`id`, benzersiz `name`).
+- `customers`: her müşteri bir mağazaya ait; `id` kendiliğinden artsın.
+- `orders`: `total` hiçbir zaman eksi olmasın; `status` varsayılan olarak `new` olsun. Tablo `created_at`'e göre **aylara bölünsün**: son 12 ayın, bu ayın ve gelecek ayın her biri için bir bölüm olsun. Tarihleri bugüne göre hesapla; proje hangi gün kurulursa kurulsun yeni siparişlerin yazılacağı bir bölüm olmalı.
+- `payments`: her ödeme bir siparişe bağlı ve `amount` sıfırdan büyük olsun.
+- `audit_log`: değişiklik kaydı için `jsonb` satır verisi, değişikliği yapan kullanıcı ve zaman.
+
+`sql/02_seed.sql`: 3 mağaza, 30.000 müşteri, `n` sipariş (sayıyı psql değişkeni olarak al) ve `new` olmayan, tutarı sıfırdan büyük her siparişe bir ödeme. Her siparişin mağazası, müşterisinin mağazasıyla aynı olsun. Sonunda istatistikleri topla.
+</Gorev>
+
+<Dosyalar proje="atlas-commerce" gorev="sema-ve-veri" />
+
+<Ipucu no={1}>
+Bölümlenmiş bir tabloda primary key, bölümleme kolonunu içermek zorundadır; bu yüzden `orders`'ın anahtarı `(id, created_at)` olur. `payments`'ın yabancı anahtarı da bu iki kolona birden bakmalıdır. [5.13 Tablo Bölümleme](/bolum/5/13/) ve [5.5 Kısıtlar](/bolum/5/5/) derslerine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+14 bölümü elle yazmak yerine bir `DO` bloğunda, `date_trunc('month', now())` değerinden başlayan bir döngüyle oluştur: `format('CREATE TABLE orders_%s PARTITION OF orders FOR VALUES FROM (%L) TO (%L)', ...)`. Veri için `generate_series` kullan; psql'e `-v n=200000` ile verdiğin değişkeni dosyada `:n` olarak okursun.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-commerce" yol="sql/01_schema.sql" />
+
+<Dosya proje="atlas-commerce" yol="sql/02_seed.sql" />
+
+Kurulum görevindeki `compose.yaml`, `./sql` klasörünü container'da `/sql` olarak bağlıyor; dosyaları oradan çalıştırırsın:
+
+<Adim proje="atlas-commerce" id="sema-ve-veri/sema" title="Şemayı kur" />
+
+<Adim proje="atlas-commerce" id="sema-ve-veri/veri" title="200.000 sipariş" caption="Tutarlar random() ile üretiliyor; senin ödeme sayın ve plandaki maliyetler birkaç farkla değişir." />
+
+Ödeme sayısı neden `new` olmayan siparişlerin sayısından biraz az? Tutarı tam 0,00 çıkan birkaç sipariş var ve `payments.amount > 0` kısıtı onlara ödeme yazılmasına izin vermez. Bu yüzden `02_seed.sql` ödemeleri `total > 0` koşuluyla seçiyor.
+
+Burada 200.000 siparişle başlıyoruz. Diskinde yer varsa `n` değerini büyütebilirsin; performans görevinde veri büyüklüğü yeniden ele alınacak.
+</Cozum>
+
+## Kontrol et
+
+Kısıt kötü veriyi kapıda durdurmalı:
+
+<Kontrol proje="atlas-commerce" id="sema-ve-veri/kisit" caption="Bu kontrolün hata vermesi bekleniyor: eksi tutarlı ödeme tabloya girmedi." />
+
+`order_id = 1` için `now()` zamanlı bir sipariş de yok, ama hata yabancı anahtardan değil CHECK kısıtından geldi: CHECK satır yazılmadan önce denetlenir, yabancı anahtar ise komutun sonunda.
+
+Sorgu bütün yılı değil, yalnızca istenen ayı okumalı:
+
+<Kontrol proje="atlas-commerce" id="sema-ve-veri/budama" caption="Üç ay önceki ayın siparişleri soruldu ve planda yalnızca o ayın bölümü var; diğer 13 bölüm hiç okunmuyor. PowerShell tarihleri sorgudan önce hesaplıyor, bu yüzden PostgreSQL sabit tarihler görüyor ve bölümleri plan aşamasında eliyor." />
+
+<Kirilirsa>
+- **`ERROR:  relation "tenants" already exists`**: şemayı ikinci kez çalıştırdın. Baştan başlamak için `docker compose down -v` ve kurulum görevindeki adımlar.
+- **`ERROR:  duplicate key value violates unique constraint "tenants_pkey"`**: veri dosyasını ikinci kez çalıştırdın; mağazalar zaten var.
+- **`ERROR:  syntax error at or near ":"`**: `02_seed.sql` dosyasını `-v n=...` vermeden çalıştırdın; psql `:n` değişkenini dolduramadı.
+- **Planda bütün bölümler var:** tarih koşulu bölümleme kolonuna değil başka bir kolona yazılmış ya da koşulda bir fonksiyon var. Koşul doğrudan `created_at` üzerinde olmalı.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="sema-ve-veri" />

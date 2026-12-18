@@ -1,8 +1,12 @@
 import type { MDXComponents } from "mdx/types";
+import type { ComponentProps } from "react";
+import Link from "next/link";
 import { Sql } from "@/components/sql-example";
 import { Komut } from "@/components/command-example";
 import { SqlCode } from "@/components/sql-code";
 import { Senaryo, Zihin, Tuzak, Ozet, Mulakat, Kaynak, Derin } from "@/components/blocks";
+import { GorevBaslik, Gorev, Dosyalar, Ipucu, Cozum, Dosya, Adim, Kontrol, Kirilirsa, ProjeBaslik, OnceOku } from "@/components/project-blocks";
+import { GorevGezinti, GorevListesi } from "@/components/project-nav";
 import { Baslik, Gezinti } from "@/components/lesson-head";
 import {
   Pipeline,
@@ -59,9 +63,30 @@ import { FloatSum } from "@/components/visuals/float-sum";
 import { TimeZones } from "@/components/visuals/time-zones";
 
 // Everything here can be used in any .mdx page without an import.
+// A Markdown link to a page of this site goes through next/link, so the
+// /muninn basePath is added; a plain <a> would point outside the site.
+function MdxLink({ href = "", ...rest }: ComponentProps<"a">) {
+  if (href.startsWith("/")) return <Link href={href} {...rest} />;
+  return <a href={href} {...rest} />;
+}
+
 const components: MDXComponents = {
+  a: MdxLink,
   Sql,
   Komut,
+  GorevBaslik,
+  Gorev,
+  Dosyalar,
+  Ipucu,
+  Cozum,
+  Dosya,
+  Adim,
+  Kontrol,
+  Kirilirsa,
+  GorevGezinti,
+  GorevListesi,
+  ProjeBaslik,
+  OnceOku,
   SqlCode,
   Senaryo,
   Zihin,

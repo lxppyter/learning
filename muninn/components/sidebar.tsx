@@ -4,11 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PARTS, sectionHref } from "@/lib/toc";
+import { PROJECTS, projectHref } from "@/lib/projects";
 import { LevelDot } from "./level-badge";
 
 // "/bolum/9/2/" → 9, "/referans/psql/1/" → "II": the chapter holding the page.
 const chapterOf = (path: string) => {
   const p = path.endsWith("/") ? path : path + "/";
+  // "/projeler/atlas-commerce/kurulum/" → "p:atlas-commerce"
+  const proj = /^\/projeler\/([^/]+)\//.exec(p);
+  if (proj) return `p:${proj[1]}`;
   for (const part of PARTS)
     for (const ch of part.chapters)
       if (ch.sections?.some((s) => sectionHref(s.id) === p)) return ch.no;
@@ -155,6 +159,62 @@ export function Sidebar() {
           </ul>
         </div>
       ))}
+      <div>
+        <div className="sticky top-0 z-10 mb-1 bg-ground pt-5 pb-2 font-mono text-[10.5px] tracking-[0.2em] uppercase text-muted">
+          <Link href="/projeler/" className="hover:text-pale">Projeler · Uygulamalı</Link>
+        </div>
+        <ul className="space-y-0.5">
+          {PROJECTS.map((pr) => {
+            const key = `p:${pr.slug}`;
+            const isOpen = open.has(key);
+            return (
+              <li key={pr.slug}>
+                <button
+                  type="button"
+                  onClick={() => toggle(key)}
+                  aria-expanded={isOpen}
+                  className={`flex w-full gap-2 py-1 text-left hover:text-bright ${
+                    current === key ? "-mx-2 rounded bg-raised-2 px-2 text-bright" : "text-pale"
+                  }`}
+                >
+                  <span className="w-6 shrink-0 text-right font-mono text-[12px] text-signal/80">◆</span>
+                  <span className="flex-1">{pr.title}</span>
+                  <span aria-hidden className={`mr-1 font-mono text-[11px] text-muted transition-transform ${isOpen ? "rotate-90" : ""}`}>
+                    ›
+                  </span>
+                </button>
+                {isOpen && (
+                  <ul className="mb-2 ml-8 border-l border-rule">
+                    {[{ slug: "", title: "Proje sayfası", level: undefined }, ...pr.tasks].map((t, i) => {
+                      const href = projectHref(pr.slug, t.slug || undefined);
+                      const active = path === href || path === href.slice(0, -1);
+                      return (
+                        <li key={t.slug || "proje"}>
+                          <Link
+                            href={href}
+                            data-active={active || undefined}
+                            aria-current={active ? "page" : undefined}
+                            className={`-ml-px flex items-baseline gap-2 border-l py-1 pl-3 ${
+                              active ? "border-rose text-pale" : "border-transparent text-muted hover:text-pale"
+                            }`}
+                          >
+                            <span className="flex-1">
+                              {i > 0 && <span className="font-mono text-[11px] text-muted">{i}</span>} {t.title}
+                            </span>
+                            <span className="mr-1 self-center leading-none">
+                              <LevelDot level={t.level} />
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </nav>
   );
 }

@@ -1,0 +1,74 @@
+export const metadata = {
+  title: "Kurulum · Atlas Sertleştirme",
+  description: "Atlas Sertleştirme projesinin ilk görevi: pgBackRest ve süreç araçları kurulu bir PostgreSQL 19 imajı, WAL'ı doğrudan pgBackRest'e arşivleyen bir sunucu, bir PgBouncer servisi ve Atlas'ın verisi; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-hardening"
+  gorev="kurulum"
+  lead="Bu projenin araçları resmi PostgreSQL imajında yok: pgBackRest ile ps ve top gibi süreç araçlarını sen ekleyeceksin. Bu görevde onları içeren bir imaj derleyecek, sunucuyu WAL'ını pgBackRest'e arşivleyecek biçimde başlatacak ve Atlas'ın verisini yükleyeceksin."
+/>
+
+<Gorev olcut="db çalışıyor ve içinde pgbackrest ve ps var; archive_command pgBackRest'i çağırıyor; Atlas'ın verisi yüklü.">
+1. `db/Dockerfile` yaz: `postgres:19` imajına `pgbackrest` ve `procps` paketlerini kur ve pgBackRest'in depo klasörünü (`/var/lib/pgbackrest`) `postgres` kullanıcısına ver.
+2. `compose.yaml` yaz, içinde üç servis olsun:
+   - `db`: bu imajdan derlensin; `atlas` veritabanı, `pg_stat_statements` yüklü, WAL arşivi açık ve `archive_command` pgBackRest'e (`--stanza=atlas archive-push %p`). Veri, pgBackRest deposu ve `pgbackrest/` klasörü (ayar dosyası, 3. görevde) volume olarak bağlı; port `5439`.
+   - `pgbouncer`: `edoburu/pgbouncer` imajı, `transaction` modu, havuz boyutu 10, en fazla 500 istemci; port `6432`. `db` sağlıklı olunca başlasın.
+   - `restore`: yalnızca `restore` profiliyle açılan, aynı imajı ve db'nin volume'larını kullanan tek seferlik bir container (3. görev).
+3. Yalnızca `db`'yi başlat ve verilen dosyalarla şemayı, veriyi (200.000 sipariş) ve rolleri yükle.
+</Gorev>
+
+## Hazırlık
+
+Boş bir klasör aç (örneğin `atlas-hardening`) ve PowerShell'i orada başlat:
+
+```text
+atlas-hardening/
+├── .env              # parola, repoya girmez
+├── .env.example      # hazır veriliyor
+├── compose.yaml      # bu görevde
+├── db/Dockerfile     # bu görevde
+├── pgbackrest/       # pgBackRest ayarı (3. görev)
+├── sql/              # Atlas'ın dosyaları ve iş kuralları (4. görev)
+└── docs/             # karşılaştırma ve karar notları
+```
+
+<Adim proje="atlas-hardening" id="kurulum/hazirlik" title="Klasörler ve .env" caption="Çıktı vermez. .env içindeki parolayı kendininkiyle değiştir." />
+
+Bir de `.gitignore` yaz: `.env` ve 3. görevin ürettiği `hedef-saat.txt`, `odeme-sayisi.txt`, `felaket-zamani.txt` repoya girmesin.
+
+<Dosyalar proje="atlas-hardening" gorev="kurulum" />
+
+<Ipucu no={1}>
+Kaynak runbook pgBackRest'i çalışan container'a `apt-get install` ile kuruyor ve container yeniden oluşturulursa kurulumun gideceğini söylüyor. Kurulumu bir Dockerfile'a koyarsan her yeniden oluşturmada yerinde olur. Resmi imaj PGDG apt deposunu zaten içerdiği için `pgbackrest` paketi oradan gelir. Bir volume boşken ilk kez bağlandığında, imajdaki o klasörün sahibini ve içeriğini alır; depo klasörünün sahibini imajda ayarlamak bu yüzden yeterli.
+</Ipucu>
+
+<Ipucu no={2}>
+PgBouncer'ın resmi bir PostgreSQL imajı yok; `edoburu/pgbouncer` yaygın bir topluluk imajı. Ortam değişkenleri (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `POOL_MODE`, `DEFAULT_POOL_SIZE`, `MAX_CLIENT_CONN`, `AUTH_TYPE`) imajın açılış betiğinde ayar dosyasına çevrilir. `AUTH_TYPE: scram-sha-256` ile imaj parolayı kendi kullanıcı listesine düz metin olarak yazar; o container'ın içi de parola kadar korunmalı. Ortam değişkenlerindeki parolalar da `docker inspect` ile görünür. Bir sürüm etiketi (`edoburu/pgbouncer:v1.26.2-p0`) kullan: etiketsiz imaj her çekişte değişebilir.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-hardening" yol="db/Dockerfile" />
+
+<Dosya proje="atlas-hardening" yol="compose.yaml" />
+
+`PGPASSWORD`, db container'ından PgBouncer'a bağlanacak pgbench ve psql içindir; container'ın kendi içindeki yerel bağlantılar zaten parola istemez.
+
+<Adim proje="atlas-hardening" id="kurulum/baslat" title="Derle ve başlat" />
+
+<Adim proje="atlas-hardening" id="kurulum/veri" title="Şema, veri ve roller" />
+
+Arşiv komutu pgBackRest'i çağırıyor ama pgBackRest'in deposu (stanza) henüz yok: 3. göreve kadar arşivleme hata verir ve PostgreSQL WAL dosyalarını saklayıp yeniden dener. Bu zararsızdır; stanza oluşunca biriken dosyalar arşivlenir. Sunucuyu uzun süre böyle bırakırsan ise `pg_wal` klasörü büyür.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-hardening" id="kurulum/araclar" />
+
+<Kirilirsa>
+- **Derleme `E: Unable to locate package pgbackrest` ile duruyor**: `apt-get update` satırı eksik ya da paket listesi silindikten sonra kurulmaya çalışılıyor; sıraya bak.
+- **db logunda `ERROR: [103]: unable to find a valid repository` ve `archive command failed with exit code 103`**: depo (stanza) henüz yok; 3. göreve kadar beklenen bir durum, yukarıdaki açıklamaya bak.
+- **`exec: "pgbackrest": executable file not found in $PATH`** (ya da `bash -c` ile `bash: line 1: pgbackrest: command not found`): db servisi kendi imajından değil `postgres:19`'dan başlıyor. `build: ./db` satırına bak ve `docker compose up -d --build db`.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-hardening" gorev="kurulum" />

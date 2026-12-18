@@ -1,0 +1,91 @@
+export const metadata = {
+  title: "Bağlantı tükenmesi ve kilit fırtınası · pgPulse",
+  description: "pgPulse projesinin beşinci görevi: bağlantı sınırını doldurup too many clients hatasını üretmek, üç oturumlu bir kilit zinciri kurup kilit ağacıyla kök oturumu bulmak ve sonlandırmak; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="baglanti-ve-kilit"
+  lead="Bu görevde en sık iki arızayı kendin üreteceksin: bağlantıların tükenmesi ve birbirini bekleyen oturumlardan oluşan bir kilit zinciri. Her ikisini de teşhis sırasıyla bulacak, kök nedeni düzeltecek ve sağlık kontrolünün yeniden yeşile döndüğünü göreceksin."
+/>
+
+<Gorev olcut="connections_pct CRIT oldu ve fazladan bağlantı reddedildi; kilit ağacında kök oturum bulundu, sonlandırıldı ve blocked_sessions yeniden OK.">
+Her arızada aynı sırayla ilerle: **üret → kronometreyi başlat → teşhis sırası → kök neden → düzelt → `dba.health` yeniden OK → `incidents/` altına kısa bir postmortem.**
+
+**Bağlantı tükenmesi**
+
+1. Bir pencerede 45 istemcili bir yük başlat (sınır 50). Muninn'in çalıştırmasında yük 15 saniye sürüyor; sen elle yaparken `-T 120` kullan. Kaynak runbook tek seferde 60 istemci açıyor; burada 45 + 10, yük sürerken kırmızıyı okuyabilmek için.
+2. O sürerken sağlık kontrollerinden kırmızı olanlara bak.
+3. Bir pencereden 10 istemci daha bağlamayı dene.
+
+**Kilit fırtınası** (bağlantı yükü bittikten sonra)
+
+| Pencere | Komut |
+|---|---|
+| 1 | `BEGIN; UPDATE orders SET note = note WHERE id = 1;` ve işlemi açık bırak |
+| 2 | `UPDATE orders SET note = 'x' WHERE id = 1;` |
+| 3 | `UPDATE orders SET note = 'y' WHERE id = 1;` |
+
+4. Dördüncü pencerede kilit ağacına bak ve kök oturumu bul.
+5. Kökü sonlandır ve iki pencerenin de devam ettiğini gör.
+</Gorev>
+
+<Ipucu no={1}>
+`max_connections` dolunca sunucu yeni bağlantıyı reddeder; bu bir sorgu yavaşlığı değil, bir bağlantı hatasıdır. Birkaç bağlantı yalnızca süper kullanıcılara ayrılmıştır (`superuser_reserved_connections`, varsayılan 3). Bu yuvalar ancak uygulama süper kullanıcı değilse teşhis için boş kalır; burada yük de `postgres` ile bağlandığı için onları da kullanıyor. Gerçek bir sistemde izleme kullanıcısına `pg_use_reserved_connections` rolünü verip `reserved_connections` ile ona yer ayırırsın. [19.3 Bağlantılar ve Kimlik Doğrulama](/bolum/19/3/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Kilit ağacında kök, `bekledigi` boş (`{}`) olan ve `beklettigi` sıfırdan büyük olan satırdır. Pencere 3, pencere 1'i değil pencere 2'yi bekler: aynı satır için kuyruğa giren oturumlar birbirinin arkasına dizilir. Bu yüzden zincirin ortasındaki oturumu sonlandırmak bir şey çözmez. `pg_terminate_backend(pid)` oturumu kapatır ve açık işlemini geri alır.
+</Ipucu>
+
+<Cozum>
+Bağlantı tükenmesi, 1. pencere:
+
+<Adim proje="pgpulse" id="baglanti-ve-kilit/kalabalik" title="1. pencere: 45 istemci" caption="Yük başarısız işlem olmadan bitti: 45 bağlantı sınırın altında." />
+
+Kilit fırtınası; 1. pencere işlemi açık bırakır. Muninn'in çalıştırmasında açık işlemi bir `pg_sleep` tutuyor:
+
+<Adim proje="pgpulse" id="baglanti-ve-kilit/pencere-1" title="1. pencere: açık işlem" caption="Kök sonlandırılınca bağlantısı kapandı; UPDATE geri alındı." />
+
+<Adim proje="pgpulse" id="baglanti-ve-kilit/pencere-2" title="2. pencere" caption="Kök sonlandırılana kadar bekledi, sonra yazdı." />
+
+<Adim proje="pgpulse" id="baglanti-ve-kilit/pencere-3" title="3. pencere" caption="Pencere 2 bitene kadar bekledi, sonra yazdı." />
+
+Kökü sonlandır:
+
+```sql
+SELECT pid, pg_terminate_backend(pid)
+FROM dba.lock_tree
+WHERE cardinality(bekledigi) = 0 AND beklettigi > 0;
+```
+
+Gerçek bir sunucuda sonlandırmadan önce kökün ne yaptığına bak: `sorgu` ve `tx_suresi` kolonları, işi yarıda kalacak oturumun kime ait olduğunu söyler.
+</Cozum>
+
+## Kontrol et
+
+Bağlantı yükü sürerken:
+
+<Kontrol proje="pgpulse" id="baglanti-ve-kilit/kirmizi" caption="Tek kırmızı connections_pct: 50 bağlantının 46'sı kullanımda (45 yük ve sorguyu soran oturum)." />
+
+<Kontrol proje="pgpulse" id="baglanti-ve-kilit/fazlasi" caption="Sınır doldu: beş istemci daha bağlandı (45 + 5 = 50), altıncısı reddedildi ve pgbench durdu. Uygulamada bu, kullanıcının gördüğü hata sayfasıdır." />
+
+Bağlantı yükü bittikten sonra, kilit zinciri kurulmuşken:
+
+<Kontrol proje="pgpulse" id="baglanti-ve-kilit/agac" caption="Kök: bekledigi boş, bir oturumu bekletiyor. Pencere 2 kökü, pencere 3 de pencere 2'yi bekliyor; bu bir zincir. blocked_sessions iki bekleyen oturumu gösteriyor. Sen psql'de elle yaptığında kökün durumu active değil idle in transaction, sorgusu da pg_sleep değil son çalıştırdığı UPDATE olur." />
+
+<Kontrol proje="pgpulse" id="baglanti-ve-kilit/kok" />
+
+<Kontrol proje="pgpulse" id="baglanti-ve-kilit/cozuldu" caption="Zincir çözüldü; bekleyen oturum kalmadı." />
+
+İki arıza için de `incidents/01-baglanti.md` ve `incidents/02-kilit.md` dosyalarına kısa bir postmortem yaz: ne oldu, nasıl fark edildi, kök neden, düzeltme, kalıcı önlem. Teşhis süresini `benchmarks/incident-detection-times.csv` dosyasına ekle (başlık satırı: `tarih,ariza,teshis_sn`); hedef 3 dakikanın altı.
+
+**Kalıcı önlemler:** bağlantı tükenmesi için bir bağlantı havuzu (PgBouncer); kilit zinciri için migration'larda `lock_timeout` ve uygulamada kısa işlemler.
+
+<Kirilirsa>
+- **Sınır dolmuşken teşhis sorgusu da bağlanamıyor**: yük `postgres` kullanıcısıyla bağlandığı için süper kullanıcılara ayrılmış bağlantıları da kullanabiliyor. Gerçek bir sistemde uygulama süper kullanıcı olmamalı; o zaman ayrılmış bağlantılar teşhis için boş kalır.
+- **Ağaç boş**: pencere 1'deki işlem kapanmış. `BEGIN` ile başladığından ve `COMMIT` yazmadığından emin ol.
+- **Pencere 2 hemen bitti**: farklı bir satırı güncelledin; üç pencerede de `id = 1` olmalı.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="baglanti-ve-kilit" />

@@ -1,0 +1,75 @@
+export const metadata = {
+  title: "Teşhis sorguları · pgPulse",
+  description: "pgPulse projesinin dördüncü görevi: bağlantılar, kilit ağacı, en ağır sorgular ve şişme adayları için dört teşhis view'ı ve her seferinde aynı sırayla bakılan bir teşhis yolu; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="teshis-sorgulari"
+  lead="Sağlık kontrolü neresinin kırmızı olduğunu söyler, nedenini söylemez. Bu görevde kök nedene inen dört view yazacaksın ve onları her seferinde aynı sırayla okuyan bir teşhis yolu çıkaracaksın."
+/>
+
+<Gorev olcut="Dört view çalışıyor ve yük altında anlamlı sonuç veriyor; teşhis sırası runbooks/yavaslik.md dosyasında yazılı.">
+`sql/30_diag.sql` dosyasında dört view yaz:
+
+1. `dba.activity`: istemci bağlantılarını duruma (`state`), bekleme türüne (`wait_event_type`) ve bekleme olayına (`wait_event`) göre grupla; her grupta kaç oturum olduğunu ve en uzun süredir o durumda olanın süresini göster.
+2. `dba.lock_tree`: kilit bekleyen ya da başkasını bekleten her oturum için kimi beklediğini, kaç oturumu beklettiğini, transaction süresini ve sorgunun ilk 60 karakterini göster. En çok bekletenden aza sırala.
+3. `dba.top_queries`: `pg_stat_statements`'tan toplam süreye göre en ağır 10 sorgu.
+4. `dba.bloat`: ölü satırı en çok olan 10 tablo, son autovacuum zamanı ve boyutuyla.
+
+Sonra bir pencerede yük çalıştır ve dördüne de yük sürerken bak. Muninn'in çalıştırmasında yük 15 saniye sürüyor; sen elle yaparken dört sorguya vaktin olsun diye `-T 120` kullan. Son olarak teşhis sırasını `runbooks/yavaslik.md` olarak kaydet.
+</Gorev>
+
+<Ipucu no={1}>
+`pg_blocking_pids(pid)` bir oturumu bekleten oturumların listesini dizi olarak verir. Bir oturumun kaç kişiyi beklettiğini bulmak için tersini sor: kaç oturumun listesinde bu pid var (`pid = ANY (pg_blocking_pids(b.pid))`). Kök neden, başkalarını bekletip kendisi kimseyi beklemeyen oturumdur. [27.3 Kilitleri Görmek](/bolum/27/3/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+`pg_stat_statements` sorguları normalleştirir: sabitlerin yerine `$1`, `$2` koyar ve aynı biçimdeki bütün çağrıları tek satırda toplar. Tek seferlik ağır bir sorgu ile milyonlarca kez çağrılan hafif bir sorgu aynı listede yer alır; hangisinin önemli olduğunu `calls` ve `ort_ms` birlikte söyler. [F.34 Sorgu İstatistikleri](/bolum/F/34/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="pgpulse" yol="sql/30_diag.sql" />
+
+<Adim proje="pgpulse" id="teshis-sorgulari/kur" title="View'ları kur" />
+
+`runbooks/yavaslik.md`:
+
+```markdown
+# "Veritabanı yavaş"
+
+Kronometreyi başlat ve sırayla (sağlık → bağlantılar → kilitler → ağır sorgular → şişme):
+
+1. `SELECT * FROM dba.health WHERE status <> 'OK';`  neresi kırmızı?
+2. `SELECT * FROM dba.activity;`  bağlantılar dolu mu, çoğu neyi bekliyor (Lock, IO, LWLock)?
+3. `SELECT * FROM dba.lock_tree;`  kök oturum kim?
+4. `SELECT * FROM dba.top_queries;`  tek bir sorgu mu zamanı yiyor?
+5. `SELECT * FROM dba.bloat;`  ölü satır birikmiş mi?
+
+Kök nedeni bulunca: düzelt, dba.health yeniden OK, incidents/ altına kısa bir postmortem.
+```
+</Cozum>
+
+## Kontrol et
+
+Bir pencerede 15 saniyelik yük:
+
+<Adim proje="pgpulse" id="teshis-sorgulari/yuk" title="1. pencere: yük" />
+
+Yük sürerken diğer pencerede:
+
+<Kontrol proje="pgpulse" id="teshis-sorgulari/baglantilar" caption="Sekiz yük istemcisi ve sorguyu soran oturum. Bekleme olayları her bakışta değişir; önemli olan süre. Milisaniyelik beklemeler normaldir; aynı durumda saniyelerce kalan bir grup değildir." />
+
+<Kontrol proje="pgpulse" id="teshis-sorgulari/agir-sorgular" caption="Toplam sürede ilk sırada, bir kez çalışmış veri yükleme sorgusu var. Yükün sorguları on binlerce kez çağrılmış ama her biri milisaniyenin altında. Gerçek bir sunucuda istatistikleri ölçmeye başlamadan önce pg_stat_statements_reset() ile sıfırlarsın." />
+
+<Kontrol proje="pgpulse" id="teshis-sorgulari/sisme-adaylari" caption="Ölü satır yok: şimdiye kadar yalnızca INSERT yapıldı; ölü satırı UPDATE ve DELETE üretir. Şişmeyi 6. görevde kendin üreteceksin." />
+
+<Kontrol proje="pgpulse" id="teshis-sorgulari/kilit-agaci" caption="Kilit bekleyen yok: yükün işlemleri farklı satırlara yazıyor. Bir sonraki görevde ağacın dolu hâlini göreceksin." />
+
+<Kirilirsa>
+- **`ERROR:  relation "pg_stat_statements" does not exist`**: uzantı bu veritabanında oluşturulmadı. `CREATE EXTENSION pg_stat_statements;`
+- **`ERROR:  pg_stat_statements must be loaded via "shared_preload_libraries"`**: kurulum görevindeki `command` satırına bak.
+- **`dba.activity`'de eksi süreler**: `now()` kullandın; `clock_timestamp()`'a çevir.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="teshis-sorgulari" />

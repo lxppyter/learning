@@ -1,0 +1,58 @@
+export const metadata = {
+  title: "Geri dönüş provası · Upgrade Lab",
+  description: "Upgrade Lab projesinin altıncı görevi: pg_upgrade --link sonrası eski kümenin artık açılmadığını görmek ve yedekten geri dönüşü gerçekten yapıp süresini ölçmek; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="geri-donus"
+  lead="Geri dönüş adımları ancak bir kez gerçekten yapıldığında çalıştığı bilinir. Bu görevde --link ile yükseltilmiş bir kümenin eski hâline dönülemediğini kendi gözünle görecek ve yedekten dönüşü baştan sona yapıp süresini ölçeceksin."
+/>
+
+<Gorev olcut="pg16 --link sonrası açılmıyor ve nedeni logda görülüyor; yedekten geri yüklenen pg16'nın doğrulama çıktısı before_A.txt ile birebir aynı; geri dönüş süresi ölçülmüş.">
+1. pg16'yı başlatmayı dene ve logunun son satırlarına bak.
+2. Kronometreyi başlat ve geri dön: pg16'nın container'ını kaldır, `/upg` altındaki eski ve yeni kümeyi sil, pg16'yı boş olarak yeniden başlat ve 2. görevdeki yedeği geri yükle. Kronometreyi durdur.
+3. Geri yüklenen pg16'nın doğrulama çıktısını `before_A.txt` ile karşılaştır.
+</Gorev>
+
+<Ipucu no={1}>
+`--link` modunda iki küme aynı dosyaları paylaşır. Yeni küme başlatılıp bu dosyalara yazınca eski küme artık tutarlı değildir. pg_upgrade bunu önlemek için eski kümenin kontrol dosyasının adını değiştirir; eski sunucu onu bulamaz ve açılmaz.
+</Ipucu>
+
+<Ipucu no={2}>
+Resmi `postgres` imajı, `PGDATA` klasörü boşsa açılırken yeni bir küme kurar ve `POSTGRES_DB` veritabanını oluşturur. Klasörü silip container'ı yeniden başlatmak, temiz bir pg16 elde etmenin en kısa yolu. Yedek `/work/backups` altında olduğu için bu temizlikten etkilenmez.
+</Ipucu>
+
+<Cozum>
+<Adim proje="upgrade-lab" id="geri-donus/geri-yukle" title="Yedekten dön" caption="Geri yüklemenin sonunda ANALYZE: pg_restore planlayıcı istatistiklerini getirmez; gerçek bir geri dönüşte o olmadan ilk sorgular kötü plan seçebilir." />
+
+Yeni küme hiç başlatılmamış olsaydı daha kısa bir yol vardı: `global/pg_control.old` dosyasının adını `pg_control` olarak geri çevirip eski kümeyi açmak. Burada yeni kümeyi 5. görevde başlattın; paylaşılan dosyalar değişti ve tek güvenli yol yedekti.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="upgrade-lab" id="geri-donus/eski-acilmiyor" caption="Container açılır açılmaz kapandı." />
+
+<Kontrol proje="upgrade-lab" id="geri-donus/neden" caption="Nedeni: pg_upgrade eski kümenin global/pg_control dosyasının adını pg_control.old olarak değiştirdi; eski sunucu yanlışlıkla açılıp yeni kümenin de kullandığı dosyalara yazmasın diye." />
+
+<Kontrol proje="upgrade-lab" id="geri-donus/dogrula" caption="Yedekten dönülen veri, yükseltmeden önceki veriyle birebir aynı." />
+
+Geri dönüş tablosu:
+
+| Yol | Sorun çıkarsa |
+|---|---|
+| pg_dump, pg_upgrade `--copy` | Eski sunucu dokunulmadan duruyor; uygulamayı ona geri çevir |
+| pg_upgrade `--link` | Yeni küme hiç başlatılmadıysa `pg_control.old`'un adı geri çevrilir; başlatıldıysa yedekten geri yükle |
+| pg_upgrade `--swap` | Aktarım başladığı anda eski küme bozulur; yedekten geri yükle |
+| Logical replication | Geçişten sonra yazılan veri yalnızca yeni sunucuda; geri dönerken bu veri de taşınmalı (ters yönde ikinci bir yayın ve abonelik) |
+
+Geri dönüşün süresi yedeğin boyutuyla büyür. Bu bir milyon siparişte saniyeler sürdü; yüzlerce gigabaytta saatler sürebilir. `--link`'i seçmeden önce bu süreyi kabul edebildiğini bilmelisin. Süreyi ve adımları `docs/runbooks/rollback.md` dosyasına yaz.
+
+Bu görevden sonra pg16 yedekten dönmüş, yükseltilmemiş hâlde çalışıyor: son yol için tam olarak gereken başlangıç.
+
+<Kirilirsa>
+- **`rm: cannot remove '/upg/old': Permission denied`**: `upgrade` container'ı `postgres` kullanıcısıyla çalışıyor ama klasörün sahibi farklı. Kurulumdaki izin adımına bak.
+- **pg16 yine açılmıyor ve logda yine `pg_control` hatası**: `/upg/old` silinmedi. İmaj dolu bir klasöre yeni küme kurmaz; eski, bozuk kümeyi açmaya çalışır.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="geri-donus" />

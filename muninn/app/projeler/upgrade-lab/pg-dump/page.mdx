@@ -1,0 +1,50 @@
+export const metadata = {
+  title: "1. yol: pg_dump · Upgrade Lab",
+  description: "Upgrade Lab projesinin üçüncü görevi: PostgreSQL 16'yı yeni sürümün pg_dump'ı ile döküp 19'a yüklemek, kesintiyi ölçmek ve doğrulama çıktılarının birebir eşleştiğini göstermek; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="pg-dump"
+  lead="En basit yol: eski sunucudaki veriyi dök, yeni sunucuya yükle. Bu görevde bunu yapacak ve yazmanın ne kadar süre durması gerektiğini ölçeceksin."
+/>
+
+<Gorev olcut="pg19'daki shop veritabanının doğrulama çıktısı pg16'nınkiyle birebir aynı; kesinti süresi ölçülmüş.">
+1. pg16'nın doğrulama çıktısını `before_A.txt` dosyasına yaz.
+2. Kronometreyi başlat. Bu andan itibaren uygulamanın yazmadığını varsay.
+3. Rolleri, sonra `shop` veritabanını pg16'dan dök ve pg19'a yükle. Yüklemeden sonra istatistikleri topla.
+4. Kronometreyi durdur ve pg19'un doğrulama çıktısını `after_A.txt` dosyasına yaz.
+5. İki dosyayı karşılaştır.
+6. Sonraki yol için pg19'daki `shop` veritabanını sil.
+</Gorev>
+
+<Ipucu no={1}>
+Döküm ve yükleme için **yeni sürümün** araçlarını kullan: 19'un pg_dump'ı 16'ya bağlanıp onu okuyabilir; pg_dump kendisinden yeni bir major sürüme bağlanmayı ise her zaman reddeder. Bu yüzden komutları pg19 container'ında çalıştır ve `-h pg16` ile eski sunucuya bağlan. pg_dump bir veritabanını döker ama rolleri dökmez; roller kümeye aittir ve `pg_dumpall --roles-only` ile alınır. [pg_dump](/referans/pg_dump/) sayfasına bak.
+</Ipucu>
+
+<Ipucu no={2}>
+`pg_restore -j 4` tabloları ve indeksleri dört paralel bağlantıyla yükler; bu yalnızca custom (`-Fc`) ya da directory biçimindeki arşivlerde çalışır. Yüklemeden sonra planlayıcının istatistiği yoktur: `ANALYZE` çalıştırmazsan ilk sorgular kötü plan seçebilir.
+</Ipucu>
+
+<Cozum>
+<Adim proje="upgrade-lab" id="pg-dump/once" title="Önce" caption="Çıktı vermez: psql -o çıktıyı proje klasöründeki dosyaya yazar." />
+
+<Adim proje="upgrade-lab" id="pg-dump/tasi" title="Dök ve yükle" caption="Rol satırındaki hata beklenen bir şey: postgres rolü yeni sunucuda zaten var. Diğer roller (varsa) oluşturuldu." />
+
+<Adim proje="upgrade-lab" id="pg-dump/temizle" title="Sonraki yol için temizle" caption="Çıktı vermez." />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="upgrade-lab" id="pg-dump/karsilastir" caption="İki dosya birebir aynı: her satır, toplam ve sequence değeri yeni sunucuya geldi." />
+
+Kesinti, döküm ve yükleme süresinin toplamı. Bir milyon siparişte birkaç saniye; ama süre veri büyüdükçe doğrusal büyür. Yüzlerce gigabaytlık bir veritabanında bu yol saatler sürer ve o süre boyunca yazma durur.
+
+<Kirilirsa>
+- **`fe_sendauth: no password supplied`**: pg19 servisinde `PGPASSWORD` tanımlı değil.
+- **`password authentication failed for user "postgres"`**: `PGPASSWORD` var ama pg16'nın parolasıyla aynı değil.
+- **`createdb: error: database creation failed: ERROR:  database "shop" already exists`**: pg19'da önceki bir denemeden kalan `shop` var. `dropdb shop` ve yeniden dene.
+- **`pg_dump: error: aborting because of server version mismatch`**: eski sürümün pg_dump'ı ile yeni bir sunucuyu dökmeye çalıştın. Komutları pg19 container'ında çalıştır.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="pg-dump" />

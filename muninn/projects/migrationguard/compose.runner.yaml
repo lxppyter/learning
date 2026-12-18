@@ -1,0 +1,5 @@
+# Used only by `npm run projects`: moves the port out of the reader's way,
+# so the runner never collides with a copy of the project the reader runs.
+services:
+  db:
+    ports: !override ["127.0.0.1:55430:5432"]

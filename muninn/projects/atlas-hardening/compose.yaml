@@ -1,0 +1,58 @@
+services:
+  db:
+    build: ./db
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: atlas
+      PGDATA: /var/lib/postgresql/19/docker
+      PGUSER: postgres
+      PGDATABASE: atlas
+      # PgBouncer üzerinden bağlanan araçlar (pgbench -h pgbouncer) bu parolayı kullanır
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_stat_statements
+      -c wal_level=replica
+      -c archive_mode=on
+      -c "archive_command=pgbackrest --stanza=atlas archive-push %p"
+    ports: ["127.0.0.1:5439:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - pgbackrest:/var/lib/pgbackrest
+      - ./pgbackrest:/etc/pgbackrest
+      - ./sql:/sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d atlas"]
+      interval: 2s
+      retries: 60
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.2-p0
+    environment:
+      DB_HOST: db
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: atlas
+      POOL_MODE: transaction
+      DEFAULT_POOL_SIZE: "10"
+      MAX_CLIENT_CONN: "500"
+      AUTH_TYPE: scram-sha-256
+    ports: ["127.0.0.1:6432:5432"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Geri dönüş sunucu dururken yapılır; db durunca container'ı da durur.
+  # Bu tek seferlik container db'nin volume'larını ve ayarını görür.
+  restore:
+    build: ./db
+    profiles: ["restore"]
+    user: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - pgbackrest:/var/lib/pgbackrest
+      - ./pgbackrest:/etc/pgbackrest
+
+volumes:
+  pgdata: {}
+  pgbackrest: {}

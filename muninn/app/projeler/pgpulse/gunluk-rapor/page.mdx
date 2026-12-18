@@ -1,0 +1,73 @@
+export const metadata = {
+  title: "Günlük rapor · pgPulse",
+  description: "pgPulse projesinin sekizinci görevi: sağlık, ağır sorgular ve şişmeyi tek dosyada toplayan bir günlük rapor, geçmişteki kırmızıların özeti ve her kontrol için kısa bir runbook; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="pgpulse"
+  gorev="gunluk-rapor"
+  lead="Bu görevde her sabah bir dakikada okunacak bir rapor çıkaracaksın: şu anki sağlık, ağır sorgular ve şişme. Ayrıca geçmişteki kırmızıları özetleyecek ve her kontrol için &quot;kırmızı olursa ne yaparım&quot; sorusunun cevabını yazacaksın."
+/>
+
+<Gorev olcut="reports/daily-health.txt bir dakikadan kısa sürede yazılıyor; geçmişteki CRIT görüntüleri kontrol bazında sayılıyor; her kontrol için runbooks/ altında bir dosya var.">
+1. `dba.health`, `dba.top_queries` ve `dba.bloat`'ın çıktısını `reports/daily-health.txt` dosyasına yaz ve bunun ne kadar sürdüğünü ölç.
+2. `dba.health_history`'de hangi kontrolün kaç görüntüde CRIT olduğunu say.
+3. Her kontrol için `runbooks/<check_name>.md` yaz: ne anlama gelir, ilk neye bakılır, olası nedenler, düzeltme, ne zaman yukarıya haber verilir.
+</Gorev>
+
+<Ipucu no={1}>
+PowerShell'de `Measure-Command { ... }` bir komutun süresini ölçer. psql'e birden çok `-c` verebilirsin; her biri sırayla çalışır. Dosyayı PowerShell'in `>` yönlendirmesiyle değil, psql'in `-o` seçeneğiyle yazdır: Türkçe karakterler ancak öyle bozulmadan dosyaya geçer.
+</Ipucu>
+
+<Ipucu no={2}>
+Bir runbook'u gece 3'te, yarı uykulu okuyacağını düşünerek yaz: ilk satır, bakılacak sorgu olsun. Olası nedenleri en sık olandan en nadire sırala.
+</Ipucu>
+
+<Cozum>
+```powershell
+Measure-Command {
+  docker compose exec db psql -o /work/reports/daily-health.txt -c "SELECT * FROM dba.health" -c "SELECT * FROM dba.top_queries" -c "SELECT * FROM dba.bloat"
+}
+```
+
+```sql
+SELECT check_name, count(*) AS crit_goruntu
+FROM dba.health_history WHERE status = 'CRIT'
+GROUP BY 1 ORDER BY 1;
+```
+
+Örnek runbook, `runbooks/idle_in_tx_sec.md`:
+
+```markdown
+# idle_in_tx_sec
+
+**Anlamı:** bir oturum işlem açıp komut göndermeden bekliyor. VACUUM, o işlem
+başladıktan sonra ölen satırları silemez; tablo şişer.
+
+**İlk bakış:**
+SELECT pid, usename, application_name, client_addr, clock_timestamp() - state_change AS bekliyor, left(query, 60)
+FROM pg_stat_activity WHERE state = 'idle in transaction' ORDER BY bekliyor DESC;
+
+**Olası nedenler:** uygulama hata yolunda COMMIT/ROLLBACK atlıyor; bir geliştirici
+psql'de BEGIN yazıp unuttu; işlem içinde dış bir servis bekleniyor.
+
+**Düzeltme:** oturumun sahibine sor; cevap yoksa pg_terminate_backend(pid).
+Kalıcı: idle_in_transaction_session_timeout.
+
+**Yukarıya haber ver:** CRIT (5 dakikadan uzun) ve oturum bir üretim uygulamasına aitse.
+```
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="pgpulse" id="gunluk-rapor/rapor" caption="Rapor bir saniyenin altında yazıldı; hedef bir dakikanın altıydı." />
+
+<Kontrol proje="pgpulse" id="gunluk-rapor/kirmizi-gecmis" caption="Bütün kırmızılar tatbikatlardan: bağlantı tükenmesi sırasındaki connections_pct ve güncellemelerden sonra biriken ölü satırlar. Tatbikatları 10 saniyelik aralıkla yapmadıysan kısa süren bağlantı tükenmesi geçmişe hiç düşmemiş olabilir. Normal yükte kırmızı olup olmadığını Bitti mi? görevinde ayrıca ölçeceksin." />
+
+<Kirilirsa>
+- **Rapordaki Türkçe karakterler bozuk**: dosyayı PowerShell'in `>` yönlendirmesiyle yazdın. PowerShell docker'ın UTF-8 çıktısını konsolun kod sayfasıyla okur ve karakterler dosyaya yazılmadan önce bozulur; Windows PowerShell 5.1 ayrıca dosyayı UTF-16 yazar. psql'in `-o` seçeneğini kullan.
+- **`/work/reports/daily-health.txt: No such file or directory`**: `reports/` klasörü yok ya da yanlış klasördesin; kurulum görevindeki klasörleri oluştur.
+- **Rapor uzun sürüyor**: `dba.bloat` büyük bir veritabanında her tablonun boyutunu hesaplar; yine de saniyeler sürmeli. Daha uzunsa bir kilit bekleniyordur; `dba.lock_tree`'ye bak.
+</Kirilirsa>
+
+<GorevGezinti proje="pgpulse" gorev="gunluk-rapor" />

@@ -1,0 +1,62 @@
+export const metadata = {
+  title: "Migration aracı · MigrationGuard",
+  description: "MigrationGuard projesinin üçüncü görevi: her şema değişikliğini bir kez çalıştıran, değiştirilmiş dosyayı checksum ile yakalayan ve başarısız olanı kayda geçiren küçük bir bash migration aracı yazmak; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="migration-araci"
+  lead="Şema değişikliklerini elle psql'e yapıştırmak, hangisinin çalıştığını ve hangisinin yarım kaldığını hatırlamaya kalmak demektir. Bu görevde her değişikliği bir dosya yapan ve kaydını tutan küçük bir araç yazacaksın."
+/>
+
+<Gorev olcut="Aynı migration ilk çalıştırmada uygulanıyor, ikincide atlanıyor; dosya değiştirilince araç CHECKSUM UYUŞMUYOR deyip duruyor.">
+`migrate.sh` adında bir bash betiği yaz. `migrations/` klasöründeki `*.up.sql` dosyalarını ad sırasıyla dolaşsın:
+
+- Daha önce **başarıyla** çalışmış bir dosyayı atlasın.
+- Çalışmış bir dosyanın içeriği sonradan değiştiyse dursun: kaydettiği checksum ile dosyanınki uyuşmuyor demektir.
+- Çalıştırmadan önce kaydı `running`, sonra `done` ya da `failed` yapsın ve süresini yazsın.
+- İsteğe bağlı bir argüman alsın: `bash migrate.sh 003` yalnızca `003`'e kadar olanları çalıştırsın. Sonraki görevlerde değişiklikleri birer birer uygulayacaksın.
+
+Sonra `migrations/000_test.up.sql` dosyasına `SELECT 1;` yaz, aracı iki kez çalıştır, dosyaya bir boşluk ekleyip yeniden çalıştır.
+</Gorev>
+
+<Ipucu no={1}>
+Dosyanın parmak izi için `md5sum dosya | cut -d' ' -f1`. Kaydı okumak için psql'i `-At` ile çalıştır: başlık ve çerçeve olmadan yalnızca değer döner. Checksum ve durumu tek sorguda `checksum || '|' || status` biçiminde alıp bash'te `${row%%|*}` ve `${row##*|}` ile ayırabilirsin.
+</Ipucu>
+
+<Ipucu no={2}>
+psql bir SQL hatasında varsayılan olarak devam eder ve 0 ile çıkar. `-v ON_ERROR_STOP=1` ile ilk hatada durur ve sıfırdan farklı bir kodla çıkar; bash'in `if $PSQL -f "$f"` satırı ancak o zaman hatayı görür. `-X` kullanıcının `.psqlrc` dosyasını okumamasını sağlar. Sürüm karşılaştırması için bash'in `[[ "$a" > "$b" ]]` metin karşılaştırması yeterli: `005a` > `004` ve `005b` > `005a`. Dikkat: `005a` > `005` olduğu için `bash migrate.sh 005` 005a'dan önce durur; hedefi `005a` diye ver.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="migrationguard" yol="migrate.sh" />
+
+- `set -euo pipefail`: herhangi bir komut hata verirse ya da tanımsız bir değişken kullanılırsa betik durur.
+- Checksum yalnızca `done` durumundaki dosyalar için denetlenir. `failed` bir migration'ın dosyasını düzeltip aracı yeniden çalıştırabilirsin; `ON CONFLICT ... DO UPDATE` kaydı yeni checksum ile günceller, kaydı silmen gerekmez.
+- Süre `date +%s%N` ile nanosaniye cinsinden ölçülür ve milisaniyeye çevrilir.
+
+<Dosya proje="migrationguard" yol="migrations/000_test.up.sql" />
+
+Araç container'ın içinde, proje klasöründe (`/work`) çalışır:
+
+<Adim proje="migrationguard" id="migration-araci/ilk" title="İlk çalıştırma" caption="İlk satırdaki 1, SELECT 1'in çıktısı." />
+
+Dosyayı düzeltmek için boşluğu sil ve yeniden çalıştır. Komutlardaki `000_test.yedek`, dosyayı eski hâline birebir döndürmek için; sen editörde boşluğu silebilirsin.
+
+<Adim proje="migrationguard" id="migration-araci/geri-al" title="Dosya eski hâlinde" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="migrationguard" id="migration-araci/ikinci" />
+
+<Kontrol proje="migrationguard" id="migration-araci/degisen" caption="Bu kontrolün hata vermesi bekleniyor. Çalışmış bir migration sessizce değiştirilemez; değişiklik yeni bir migration dosyası olmalı." />
+
+<Kirilirsa>
+- **`$'\r': command not found`** ya da **`set: pipefail\r: invalid option name`**: `migrate.sh` CRLF satır sonlarıyla kaydedilmiş. LF olarak kaydet.
+- **`psql: error: ... role "root" does not exist`**: container'da `PGUSER` tanımlı değil. `compose.yaml`'a `PGUSER: postgres` ekle.
+- **Dosya değişmediği hâlde `CHECKSUM UYUŞMUYOR`:** editörün dosyayı kaydederken satır sonlarını ya da kodlamasını değiştirmiş olabilir. Checksum dosyanın baytlarına bakar; görünmeyen bir fark da sayılır.
+- **`ERROR:  relation "schema_migrations" does not exist`**: kurulum görevindeki veri dosyası çalıştırılmadı.
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="migration-araci" />

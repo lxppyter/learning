@@ -1,0 +1,312 @@
+{
+  "project": "pgpulse",
+  "ranAt": "2026-12-17T23:09:18.328Z",
+  "steps": {
+    "kurulum/hazirlik": {
+      "kind": "adim",
+      "command": "New-Item -ItemType Directory -Force sql, runbooks, incidents, benchmarks, reports | Out-Null\nCopy-Item .env.example .env",
+      "output": "",
+      "exitCode": 0
+    },
+    "kurulum/baslat": {
+      "kind": "adim",
+      "command": "docker compose up -d --wait db",
+      "output": " Network pgpulse_default Creating \n Volume pgpulse_pgdata Creating \n Volume pgpulse_pgdata Created \n Network pgpulse_default Created \n Container pgpulse-db-1 Creating \n Container pgpulse-db-1 Created \n Container pgpulse-db-1 Starting \n Container pgpulse-db-1 Started \n Container pgpulse-db-1 Waiting \n Container pgpulse-db-1 Healthy",
+      "exitCode": 0
+    },
+    "kurulum/veri": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -v n=1000000 -f /work/sql/00_seed.sql\ndocker compose exec db psql -c \"CREATE INDEX ON orders (customer_id);\"\ndocker compose exec db psql -c \"CREATE EXTENSION pg_stat_statements;\" -c \"CREATE EXTENSION pgstattuple;\"",
+      "output": "CREATE TABLE\nCREATE TABLE\nINSERT 0 100000\nINSERT 0 1000000\nCREATE TABLE\nANALYZE\nCREATE INDEX\nCREATE EXTENSION\nCREATE EXTENSION",
+      "exitCode": 0
+    },
+    "kurulum/uzantilar": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT extname, extversion FROM pg_extension ORDER BY 1;\" -c \"SHOW max_connections;\"",
+      "output": "      extname       | extversion \n--------------------+------------\n pg_stat_statements | 1.13\n pgstattuple        | 1.5\n plpgsql            | 1.0\n(3 rows)\n\n max_connections \n-----------------\n 50\n(1 row)",
+      "exitCode": 0
+    },
+    "saglik-kontrolleri/kur": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -f /work/sql/10_health.sql",
+      "output": "CREATE SCHEMA\nCREATE VIEW",
+      "exitCode": 0
+    },
+    "saglik-kontrolleri/ilk-bakis": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT check_name, status, value, warn, crit FROM dba.health;\"",
+      "output": "      check_name       | status | value | warn | crit \n-----------------------+--------+-------+------+------\n cache_hit_pct         | OK     | 99.96 |   99 |   95\n connections_pct       | OK     |   2.0 |   70 |   90\n replication_lag_sec   | OK     |   0.0 |    5 |   30\n max_dead_tuple_pct    | OK     |   0.0 |   10 |   20\n xid_age_million       | OK     |   0.0 |  200 | 1000\n max_sequence_used_pct | OK     |  0.00 |   75 |   90\n longest_tx_sec        | OK     |     0 |  300 | 1800\n idle_in_tx_sec        | OK     |     0 |   60 |  300\n blocked_sessions      | OK     |     0 |    1 |    5\n invalid_indexes       | OK     |     0 |    1 |    1\n unused_indexes        | WARN   |     1 |    1 | 1000\n wal_archive_age_min   | OK     |     0 |   60 | 1440\n(12 rows)",
+      "exitCode": 0
+    },
+    "saglik-kontrolleri/isinma": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 10 -f /work/sql/load.sql | Select-String \"^tps|failed\"",
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 4636.713813 (without initial connection time)",
+      "exitCode": 0
+    },
+    "saglik-kontrolleri/yukten-sonra": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT check_name, status, value FROM dba.health WHERE check_name IN ('cache_hit_pct', 'unused_indexes');\"",
+      "output": "   check_name   | status | value \n----------------+--------+-------\n cache_hit_pct  | OK     | 99.95\n unused_indexes | OK     |     0\n(2 rows)",
+      "exitCode": 0
+    },
+    "gecmis/kur": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -f /work/sql/20_snapshots.sql",
+      "output": "CREATE TABLE\nCREATE TABLE\nCREATE PROCEDURE",
+      "exitCode": 0
+    },
+    "gecmis/toplayici": {
+      "kind": "adim",
+      "command": "docker compose up -d collector",
+      "output": " Container pgpulse-db-1 Running \n Container pgpulse-collector-1 Creating \n Container pgpulse-collector-1 Created \n Container pgpulse-db-1 Waiting \n Container pgpulse-db-1 Healthy \n Container pgpulse-collector-1 Starting \n Container pgpulse-collector-1 Started",
+      "exitCode": 0
+    },
+    "gecmis/birikti": {
+      "kind": "kontrol",
+      "command": "Start-Sleep -Seconds 25\ndocker compose exec db psql -c \"SELECT date_trunc('second', taken_at) AS an, count(*) AS kontrol FROM dba.health_history GROUP BY 1 ORDER BY 1;\" -c \"SELECT count(*) AS boyut_kaydi FROM dba.size_history;\"",
+      "output": "           an           | kontrol \n------------------------+---------\n 2026-12-17 23:04:40+00 |      12\n 2026-12-17 23:04:50+00 |      12\n 2026-12-17 23:05:00+00 |      12\n(3 rows)\n\n boyut_kaydi \n-------------\n           3\n(1 row)",
+      "exitCode": 0
+    },
+    "teshis-sorgulari/kur": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -f /work/sql/30_diag.sql",
+      "output": "CREATE VIEW\nCREATE VIEW\nCREATE VIEW\nCREATE VIEW",
+      "exitCode": 0
+    },
+    "teshis-sorgulari/baglantilar": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT * FROM dba.activity;\"",
+      "output": "        state        | wait_event_type | wait_event | count |     en_uzun     \n---------------------+-----------------+------------+-------+-----------------\n idle in transaction |                 |            |     2 | 00:00:00.00025\n idle in transaction | Client          | ClientRead |     2 | 00:00:00.000268\n active              | Client          | ClientRead |     2 | 00:00:00.00023\n active              |                 |            |     2 | 00:00:00.001983\n active              | IO              | WalSync    |     1 | 00:00:00.000706\n(5 rows)",
+      "exitCode": 0
+    },
+    "teshis-sorgulari/agir-sorgular": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT * FROM dba.top_queries LIMIT 5;\"",
+      "output": " calls | toplam_ms | ort_ms  |                                      sorgu                                       \n-------+-----------+---------+----------------------------------------------------------------------------------\n     1 |      2438 | 2438.07 | INSERT INTO orders (customer_id, amount, note)                                  +\n       |           |         | SELECT (g % $1) + $2, (random() *\n 62112 |      1586 |    0.03 | SELECT count(*) FROM orders WHERE customer_id = $1\n 62113 |      1161 |    0.02 | INSERT INTO orders (customer_id, amount, note) VALUES ($1, $2, $3)\n     1 |       254 |  253.53 | INSERT INTO customers (email) SELECT $1 || g || $2 FROM generate_series($3, $4) \n     1 |       234 |  233.74 | CREATE INDEX ON orders (customer_id)\n(5 rows)",
+      "exitCode": 0
+    },
+    "teshis-sorgulari/sisme-adaylari": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT * FROM dba.bloat LIMIT 5;\"",
+      "output": "      relname      | n_live_tup | n_dead_tup |        last_autovacuum        |   boyut    \n-------------------+------------+------------+-------------------------------+------------\n customers         |     100000 |          0 | 2026-12-17 23:04:51.759502+00 | 8128 kB\n schema_migrations |          0 |          0 |                               | 16 kB\n orders            |    1060173 |          0 | 2026-12-17 23:04:51.740924+00 | 93 MB\n health_history    |         36 |          0 |                               | 16 kB\n size_history      |          3 |          0 |                               | 8192 bytes\n(5 rows)",
+      "exitCode": 0
+    },
+    "teshis-sorgulari/kilit-agaci": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT * FROM dba.lock_tree;\"",
+      "output": " pid | bekledigi | beklettigi | state | tx_suresi | sorgu \n-----+-----------+------------+-------+-----------+-------\n(0 rows)",
+      "exitCode": 0
+    },
+    "teshis-sorgulari/yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 15 -f /work/sql/load.sql | Select-String \"^tps|failed\"",
+      "background": true,
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 4452.940470 (without initial connection time)",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/kirmizi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT check_name, status, value, crit FROM dba.health WHERE status <> 'OK';\"",
+      "output": "   check_name    | status | value | crit \n-----------------+--------+-------+------\n connections_pct | CRIT   |  92.0 |   90\n(1 row)",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/fazlasi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db pgbench -n -c 10 -T 5 -f /work/sql/load.sql",
+      "output": "pgbench (19.0 (Debian 19.0-2.pgdg13+1))\npgbench: error: connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed: FATAL:  sorry, too many clients already\npgbench: error: could not create connection for client 5",
+      "exitCode": 1
+    },
+    "baglanti-ve-kilit/yuk-bitsin": {
+      "kind": "adim",
+      "command": "Start-Sleep -Seconds 15",
+      "output": "",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/agac": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pid, bekledigi, beklettigi, state, tx_suresi, sorgu FROM dba.lock_tree;\" -c \"SELECT check_name, status, value FROM dba.health WHERE check_name = 'blocked_sessions';\"",
+      "output": " pid | bekledigi | beklettigi | state  |    tx_suresi    |                   sorgu                   \n-----+-----------+------------+--------+-----------------+-------------------------------------------\n 597 | {}        |          1 | active | 00:00:09.096083 | SELECT pg_sleep(600)\n 620 | {597}     |          1 | active | 00:00:06.020514 | UPDATE orders SET note = 'x' WHERE id = 1\n 635 | {620}     |          0 | active | 00:00:03.064124 | UPDATE orders SET note = 'y' WHERE id = 1\n(3 rows)\n\n    check_name    | status | value \n------------------+--------+-------\n blocked_sessions | WARN   |     2\n(1 row)",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/kok": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pid, pg_terminate_backend(pid) FROM dba.lock_tree WHERE cardinality(bekledigi) = 0 AND beklettigi > 0;\"",
+      "output": " pid | pg_terminate_backend \n-----+----------------------\n 597 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/cozuldu": {
+      "kind": "kontrol",
+      "command": "Start-Sleep -Seconds 1\ndocker compose exec db psql -c \"SELECT check_name, status, value FROM dba.health WHERE check_name = 'blocked_sessions';\"",
+      "output": "    check_name    | status | value \n------------------+--------+-------\n blocked_sessions | OK     |     0\n(1 row)",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/kalabalik": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 45 -T 15 -f /work/sql/load.sql | Select-String \"^tps|failed\"",
+      "background": true,
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 7997.403375 (without initial connection time)",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/pencere-1": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"BEGIN\" -c \"UPDATE orders SET note = note WHERE id = 1\" -c \"SELECT pg_sleep(600)\"",
+      "background": true,
+      "output": "BEGIN\nUPDATE 1\nFATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n\tbefore or while processing the request.\nconnection to server was lost",
+      "exitCode": 2
+    },
+    "baglanti-ve-kilit/pencere-2": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"UPDATE orders SET note = 'x' WHERE id = 1\"",
+      "background": true,
+      "output": "UPDATE 1",
+      "exitCode": 0
+    },
+    "baglanti-ve-kilit/pencere-3": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"UPDATE orders SET note = 'y' WHERE id = 1\"",
+      "background": true,
+      "output": "UPDATE 1",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/once": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pg_size_pretty(table_len) AS boyut, tuple_percent AS canli_pct, dead_tuple_percent AS olu_pct, free_percent AS bos_pct FROM pgstattuple('orders');\"",
+      "output": " boyut | canli_pct | olu_pct | bos_pct \n-------+-----------+---------+---------\n 71 MB |     92.77 |       0 |    0.31\n(1 row)",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/guncelle": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"UPDATE orders SET note = note WHERE id % 2 = 0;\"",
+      "output": "UPDATE 616271",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/guncellemeden-sonra": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pg_size_pretty(table_len) AS boyut, tuple_percent AS canli_pct, dead_tuple_percent AS olu_pct, free_percent AS bos_pct FROM pgstattuple('orders');\"",
+      "output": " boyut  | canli_pct | olu_pct | bos_pct \n--------+-----------+---------+---------\n 106 MB |     61.92 |   30.96 |    0.19\n(1 row)",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/vacuum": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"VACUUM (VERBOSE) orders;\"",
+      "output": "INFO:  vacuuming \"shop.public.orders\"\nINFO:  launched 1 parallel vacuum worker for index vacuuming (planned: 1)\nINFO:  finished vacuuming \"shop.public.orders\": index scans: 1\npages: 0 removed, 13607 remain, 13607 scanned (100.00% of total), 0 eagerly scanned\ntuples: 616271 removed, 1232543 remain, 0 are dead but not yet removable\nremovable cutoff: 233293, which was 0 XIDs old when operation ended\nnew relfrozenxid: 667, which is 2 XIDs ahead of previous value\nfrozen: 0 pages from table (0.00% of total) had 0 tuples frozen\nvisibility map: 13607 pages set all-visible, 0 pages set all-frozen (0 were all-visible)\nindex scan needed: 9058 pages from table (66.57% of total) had 615401 dead item identifiers removed\nparallel workers: index vacuum: 1 planned, 1 launched in total\nindex \"orders_pkey\": pages: 6761 in total, 0 newly deleted, 0 currently deleted, 0 reusable\nindex \"orders_customer_id_idx\": pages: 2310 in total, 0 newly deleted, 0 currently deleted, 0 reusable\navg read rate: 288.865 MB/s, avg write rate: 290.780 MB/s\nbuffer usage: 32170 hits, 13274 reads, 13362 dirtied\nWAL usage: 31703 records, 2 full page images, 7729006 bytes, 16384 full page image bytes, 0 buffers full\nmemory usage: dead item storage 2.00 MB accumulated across 1 reset (limit 64.00 MB each)\nsystem usage: CPU: user: 0.23 s, system: 0.06 s, elapsed: 0.35 s\nINFO:  vacuuming \"shop.pg_toast.pg_toast_16396\"\nINFO:  finished vacuuming \"shop.pg_toast.pg_toast_16396\": index scans: 0\npages: 0 removed, 0 remain, 0 scanned (100.00% of total), 0 eagerly scanned\ntuples: 0 removed, 0 remain, 0 are dead but not yet removable\nremovable cutoff: 233293, which was 0 XIDs old when operation ended\nnew relfrozenxid: 233293, which is 232628 XIDs ahead of previous value\nfrozen: 0 pages from table (100.00% of total) had 0 tuples frozen\nvisibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)\nindex scan not needed: 0 pages from table (100.00% of total) had 0 dead item identifiers removed\navg read rate: 49.761 MB/s, avg write rate: 0.000 MB/s\nbuffer usage: 32 hits, 1 reads, 0 dirtied\nWAL usage: 1 records, 0 full page images, 258 bytes, 0 full page image bytes, 0 buffers full\nmemory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)\nsystem usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s\nVACUUM",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/vacuumdan-sonra": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT pg_size_pretty(table_len) AS boyut, tuple_percent AS canli_pct, dead_tuple_percent AS olu_pct, free_percent AS bos_pct FROM pgstattuple('orders');\"",
+      "output": " boyut  | canli_pct | olu_pct | bos_pct \n--------+-----------+---------+---------\n 106 MB |     61.92 |       0 |   31.18\n(1 row)",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/yeniden-guncelle": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"UPDATE orders SET note = note WHERE id % 2 = 0;\"",
+      "output": "UPDATE 616271",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/silinemiyor": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"VACUUM (VERBOSE) orders;\"",
+      "output": "INFO:  vacuuming \"shop.public.orders\"\nINFO:  launched 1 parallel vacuum worker for index cleanup (planned: 1)\nINFO:  finished vacuuming \"shop.public.orders\": index scans: 0\npages: 0 removed, 13607 remain, 13607 scanned (100.00% of total), 0 eagerly scanned\ntuples: 0 removed, 1848814 remain, 616271 are dead but not yet removable\nremovable cutoff: 233293, which was 3 XIDs old when operation ended\nfrozen: 0 pages from table (0.00% of total) had 0 tuples frozen\nvisibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)\nindex scan not needed: 0 pages from table (0.00% of total) had 0 dead item identifiers removed\nparallel workers: index cleanup: 1 planned, 1 launched\navg read rate: 145.391 MB/s, avg write rate: 241.159 MB/s\nbuffer usage: 22271 hits, 5016 reads, 8320 dirtied\nWAL usage: 6431 records, 6431 full page images, 52856065 bytes, 52540876 full page image bytes, 2489 buffers full\nmemory usage: dead item storage 1.00 MB accumulated across 0 resets (limit 64.00 MB each)\nsystem usage: CPU: user: 0.11 s, system: 0.07 s, elapsed: 0.26 s\nINFO:  vacuuming \"shop.pg_toast.pg_toast_16396\"\nINFO:  finished vacuuming \"shop.pg_toast.pg_toast_16396\": index scans: 0\npages: 0 removed, 0 remain, 0 scanned (100.00% of total), 0 eagerly scanned\ntuples: 0 removed, 0 remain, 0 are dead but not yet removable\nremovable cutoff: 233293, which was 3 XIDs old when operation ended\nfrozen: 0 pages from table (100.00% of total) had 0 tuples frozen\nvisibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)\nindex scan not needed: 0 pages from table (100.00% of total) had 0 dead item identifiers removed\navg read rate: 65.104 MB/s, avg write rate: 0.000 MB/s\nbuffer usage: 26 hits, 1 reads, 0 dirtied\nWAL usage: 0 records, 0 full page images, 0 bytes, 0 full page image bytes, 0 buffers full\nmemory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)\nsystem usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s\nVACUUM",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/uyari": {
+      "kind": "kontrol",
+      "command": "Start-Sleep -Seconds 60\ndocker compose exec db psql -c \"SELECT check_name, status, value FROM dba.health WHERE check_name IN ('idle_in_tx_sec', 'longest_tx_sec', 'max_dead_tuple_pct');\"",
+      "output": "     check_name     | status | value \n--------------------+--------+-------\n max_dead_tuple_pct | CRIT   |  33.3\n longest_tx_sec     | OK     |    68\n idle_in_tx_sec     | WARN   |    68\n(3 rows)",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/kapat": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"SELECT pid, pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle in transaction';\"",
+      "output": " pid | pg_terminate_backend \n-----+----------------------\n 751 | t\n(1 row)",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/silindi": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"VACUUM (VERBOSE) orders;\"",
+      "output": "INFO:  vacuuming \"shop.public.orders\"\nINFO:  launched 1 parallel vacuum worker for index vacuuming (planned: 1)\nINFO:  finished vacuuming \"shop.public.orders\": index scans: 1\npages: 0 removed, 13607 remain, 13607 scanned (100.00% of total), 0 eagerly scanned\ntuples: 616271 removed, 1232543 remain, 0 are dead but not yet removable\nremovable cutoff: 233304, which was 0 XIDs old when operation ended\nfrozen: 0 pages from table (0.00% of total) had 0 tuples frozen\nvisibility map: 13605 pages set all-visible, 4524 pages set all-frozen (0 were all-visible)\nindex scan needed: 4525 pages from table (33.25% of total) had 615354 dead item identifiers removed\nparallel workers: index vacuum: 1 planned, 1 launched in total\nindex \"orders_pkey\": pages: 6761 in total, 0 newly deleted, 0 currently deleted, 0 reusable\nindex \"orders_customer_id_idx\": pages: 2310 in total, 0 newly deleted, 0 currently deleted, 0 reusable\navg read rate: 336.871 MB/s, avg write rate: 455.991 MB/s\nbuffer usage: 30665 hits, 10243 reads, 13865 dirtied\nWAL usage: 27165 records, 3174 full page images, 17893094 bytes, 11807280 full page image bytes, 0 buffers full\nmemory usage: dead item storage 2.00 MB accumulated across 1 reset (limit 64.00 MB each)\nsystem usage: CPU: user: 0.10 s, system: 0.08 s, elapsed: 0.23 s\nINFO:  vacuuming \"shop.pg_toast.pg_toast_16396\"\nINFO:  finished vacuuming \"shop.pg_toast.pg_toast_16396\": index scans: 0\npages: 0 removed, 0 remain, 0 scanned (100.00% of total), 0 eagerly scanned\ntuples: 0 removed, 0 remain, 0 are dead but not yet removable\nremovable cutoff: 233304, which was 0 XIDs old when operation ended\nnew relfrozenxid: 233304, which is 11 XIDs ahead of previous value\nfrozen: 0 pages from table (100.00% of total) had 0 tuples frozen\nvisibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)\nindex scan not needed: 0 pages from table (100.00% of total) had 0 dead item identifiers removed\navg read rate: 0.000 MB/s, avg write rate: 0.000 MB/s\nbuffer usage: 33 hits, 0 reads, 0 dirtied\nWAL usage: 1 records, 0 full page images, 258 bytes, 0 full page image bytes, 0 buffers full\nmemory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)\nsystem usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s\nVACUUM",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/kalici-onlem": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"ALTER DATABASE shop SET idle_in_transaction_session_timeout = '5min';\"",
+      "output": "ALTER DATABASE",
+      "exitCode": 0
+    },
+    "sisme-ve-idle/bosta-bekleyen": {
+      "kind": "adim",
+      "command": "docker compose exec -T db bash -c \"(echo 'BEGIN; SELECT pg_current_xact_id();'; sleep 150) | psql\"",
+      "background": true,
+      "output": "BEGIN\n pg_current_xact_id \n--------------------\n             233293\n(1 row)",
+      "exitCode": 0
+    },
+    "sequence-ve-kapasite/uyari": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"CREATE SEQUENCE kucuk_seq MAXVALUE 100;\" -c \"SELECT setval('kucuk_seq', 80);\" -c \"SELECT check_name, status, value FROM dba.health WHERE check_name = 'max_sequence_used_pct';\"",
+      "output": "CREATE SEQUENCE\n setval \n--------\n     80\n(1 row)\n\n      check_name       | status | value \n-----------------------+--------+-------\n max_sequence_used_pct | WARN   | 80.00\n(1 row)",
+      "exitCode": 0
+    },
+    "sequence-ve-kapasite/kritik": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT setval('kucuk_seq', 95);\" -c \"SELECT check_name, status, value FROM dba.health WHERE check_name = 'max_sequence_used_pct';\"",
+      "output": " setval \n--------\n     95\n(1 row)\n\n      check_name       | status | value \n-----------------------+--------+-------\n max_sequence_used_pct | CRIT   | 95.00\n(1 row)",
+      "exitCode": 0
+    },
+    "sequence-ve-kapasite/doldu": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT nextval('kucuk_seq') FROM generate_series(1, 10);\"",
+      "output": "ERROR:  nextval: reached maximum value of sequence \"kucuk_seq\" (100)",
+      "exitCode": 1
+    },
+    "sequence-ve-kapasite/duzelt": {
+      "kind": "adim",
+      "command": "docker compose exec db psql -c \"ALTER SEQUENCE kucuk_seq MAXVALUE 1000000;\" -c \"SELECT check_name, status, value FROM dba.health WHERE check_name = 'max_sequence_used_pct';\"",
+      "output": "ALTER SEQUENCE\n      check_name       | status | value \n-----------------------+--------+-------\n max_sequence_used_pct | OK     |  0.01\n(1 row)",
+      "exitCode": 0
+    },
+    "sequence-ve-kapasite/buyume": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT count(*) AS goruntu, min(taken_at)::time(0) AS ilk, max(taken_at)::time(0) AS son, pg_size_pretty(regr_slope(db_bytes, extract(epoch FROM taken_at) / 86400)::bigint) AS gunluk_buyume, pg_size_pretty(max(db_bytes)) AS simdi FROM dba.size_history;\"",
+      "output": " goruntu |   ilk    |   son    | gunluk_buyume | simdi  \n---------+----------+----------+---------------+--------\n      24 | 23:04:40 | 23:08:31 | 37 GB         | 193 MB\n(1 row)",
+      "exitCode": 0
+    },
+    "sequence-ve-kapasite/geriye-donuk-test": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"WITH egitim AS (SELECT regr_slope(db_bytes, extract(epoch FROM taken_at)) AS egim, regr_intercept(db_bytes, extract(epoch FROM taken_at)) AS kesim FROM dba.size_history WHERE taken_at < (SELECT max(taken_at) FROM dba.size_history)), son AS (SELECT taken_at, db_bytes FROM dba.size_history ORDER BY taken_at DESC LIMIT 1) SELECT pg_size_pretty((kesim + egim * extract(epoch FROM taken_at))::bigint) AS tahmin, pg_size_pretty(db_bytes) AS gercek, round((100 * ((kesim + egim * extract(epoch FROM taken_at)) - db_bytes) / db_bytes)::numeric, 1) AS sapma_pct FROM egitim, son;\"",
+      "output": " tahmin | gercek | sapma_pct \n--------+--------+-----------\n 223 MB | 193 MB |      15.5\n(1 row)",
+      "exitCode": 0
+    },
+    "gunluk-rapor/rapor": {
+      "kind": "kontrol",
+      "command": "$sure = Measure-Command { docker compose exec db psql -o /work/reports/daily-health.txt -c \"SELECT * FROM dba.health\" -c \"SELECT * FROM dba.top_queries\" -c \"SELECT * FROM dba.bloat\" }\n\"Rapor {0:N1} saniyede yazıldı: {1} satır\" -f $sure.TotalSeconds, (Get-Content reports/daily-health.txt).Count",
+      "output": "Rapor 0,2 saniyede yazıldı: 40 satır",
+      "exitCode": 0
+    },
+    "gunluk-rapor/kirmizi-gecmis": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT check_name, count(*) AS crit_goruntu FROM dba.health_history WHERE status = 'CRIT' GROUP BY 1 ORDER BY 1;\"",
+      "output": "     check_name     | crit_goruntu \n--------------------+--------------\n connections_pct    |            1\n max_dead_tuple_pct |            6\n(2 rows)",
+      "exitCode": 0
+    },
+    "bitti-mi/normal-yuk": {
+      "kind": "adim",
+      "command": "docker compose exec db pgbench -n -c 8 -T 40 -f /work/sql/load.sql | Select-String \"^tps|failed\"",
+      "output": "\nnumber of failed transactions: 0 (0.000%)\ntps = 4600.734781 (without initial connection time)",
+      "exitCode": 0
+    },
+    "bitti-mi/kirmizi-yok": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT count(*) AS goruntu, count(*) FILTER (WHERE status = 'CRIT') AS crit FROM dba.health_history WHERE taken_at > now() - interval '40 seconds';\"",
+      "output": " goruntu | crit \n---------+------\n      48 |    0\n(1 row)",
+      "exitCode": 0
+    },
+    "bitti-mi/temizlik": {
+      "kind": "kontrol",
+      "command": "docker compose exec db psql -c \"SELECT count(*) AS kalan_bosta FROM pg_stat_activity WHERE state = 'idle in transaction';\" -c \"SHOW idle_in_transaction_session_timeout;\"",
+      "output": " kalan_bosta \n-------------\n           0\n(1 row)\n\n idle_in_transaction_session_timeout \n-------------------------------------\n 5min\n(1 row)",
+      "exitCode": 0
+    }
+  }
+}

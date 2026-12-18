@@ -1,0 +1,82 @@
+export const metadata = {
+  title: "Kurulum · Atlas Commerce",
+  description: "Atlas Commerce projesinin ilk görevi: PostgreSQL 19'u Docker Compose ile WAL arşivlemesi, pg_stat_statements ve bir replikasyon rolüyle kurmak; ipucu, tam çözüm ve gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="kurulum"
+  lead="Sunucuyu elle kurup ayarlamak yerine onu bir dosyaya yazacaksın. Böylece ortam kod olur: silip yeniden kurduğunda her seferinde aynısını elde edersin."
+/>
+
+<Gorev olcut="SELECT version() PostgreSQL 19 döndürüyor ve replicator rolü replikasyon yetkisiyle var.">
+Proje klasöründe bir `compose.yaml` yaz. İçinde `db` adında bir servis olsun:
+
+- `postgres:19` imajı, `atlas` adında bir veritabanı; parolalar `.env` dosyasından gelsin.
+- `pg_stat_statements` sunucu açılırken yüklensin.
+- WAL arşivlemesi açık olsun: tamamlanan her WAL dosyası `/archive` klasörüne kopyalansın, en geç 60 saniyede bir dosya kapansın.
+- Veri, arşiv ve yedekler ayrı adlandırılmış volume'larda dursun; `./sql` ve `./initdb` klasörleri container'a bağlansın.
+- Sunucu dışarıya `5434` portundan açılsın ve bir sağlık kontrolü olsun.
+
+Sonra sunucuyu başlat ve `/archive` ile `/backups` klasörlerinin sahibini `postgres` kullanıcısı yap.
+
+Sonraki görevler için iki servisi de şimdiden ekle: `replica` (birincil sunucunun `pg_basebackup` ile alınmış kopyası) ve `pitr` (yedekten geri dönüş için boş bir sunucu). İkisi de varsayılan olarak çalışmasın; yalnızca istendiğinde, bir profil ile başlasın.
+</Gorev>
+
+## Hazırlık
+
+Boş bir klasör aç (örneğin `atlas-commerce`) ve PowerShell'i orada başlat. Bu görevin sonunda klasör şöyle görünecek:
+
+```text
+atlas-commerce/
+├── .env                      # parolalar, repoya girmez
+├── .env.example              # hazır veriliyor
+├── compose.yaml              # bu görevde yazacaksın
+├── initdb/10-replication.sh  # hazır veriliyor (LF)
+└── sql/                      # sonraki görevde dolacak
+```
+
+Hazır verilen iki dosyayı aşağıdan kopyalayıp kaydet, sonra klasörleri ve `.env` dosyasını oluştur. `.env` içindeki parolaları kendi parolalarınla değiştir:
+
+<Adim proje="atlas-commerce" id="kurulum/hazirlik" title="Klasörler ve .env" caption="Çıktı vermez; klasörler zaten varsa New-Item -Force onlara dokunmaz." />
+
+<Dosyalar proje="atlas-commerce" gorev="kurulum" />
+
+`initdb/10-replication.sh`, veritabanı **ilk kez** oluşturulurken bir kez çalışır: `replicator` rolünü açar ve `pg_hba.conf`'a replikasyon bağlantısı için bir satır ekler. Resmi `postgres` imajı, `/docker-entrypoint-initdb.d` klasöründeki dosyaları bu sırayla çalıştırır.
+
+<Ipucu no={1}>
+Sunucu ayarlarını bir yapılandırma dosyasına yazmak zorunda değilsin: `postgres` komutuna `-c ayar=değer` biçiminde verebilirsin. Compose'ta bu, servisin `command` alanıdır. Gereken ayarlar: `shared_preload_libraries`, `wal_level`, `archive_mode`, `archive_timeout` ve `archive_command`. Ayarlar için [19.1 Parametreleri Ayarlamak](/bolum/19/1/) dersine, arşivleme için [25.3.1 WAL Arşivleme](/bolum/25/3/1/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+`archive_command` içindeki `%p` arşivlenecek dosyanın yolu, `%f` yalnızca adıdır. Var olan bir dosyanın üstüne yazmamak için komutu `test ! -f /archive/%f && cp %p /archive/%f` biçiminde kur. `replica` ve `pitr` servislerini `profiles` alanıyla varsayılan çalıştırmanın dışında tut. `docker compose up -d --wait`, sağlık kontrolü geçene kadar bekler; container hazır olmadan komut göndermezsin.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-commerce" yol="compose.yaml" />
+
+- `command` satırları, sunucuyu ayar dosyasına dokunmadan yapılandırır. `archive_timeout=60` az yazma olan bir sunucuda bile WAL dosyasını en geç dakikada bir kapatıp arşive gönderir.
+- `PGDATA: /var/lib/postgresql/19/docker` ve volume'un `/var/lib/postgresql` bağlanması, PostgreSQL 18'den beri resmi imajın beklediği düzendir; sürüm yükseltirken eski ve yeni veri yan yana durabilir.
+- `replica` servisi açılırken veri klasörü boşsa `pg_basebackup -R` ile birincilin kopyasını alır; `-R` replikanın birincile bağlanması için gereken ayarları da yazar. `$$PGDATA`'daki çift `$`, değişkeni Compose'un değil container'daki kabuğun çözmesi içindir.
+
+Başlat ve klasör izinlerini ver:
+
+<Adim proje="atlas-commerce" id="kurulum/baslat" title="Sunucuyu başlat" caption="--wait, sağlık kontrolü geçene kadar bekledi: container Healthy." />
+
+Volume'lar root kullanıcısına ait oluşturulur. `chown` olmadan sunucu `/archive` klasörüne yazamaz ve her `archive_command` denemesi `Permission denied` ile başarısız olur.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-commerce" id="kurulum/surum" />
+
+<Kontrol proje="atlas-commerce" id="kurulum/replikasyon-rolu" caption="rolreplication = t: rol, replikasyon bağlantısı açabilir." />
+
+<Kirilirsa>
+- **`/docker-entrypoint-initdb.d/10-replication.sh: cannot execute: required file not found`** ve container'ın kapanması: `.sh` dosyası CRLF satır sonlarıyla kaydedilmiş. İlk satır `#!/bin/bash\r` olunca sistem `bash\r` adında bir program arar ve bulamaz. Dosyayı LF olarak kaydet, sonra `docker compose down -v` ile volume'ları silip yeniden başlat. Başlangıç betikleri yalnızca veritabanı ilk kez oluşturulurken çalışır.
+- **`The "POSTGRES_PASSWORD" variable is not set. Defaulting to a blank string.`** ve ardından container'ın kapanması: `.env` dosyası yok ya da `compose.yaml` ile aynı klasörde değil.
+- **`Bind for 0.0.0.0:5434 failed: port is already allocated`**: bu portu başka bir program ya da başka bir container kullanıyor. `ports` satırındaki ilk sayıyı değiştir.
+- **Replikasyon rolü yok:** volume'lar bir önceki denemeden kalmışsa veritabanı yeniden oluşturulmaz ve `initdb` betikleri çalışmaz. `docker compose down -v` ile volume'ları da silip yeniden başlat.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="kurulum" />

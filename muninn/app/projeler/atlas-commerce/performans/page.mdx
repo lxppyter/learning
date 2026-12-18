@@ -1,0 +1,113 @@
+export const metadata = {
+  title: "Performans: önce ölç · Atlas Commerce",
+  description: "Atlas Commerce projesinin performans görevi: beş rapor sorgusunu pgbench ile yük altında ölçmek, p95'i hesaplamak, EXPLAIN ile nedenini bulmak, tek bir kapsayan indeks eklemek ve yeniden ölçmek; yazma maliyetiyle birlikte, gerçek ölçümler.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="performans"
+  lead="Bir şeyi hızlandırdığını söyleyebilmek için önce ne kadar yavaş olduğunu ölçmen gerekir. Bu görevde tek bir değişiklik yapacaksın ve etkisini önce ve sonra aynı yükle ölçeceksin."
+/>
+
+<Gorev olcut="Beş sorgunun indeksten önceki ve sonraki p95 değerleri ölçülmüş, planda Index Only Scan var ve indeksin yazma hızına etkisi ölçülmüş.">
+1. `pg_stat_statements` eklentisini aç.
+2. Beş rapor sorgusunu birer pgbench betiği olarak yaz. Her biri rastgele bir mağaza seçsin. `sql/q1.sql` hazır veriliyor; diğerleri:
+   - `q2`: bir mağazanın son 7 gündeki günlük cirosu,
+   - `q3`: bir mağazanın en yeni 20 siparişi,
+   - `q4`: bir mağazanın son 30 gündeki siparişlerinin durumlara göre sayısı,
+   - `q5`: bir mağazanın son 12 ayın rastgele birindeki ortalama sipariş tutarı.
+3. Her sorguyu 8 istemciyle 20 saniye çalıştır ve p95'i hesapla.
+4. `EXPLAIN (ANALYZE, BUFFERS)` ile q1'in neden yavaş olduğuna bak.
+5. **Tek bir değişiklik yap:** beş sorgunun da kullanabileceği bir indeks ekle.
+6. Aynı ölçümü tekrarla.
+7. Son olarak indeksin yazmaya maliyetini ölç: `sql/w1.sql` ile indeksli ve indekssiz yazma hızını karşılaştır.
+
+Daha kararlı sonuç için her ölçümü 60 saniye çalıştırabilirsin; Muninn, projenin tamamı makul sürede çalışsın diye 20 saniye kullanıyor.
+</Gorev>
+
+<Dosyalar proje="atlas-commerce" gorev="performans" />
+
+`sql/p95.sh`, pgbench'in `-l` ile yazdığı log dosyalarından p95'i hesaplar: log satırının 3. kolonu, işlemin mikrosaniye cinsinden süresidir. Ayrı bir dosya olmasının nedeni, aynı satırı PowerShell'den `bash -c` ile yazmanın `$` ve tırnak kaçırmalarıyla dolu olması.
+
+<Ipucu no={1}>
+pgbench betiğinde `\set t random(1, 3)` her işlemde yeni bir mağaza seçer; sorguda `:t` olarak kullanırsın. `-n` pgbench'in kendi tablolarını aramasını, `-l --log-prefix=...` her işlemin süresini dosyaya yazmasını sağlar. [pgbench](/referans/pgbench/) sayfasına bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Beş sorgunun hepsi `tenant_id` ile süzüyor; çoğu `created_at` aralığına bakıyor ya da ona göre sıralıyor. Bu iki kolonda bir indeks hepsinin satırları hızla bulmasını sağlar. `INCLUDE (total)` eklersen yalnızca `total` okuyan sorgular (q1, q2, q5) tabloya hiç gitmeden indeksten cevap verebilir; `id` (q3) ya da `status` (q4) okuyan sorgular yine tabloya gider. Index Only Scan için tablonun görünürlük haritası güncel olmalı: indeksten sonra `VACUUM (ANALYZE)`. [11.9 Yalnızca İndeks Taraması](/bolum/11/9/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="atlas-commerce" yol="sql/q2.sql" />
+<Dosya proje="atlas-commerce" yol="sql/q3.sql" />
+<Dosya proje="atlas-commerce" yol="sql/q4.sql" />
+<Dosya proje="atlas-commerce" yol="sql/q5.sql" />
+<Dosya proje="atlas-commerce" yol="sql/w1.sql" />
+
+<Adim proje="atlas-commerce" id="performans/hazirla" title="pg_stat_statements" />
+
+Önce ölç:
+
+<Adim proje="atlas-commerce" id="performans/once-olc" title="İndeksten önce: beş sorgu, 20'şer saniye" />
+
+Tek değişiklik:
+
+<Adim proje="atlas-commerce" id="performans/indeks" title="Kapsayan indeks" />
+
+İndeks bölümlenmiş ana tabloda tanımlı; PostgreSQL her ay için birer indeks oluşturur.
+
+Sonra ölç:
+
+<Adim proje="atlas-commerce" id="performans/sonra-olc" title="İndeksten sonra: aynı yük" />
+
+Yazma maliyeti: önce indeksle, sonra indeksi geçici olarak kaldırıp aynı yazma yükü. Yazma testi en sona, aşağıdaki kontrollerden de **sonraya** konuyor. İki nedeni var: her yazma son 30 güne yeni sipariş ekler ve araya girerse "sonra" ölçümü daha büyük bir veri üzerinde yapılmış olur. Ayrıca indeksi silip yeniden açmak kullanım sayacını sıfırlar.
+
+<Adim proje="atlas-commerce" id="performans/yazma-indeksli" title="Yazma, indeksli" />
+
+<Adim proje="atlas-commerce" id="performans/yazma-indekssiz" title="Yazma, indekssiz (sonra indeks geri)" />
+</Cozum>
+
+## Kontrol et
+
+İndeksten önceki plan: her iki ayı da baştan sona okuyup süzüyor.
+
+<Kontrol proje="atlas-commerce" id="performans/plan-once" caption="Seq Scan; Rows Removed by Filter, okunup atılan satırları gösteriyor. Subplans Removed: 10 ise sorgu anında budanan diğer ayların sayısı." />
+
+İndeksten sonraki plan:
+
+<Kontrol proje="atlas-commerce" id="performans/plan-sonra" caption="Index Only Scan ve Heap Fetches: 0: cevap tabloya hiç gitmeden indeksten geldi. Okunan sayfa sayısı (Buffers) da azaldı." />
+
+`pg_stat_statements` hangi sorgunun toplamda en çok zaman harcadığını söyler:
+
+<Kontrol proje="atlas-commerce" id="performans/en-pahali" />
+
+Kullanılmayan indeks var mı?
+
+<Kontrol proje="atlas-commerce" id="performans/kullanilmayan" caption="Boş: eklenen indeksin her bölümdeki kopyası en az bir kez kullanılmış. Sayaç, indeks oluşturulduğundan beri sayar; yeni açılmış bir indeks burada görünür, bu yüzden bu sorguyu yük çalıştıktan sonra sor." />
+
+## Sonuç: hedef tuttu mu?
+
+Hedef, beş sorgunun her birinde p95'te en az %50 iyileşme. Muninn'in bu çalıştırmasında yukarıdaki satırlara göre:
+
+| Sorgu | Önce | Sonra | İyileşme |
+|---|---|---|---|
+| q1 | 5,73 ms | 1,98 ms | %65 |
+| q2 | 2,82 ms | 1,92 ms | %32 |
+| q3 | 32,22 ms | 0,71 ms | %98 |
+| q4 | 5,69 ms | 2,95 ms | %48 |
+| q5 | 7,16 ms | 2,24 ms | %69 |
+
+q1, q3 ve q5 hedefi geçti; q2 ve q4 geçemedi. q2 zaten hızlıydı: son 7 günün az sayıda satırını okuyor ve süresinin çoğu gruplama, sıralama ve bağlantı gidiş dönüşünden geliyor; indeks bunların hiçbirini kısaltmıyor. q4 ise `status` kolonunu okuyor; bu kolon indekste yok, bu yüzden her satır için yine tabloya gidiyor. q4'ü de hedefe taşımak istersen indeksi `INCLUDE (total, status)` ile kurup yeniden ölçebilirsin. Sayıyı hedefe uydurmak yerine böyle yazmak, ölçümün kendisi kadar önemli.
+
+İndeksli ve indekssiz yazma hızı arasında anlamlı bir fark çıkmadı. Bunun bir nedeni, her eklemenin zaten pahalı bir iş daha yapması: güvenlik görevindeki denetim trigger'ı her siparişi JSON'a çevirip `audit_log`'a da yazıyor. Bu maliyetin yanında küçük bir indeks girdisinin payı görünmüyor. Bu arada `audit_log` her yazma testinde yüz binlerce satır büyüyor. Tablo ve indeks büyüdükçe indeksin yazma maliyeti de artar.
+
+Senin sayıların farklı olacak: bilgisayarın, Docker'a ayrılan işlemci ve bellek ve `random()` ile üretilen veri sonucu değiştirir. Önemli olan, aynı makinede aynı yükle önce ve sonra ölçmek.
+
+<Kirilirsa>
+- **`cat: 'q1_once.*': No such file or directory`**: pgbench `-w /tmp` olmadan çalıştı ve logları başka bir klasöre yazdı.
+- **Plan indeksten sonra hâlâ `Seq Scan`:** `ANALYZE` çalışmadı ya da sorgu `tenant_id` ile süzmüyor.
+- **Plan `Index Scan` gösteriyor ve `Heap Fetches` yüksek:** görünürlük haritası güncel değil. `VACUUM (ANALYZE) orders` çalıştır.
+- **`ERROR:  extension "pg_stat_statements" already exists`**: eklenti zaten açık; adımı atla.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="performans" />

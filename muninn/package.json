@@ -12,7 +12,9 @@
     "visuals": "node scripts/build-visual-data.mjs",
     "data": "npm run examples && npm run visuals && npm run check:visuals",
     "postbuild": "pagefind --site out --silent",
-    "serve:out": "node scripts/serve-out.mjs"
+    "serve:out": "node scripts/serve-out.mjs",
+    "test": "node --test",
+    "projects": "node scripts/run-projects.mjs"
   },
   "dependencies": {
     "@mdx-js/loader": "^3.1.1",

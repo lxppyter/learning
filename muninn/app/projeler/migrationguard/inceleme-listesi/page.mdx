@@ -1,0 +1,71 @@
+export const metadata = {
+  title: "İnceleme listesi · MigrationGuard",
+  description: "MigrationGuard projesinin sekizinci görevi: bir migration'ı çalıştırmadan önce sorulacak 15 soruluk inceleme listesi ve bilerek hatalı yazılmış üç migration'ı otomatik yakalayan küçük bir betik; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="inceleme-listesi"
+  lead="Önceki görevlerde öğrendiğin her tuzak, bir başkasının migration'ında yeniden karşına çıkacak. Bu görevde onları bir listeye dökeceksin ve en kolay gözden kaçan üçünü bir betiğe yakalatacaksın."
+/>
+
+<Gorev olcut="review.sh üç hatalı migration'ın üçünü de yakalıyor, gerçek migration'larda sorun bulmuyor; 15 maddelik liste yazılmış.">
+1. `docs/migration-review-checklist.md` dosyasına, her migration'dan önce sorulacak 15 soruluk bir liste yaz. Her soruya "evet" gelmeden migration çalışmaz.
+2. `evidence/` klasörüne bilerek hatalı üç migration yaz:
+   - `lock_timeout` ayarlamadan bir kolon ekleyen,
+   - `CONCURRENTLY` indeksi bir transaction bloğunun içinde açan,
+   - `DEFAULT random()` ile kolon ekleyen.
+3. Hazır verilen `review.sh` ile üçünü de yakala; sonra aynı betiği `migrations/` klasöründeki gerçek dosyalarda çalıştır.
+</Gorev>
+
+<Dosyalar proje="migrationguard" gorev="inceleme-listesi" />
+
+`review.sh` listenin otomatik denetlenebilen üç maddesini arar; diğerleri insan gözü ister. Okuyamadığı bir dosyayı da bulgu sayar: yanlış yazılmış bir yol "sorun yok" sonucu vermemeli. PowerShell `*` işaretini kendisi genişletmediği için betiği `bash -c` içinden çağırıyoruz; böylece dosya adlarını container'daki bash genişletir.
+
+<Ipucu no={1}>
+Listeyi önceki görevlerden çıkar: her görevde "bunu yapmasaydım ne olurdu?" diye sor. Kilit (lock_timeout, CONCURRENTLY, NOT VALID), tablo yeniden yazımı (volatile default, ALTER COLUMN TYPE), uyumluluk (view), veri (parça parça backfill) ve geri dönüş (down betiği, ikinci kez çalıştırma) başlıklarını kapsasın.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="migrationguard" yol="evidence/007_kilitsiz.up.sql" />
+<Dosya proje="migrationguard" yol="evidence/008_islemde_concurrently.up.sql" />
+<Dosya proje="migrationguard" yol="evidence/009_volatile_default.up.sql" />
+
+Örnek liste:
+
+1. `lock_timeout` ayarlı mı?
+2. Yeni kolonun default'u sabit mi (volatile değil mi)?
+3. `SET NOT NULL` öncesinde geçerli bir CHECK var mı?
+4. İndeks `CONCURRENTLY` ile mi oluşturuluyor?
+5. `CONCURRENTLY` transaction bloğunun dışında mı?
+6. Yeni yabancı anahtar ve CHECK'ler `NOT VALID` + `VALIDATE` ile mi?
+7. Tip değişikliği tabloyu yeniden yazmayacak biçimde mi, ya da expand-contract ile mi yapılıyor?
+8. Kolon ya da tablo adı değişiyorsa uyumluluk view'ı var mı?
+9. Büyük UPDATE ve DELETE'ler parçalara bölünmüş mü?
+10. Down betiği var ve denenmiş mi?
+11. Migration ikinci kez çalışırsa zararsız mı?
+12. Her ağır işlem kendi transaction'ında mı?
+13. Yük altında denenmiş mi, süresi ölçülmüş mü?
+14. Etkilenen tablonun boyutu ve satır sayısı biliniyor mu?
+15. Başarısız olursa ne yapılacağı yazılı mı?
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="migrationguard" id="inceleme-listesi/hatalilar" caption="Bu kontrolün hata vermesi bekleniyor: betik üç bulgu yazdı ve 1 ile çıktı. Bir CI adımında bu, migration'ın birleştirilmesini durdurur." />
+
+Bulgunun gerçek olduğunu görmek için 8 numaralı dosyayı veritabanında çalıştır:
+
+<Kontrol proje="migrationguard" id="inceleme-listesi/gercek-hata" caption="Bu kontrolün hata vermesi bekleniyor. ON_ERROR_STOP olmadan psql bu hatayı yazıp 0 ile çıkardı ve bir CI adımı hatayı görmezdi." />
+
+<Kontrol proje="migrationguard" id="inceleme-listesi/temizler" caption="Gerçek migration'lar üç maddeyi de geçiyor." />
+
+Çıktıları `evidence/` klasörüne kaydet: hangi dosya, hangi madde, nasıl yakalandı.
+
+<Kirilirsa>
+- **`evidence/*.sql: No such file or directory`**: betiği `bash -c` olmadan çağırdın; `*` işaretini kimse genişletmedi.
+- **`$'\r': command not found`**: `review.sh` CRLF satır sonlarıyla kaydedilmiş; LF olarak kaydet.
+- **Hatalı bir dosya yakalanmadı:** betik küçük harfe çevirip arar; yorum satırındaki bir `lock_timeout` da onu geçirir. Otomatik denetim listeyi tamamlar, yerine geçmez.
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="inceleme-listesi" />

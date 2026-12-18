@@ -1,0 +1,64 @@
+export const metadata = {
+  title: "Replika ve failover · Atlas Commerce",
+  description: "Atlas Commerce projesinin replikasyon görevi: pg_basebackup ile streaming replika, yazma yükü altında replay_lag, salt okunur replika ve süresi ölçülen bir failover tatbikatı; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="replika-ve-failover"
+  lead="Ana sunucu bir gün duracak. O gün için ikinci bir sunucu hazır olmalı, ne kadar geride kaldığını bilmelisin ve onu ana sunucu yapmanın kaç saniye sürdüğünü önceden ölçmüş olmalısın."
+/>
+
+<Gorev olcut="Replika streaming durumunda, yazma yükü altında replay_lag 1 saniyenin altında, replika yazmayı reddediyor ve failover sonrası pg_is_in_recovery() false dönüyor.">
+1. Kurulum görevinde tanımladığın `replica` servisini başlat ve ana sunucudan akış aldığını göster.
+2. Ana sunucuya yazma yükü verirken başka bir pencerede `replay_lag` değerini birkaç kez ölç.
+3. Replikanın salt okunur olduğunu göster.
+4. **Failover tatbikatı:** ana sunucuyu durdur, replikayı ana sunucu yap ve geçen süreyi ölç.
+5. Ortamı toparla: replikayı ve verisini sil, eski ana sunucuyu yeniden başlat. Sonraki görev bu sunucuyla devam edecek.
+</Gorev>
+
+<Ipucu no={1}>
+`pg_stat_replication` görünümü ana sunucuda her replika için bir satır gösterir: `state` kolonu `streaming` olmalı, `replay_lag` replikanın en son uyguladığı değişikliğin ne kadar geriden geldiğini söyler. [26.2.5 Streaming Replikasyon](/bolum/26/2/5/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Replikayı ana sunucu yapmak için `SELECT pg_promote();` yeter. Sonra `pg_is_in_recovery()` `f` dönmelidir. Süreyi ölçmek için tatbikatın bütün komutlarını tek bir PowerShell bloğuna koy ve başında `Get-Date` ile saati al. [26.3 Failover](/bolum/26/3/) dersine bak.
+</Ipucu>
+
+<Cozum>
+Replika açılırken veri klasörü boşsa ana sunucudan `pg_basebackup -R` ile kopyasını alır. `--wait` hem `db`'nin hem `replica`'nın sağlık kontrolünü bekler:
+
+<Adim proje="atlas-commerce" id="replika-ve-failover/baslat" title="Replikayı başlat" />
+
+Yazma yükü birinci pencerede, arka planda çalışıyor:
+
+<Adim proje="atlas-commerce" id="replika-ve-failover/yazma-yuku" title="1. pencere: 12 saniyelik yazma yükü" caption="Bu sırada ikinci pencerede gecikme ölçülüyor. Sen elle yaparken pencere değiştirmeye vaktin olsun diye -T 60 kullan." />
+
+Failover tatbikatı, tek blokta ve süresiyle:
+
+<Adim proje="atlas-commerce" id="replika-ve-failover/failover" title="db durur, replica ana sunucu olur" />
+
+Ortamı toparla. Replika volume'unun adı proje adından gelir; `docker compose config` onu senin klasörünün adıyla söyler:
+
+<Adim proje="atlas-commerce" id="replika-ve-failover/toparla" title="Replikayı sil, db'yi geri getir" />
+
+Eski ana sunucu (`db`) temiz kapandığı için kaldığı yerden açılır. Ana sunucu yapılan replika artık kendi zaman çizelgesinde yazıyor ve kimseyi takip etmiyor. Eski ana sunucu da bu yeni çizelgeyi izleyemez; onu replikaya çevirmek `pg_rewind` gerektirir. Bu projede yolu `db`'den devam ettirdiğimiz için replikayı silip gerekirse yeniden kuruyoruz. Adımları `docs/runbooks/failover.md` dosyasına yaz.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-commerce" id="replika-ve-failover/akis" />
+
+<Kontrol proje="atlas-commerce" id="replika-ve-failover/gecikme" title="2. pencere: yazma yükü sürerken gecikme" caption="Gecikme milisaniyeler düzeyinde. Replika aynı makinede olduğu için ağ gecikmesi yok; gerçek bir ağda bu sayı büyür." />
+
+<Kontrol proje="atlas-commerce" id="replika-ve-failover/salt-okunur" caption="Bu kontrolün hata vermesi bekleniyor. Rapor sorgularını buraya yönlendirebilirsin; ana sunucu yorulmaz." />
+
+Failover tatbikatının çıktısındaki son iki satır da birer kontrol: `pg_is_in_recovery` artık `f` ve süre ölçülmüş.
+
+<Kirilirsa>
+- **Replika açılmıyor, logda `password authentication failed for user "replicator"`**: `.env` içindeki `REPL_PASSWORD`, `db` ilk kurulduğunda kullanılandan farklı. Rol parolası veritabanında kayıtlı; `.env`'yi değiştirmek onu değiştirmez.
+- **`pg_stat_replication` boş:** replika hâlâ `pg_basebackup` ile kopyalıyor ya da bağlanamadı. `docker compose logs replica` ile bak.
+- **`docker compose exec replica ...` sonrası `service "replica" is not running`**: replika servisi `replica` profiline bağlı; `--profile replica` ile başlatılmalı.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="replika-ve-failover" />

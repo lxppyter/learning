@@ -1,0 +1,35 @@
+export const metadata = {
+  title: "Atlas Sertleştirme",
+  description: "Uygulamalı proje: Atlas Commerce veritabanına PgBouncer ile bağlantı havuzu, pgBackRest ile yedek ve zamanda geri dönüş, PL/pgSQL ile iş kuralları ve container içinde süreç, disk ve CPU teşhisi. Her adım gerçek çıktılarla.",
+};
+
+<ProjeBaslik proje="atlas-hardening" />
+
+<Senaryo>
+Atlas Commerce çalışıyor: şeması, rolleri, yedeği ve replikası var. Ama kampanya günü yüzlerce bağlantı gelince sunucu ne olacak? Elle kurduğun yedekleme düzeni ekip büyüdüğünde ne kadar güvenilir? "Stok eksiye düşmesin" kuralını her uygulama ayrı ayrı mı uygulayacak? Ve bir gün sunucu yavaşladığında, SQL'e bakmadan önce makinenin kendisine bakabilecek misin? Bu projede bu dört eksiği kapatacaksın.
+</Senaryo>
+
+## Bitince elinde ne olacak?
+
+- **Bir bağlantı havuzu (PgBouncer):** kırk istemciye on sunucu süreciyle hizmet veren, önce ve sonra ölçülmüş bir kurulum ve havuzun en sinsi tuzağını kendi gözünle gördüğün bir deneme.
+- **pgBackRest ile yedek ve zamanda geri dönüş:** silinen bir tabloyu tek bir geri yükleme komutuyla geri getirmek ve Atlas'taki elle yöntemle karşılaştırmak.
+- **Veritabanında iş kuralları:** bir trigger ve iki prosedür.
+- **Container içinde teşhis:** süreçler, disk ve CPU; yük altında en çok CPU kullanan süreçten çalıştığı sorguya ulaşmak.
+
+## Atlas Commerce ile ilişkisi
+
+Bu proje Atlas Commerce'in devamı ama ona bağımlı değil: Atlas'ın şema, veri, rol ve sorgu dosyaları hazır veriliyor ve ortam baştan kuruluyor. Atlas'ı bitirdiysen tanıdık bir veritabanıyla çalışacaksın; bitirmediysen de bu projeyi yapabilirsin.
+
+## Başlamadan önce
+
+- **Docker Desktop** açık olmalı. Komutları proje klasöründe **PowerShell**'de çalıştıracaksın.
+- pgBackRest için bir Docker imajı derleyeceksin; ilk derleme internetten paket indirir.
+- Komut çıktılarındaki ölçümler Muninn'in kendi bilgisayarından. Seninkiler farklı olacak.
+
+## Görevler
+
+<GorevListesi proje="atlas-hardening" />
+
+## Önce bunları oku
+
+<OnceOku proje="atlas-hardening" />

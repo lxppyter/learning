@@ -1,0 +1,74 @@
+export const metadata = {
+  title: "Yedekleme ve PITR · Atlas Commerce",
+  description: "Atlas Commerce projesinin yedekleme görevi: pg_dump, WAL arşivinin sağlığı, pg_basebackup ve bir tablo yanlışlıkla silindikten sonra zamanda geri dönüş (PITR); RTO ölçümüyle, gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="yedekleme-ve-pitr"
+  lead="Yedek almak yetmez; ondan geri dönebildiğini kanıtlaman gerekir. Bu görevde bir tabloyu bilerek sileceksin ve veritabanını silmeden hemen önceki ana döndüreceksin."
+/>
+
+<Gorev olcut="Geri dönülen sunucudaki ödeme sayısı, tablo silinmeden önce not ettiğin sayıyla aynı ve RTO 15 dakikanın altında.">
+1. `pg_dump` ile özel biçimde (`-Fc`) bir mantıksal yedek al.
+2. WAL arşivinin çalıştığını ve son hatadan sonra başarıyla arşivlediğini göster.
+3. `pg_basebackup` ile `/backups/base` klasörüne fiziksel bir yedek al.
+4. Saati ve `payments` tablosundaki satır sayısını not et, sonra `payments` tablosunu sil.
+5. Fiziksel yedeği ayrı bir klasöre aç, not ettiğin saate kadar WAL'ı uygulayacak şekilde ayarla ve `pitr` servisinde başlat.
+6. Ödeme sayısını karşılaştır ve silmeden doğrulamaya kadar geçen süreyi (RTO) ölç.
+
+Adımlar ayrı PowerShell pencerelerinde de çalışabilsin diye not ettiğin değerleri değişkende değil, proje klasöründeki küçük dosyalarda tut.
+</Gorev>
+
+<Ipucu no={1}>
+Geri dönüş için yedeğin klasöründe iki şey gerekir: `recovery.signal` adında boş bir dosya ve `postgresql.auto.conf` içinde `restore_command` ile `recovery_target_time`. `recovery_target_action = 'promote'` hedefe varınca sunucuyu normal yazılabilir hâle getirir. [25.3.5 Zamanda Geri Dönüş](/bolum/25/3/5/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Tabloyu silen işlemin WAL kaydı arşive ulaşmazsa, geri dönüş hedefe varmadan arşivin sonuna gelir ve sunucu `recovery ended before configured recovery target was reached` hatasıyla durur. Silmeden hemen sonra `SELECT pg_switch_wal()` ile o WAL dosyasını kapat ve arşivleyiciye birkaç saniye ver.
+</Ipucu>
+
+<Cozum>
+Mantıksal yedek ve arşivin sağlığı:
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/mantiksal-yedek" title="pg_dump" />
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/arsiv" title="pg_stat_archiver" caption="saglikli = t: son başarılı arşivleme son hatadan sonra (ya da hiç hata yok)." />
+
+Fiziksel yedek, veri klasörünün WAL'la birlikte bir kopyası:
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/fiziksel-yedek" title="pg_basebackup" />
+
+Saati ve sayıyı dosyalara yaz. `-At` psql'in yalnızca değeri, başlık ve çerçeve olmadan yazmasını sağlar:
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/saati-not-et" title="Not al" />
+
+Felaket. Silme anını da RTO için bir dosyaya yaz:
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/felaket" title="DROP TABLE payments" />
+
+Geri dönüş. Ayar satırları bir here-string ile container'daki dosyaya eklenir. `-replace` satırlardaki CR karakterlerini siler, çünkü PowerShell metni Windows satır sonlarıyla gönderebilir:
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/geri-don" title="Yedekten not edilen saate dön" caption="Sunucu not edilen saate kadar WAL uyguladı, silen işlemin commit kaydından hemen önce durdu ve yeni bir zaman çizelgesine (timeline 2) geçti." />
+
+`--wait`, `pitr` servisinin sağlık kontrolü geçene, yani geri dönüş bitip sunucu bağlantı kabul edene kadar bekler.
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="atlas-commerce" id="yedekleme-ve-pitr/dogrula" caption="RPO, yani kaybedilebilecek en uzun süre, en fazla archive_timeout kadardır: 60 saniye." />
+
+Kontrolden sonra `pitr` servisini ve açılan klasörü kaldır; ana sunucu (`db`) bu sırada hiç etkilenmedi, `payments` orada hâlâ silinmiş durumda.
+
+<Adim proje="atlas-commerce" id="yedekleme-ve-pitr/temizle" title="Temizle" />
+
+Gerçek bir olayda bundan sonraki iş, `pitr` sunucusundan `payments` tablosunu `pg_dump -t payments` ile alıp ana sunucuya yüklemek ya da trafiği `pitr` sunucusuna çevirmektir. Adımları `docs/runbooks/restore-pitr.md` dosyasına yaz.
+
+<Kirilirsa>
+- **`FATAL:  recovery ended before configured recovery target was reached`**: silmeyi içeren WAL dosyası arşive ulaşmadı. `pg_switch_wal()` sonrası birkaç saniye bekle ve `/archive` klasörüne bak.
+- **`cp: cannot create regular file '/archive/...': Permission denied`** (sunucu logunda): Kurulum görevindeki `chown` adımı atlanmış.
+- **`ERROR:  relation "payments" does not exist`** (doğrulamada): `recovery_target_time` silmeden sonraki bir saate ayarlanmış; `hedef-saat.txt` dosyasını kontrol et.
+- **`pg_basebackup: error: directory "/backups/base" exists but is not empty`**: görevi ikinci kez yapıyorsun. Önce `docker compose exec -u postgres db rm -rf /backups/base`.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="yedekleme-ve-pitr" />

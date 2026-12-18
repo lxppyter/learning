@@ -1,0 +1,99 @@
+export const metadata = {
+  title: "3. yol: logical replication · Upgrade Lab",
+  description: "Upgrade Lab projesinin yedinci görevi: yük altındaki PostgreSQL 16'yı logical replication ile 19'a canlı kopyalamak, sequence farkının neden olduğu hatayı görmek, geçişi yaklaşık bir saniyede yapmak ve yükü yeni sunucuya vermek; gerçek çıktılar.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="logical-replication"
+  lead="Önceki iki yolda yükseltme boyunca yazma durdu. Bu yolda yeni sunucu eskisini canlı takip eder; uygulama yazmaya devam ederken kopyalama biter ve yazma yalnızca son satırların karşıya geçmesi için birkaç saniye durur."
+/>
+
+<Gorev olcut="Abonelik bütün tablolarda hazır; sequence eşitlenmeden önce pg19'a INSERT hata veriyor; geçiş sonrası iki taraf birebir aynı; yük pg19'da başarısız işlem olmadan çalışıyor.">
+1. İlk pencerede pg16'ya yük ver ve bütün görev boyunca açık kalsın.
+2. Şemayı pg19'a taşı.
+3. Her tabloda primary key olduğunu doğrula.
+4. pg16'da bütün tablolar için bir yayın (publication), pg19'da ona bir abonelik (subscription) oluştur.
+5. İlk kopyanın bitmesini bekle ve aboneliğin ne kadar geride olduğuna bak.
+6. İki taraftaki `orders_id_seq` değerine bak ve pg19'a bir sipariş eklemeyi dene.
+7. **Geçiş:** yazmayı durdur, son satırların karşıya geçmesini bekle, sequence'leri elle eşitle. Bu sürenin kesintin olduğunu unutma.
+8. İki tarafın doğrulama çıktısını karşılaştır.
+9. Yükü pg19'a ver.
+10. Aboneliği sil.
+</Gorev>
+
+<Ipucu no={1}>
+Logical replication satır değişikliklerini taşır; tablo tanımlarını (DDL) taşımaz. Bu yüzden şemayı önce `pg_dump --schema-only` ile karşıya kur. UPDATE ve DELETE'in karşıda hangi satıra uygulanacağını bilmek için her tablonun bir primary key'i (ya da replica identity'si) olmalı. Olmazsa yalnızca replika etkilenmez: tablo yayına girdiği anda pg16'daki UPDATE ve DELETE'ler `cannot update table ... because it does not have a replica identity` hatası verir ve uygulama kırılır. [29.1 Yayın](/bolum/29/1/) ve [29.2 Abonelik](/bolum/29/2/) derslerine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Sequence artışları da taşınmaz. Yeni sunucudaki tablolar bir milyon satırla dolar ama `orders_id_seq` hâlâ 1'de bekler; geçişten sonra ilk INSERT var olan bir id'yi üretmeye çalışır. PostgreSQL 19'un `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` komutu yayıncının da 19 olmasını ister; kaynak 16 olduğu için sequence'leri elle eşitlersin. [29.7 Sekans Replikasyonu](/bolum/29/7/) dersine bak.
+</Ipucu>
+
+<Cozum>
+İlk pencere:
+
+```powershell
+docker compose exec pg16 pgbench -n -c 4 -T 1800 -f /work/sql/load.sql
+```
+
+Muninn'in çalıştırmasında yük 60 saniye sürüyor ve kendiliğinden bitiyor; sen 7. adımda `Ctrl+C` ile kesersin. `Ctrl+C` ile kesilen pgbench aşağıdaki gibi bir `tps` ve `failed` özeti yazmaz.
+
+<Adim proje="upgrade-lab" id="logical-replication/yuk" title="İlk pencere: yük" caption="Bütün görev boyunca pg16'ya yazıldı; başarısız işlem yok." />
+
+<Adim proje="upgrade-lab" id="logical-replication/sema" title="Şema" caption="Çıktı vermez." />
+
+<Adim proje="upgrade-lab" id="logical-replication/yayin" title="Yayın" />
+
+<Adim proje="upgrade-lab" id="logical-replication/abonelik" title="Abonelik" caption="Abonelik pg16'da bir replication slot açtı: pg16, pg19'un henüz almadığı WAL'ı bu slot yüzünden saklar." />
+
+`$env:POSTGRES_PASSWORD` satırı parolayı PowerShell ortamından okur; önce `$env:POSTGRES_PASSWORD = '...'` ile tanımla ya da parolayı elle yaz. Bu satırın ekran görüntüsünü paylaşma.
+
+Geçiş:
+
+Kronometreyi `Ctrl+C`'ye bastığın anda başlat, sequence'ler eşitlenince durdur.
+
+```powershell
+# Yazmayı durdur: ilk penceredeki pgbench'i Ctrl+C ile kes. Yazan kimse kalmadı mı? (0 bekleniyor)
+docker compose exec pg16 psql -Atc "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pgbench';"
+# Son satırlar karşıya geçti mi? İki tarafta aynı sonucu görene kadar tekrarla:
+docker compose exec pg16 psql -Atc "SELECT count(*) || '/' || max(id) FROM orders;"
+docker compose exec pg19 psql -d shop -Atc "SELECT count(*) || '/' || max(id) FROM orders;"
+# Sequence'leri eşitle:
+docker compose exec pg16 psql -At -o /work/seq_sync.sql -c "SELECT format('SELECT setval(%L, %s, true);', schemaname || '.' || sequencename, last_value) FROM pg_sequences WHERE last_value IS NOT NULL;"
+docker compose exec pg19 psql -d shop -q -f /work/seq_sync.sql
+```
+
+Kaynak runbook burada aboneliğin gecikmesi (`geride`) sıfır olana kadar bekliyor. Başka işler de WAL yazdığı için `pg_current_wal_lsn()` ilerlemeye devam eder ve gecikme tam sıfırı göstermeyebilir; iki taraftaki satır sayısının ve son id'nin eşit olması ise son yazılanın karşıya geçtiğinin doğrudan kanıtı.
+
+Muninn'in çalıştırması aynı adımları tek seferde yapıyor ve yazmanın durduğu andan yeni sunucunun hazır olduğu ana kadar geçen süreyi ölçüyor:
+
+<Adim proje="upgrade-lab" id="logical-replication/gecis" title="Geçiş" caption="Yazma durduktan sonra son satırların karşıya geçmesi ve sequence'lerin eşitlenmesi yaklaşık bir saniye sürdü. Gerçekte buna uygulamanın bağlantı ayarını yeni sunucuya çevirme süresi de eklenir." />
+
+<Adim proje="upgrade-lab" id="logical-replication/temizlik" title="Aboneliği sil" caption="Abonelik silinince pg16'daki slot da silindi; pg16 artık WAL biriktirmiyor." />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="upgrade-lab" id="logical-replication/birincil-anahtar" caption="Primary key'i olmayan tablo yok." />
+
+<Kontrol proje="upgrade-lab" id="logical-replication/izle" caption="Üç tablonun ilk kopyası bitti (r = ready); abonelik pg16'nın yalnızca kilobaytlar gerisinde, yük hâlâ sürerken." />
+
+<Kontrol proje="upgrade-lab" id="logical-replication/sequence-farki" caption="pg19'daki tablo pg16'yı izliyor ama sequence 1'de kaldı. Geçişten sonra uygulamanın ilk INSERT'i işte bu hatayı alırdı. Kaynak runbook bu hatayı geçişte sequence eşitlemeyi atlayarak üretiyor; burada aynı hatayı geçişten önce, hiçbir şeyi bozmadan görüyorsun." />
+
+<Kontrol proje="upgrade-lab" id="logical-replication/esitlik" caption="Geçiş anında iki taraf birebir aynı: sayılar, toplam ve sequence değerleri." />
+
+<Kontrol proje="upgrade-lab" id="logical-replication/yeni-sunucuda-yuk" caption="Yük artık pg19'da ve hiçbir işlem hata almadı: sequence eşitlendiği için yeni id'ler çakışmıyor." />
+
+Bu hatayı ve geçiş adımlarını `docs/runbooks/cutover.md` dosyasına "en sık hata" notuyla yaz.
+
+**Bilinen sınırlar:** şema ve DDL taşınmaz; sequence artışları taşınmaz; large object'ler taşınmaz. Mantıksal slot ve aboneliklerin pg_upgrade ile taşınması yalnızca eski küme 17 ya da daha yeniyse desteklenir.
+
+<Kirilirsa>
+- **`could not create replication slot "up_sub": ERROR:  logical decoding requires wal_level >= logical`**: pg16 `wal_level=logical` olmadan başlatılmış. `command` satırına bak ve pg16'yı yeniden oluştur.
+- **`srsubstate` uzun süre `d` (data) ya da `i`'de kalıyor**: ilk kopya sürüyor; büyük tablolarda dakikalar alır. pg19'un logunda hata var mı bak.
+- **`CREATE SUBSCRIPTION` `relation "public.orders" does not exist` hatası veriyor**: şemayı taşımadan aboneliği oluşturmaya çalıştın.
+- **Geçişten sonra `duplicate key value violates unique constraint "orders_pkey"`**: sequence'leri eşitlemedin.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="logical-replication" />

@@ -1,0 +1,51 @@
+export const metadata = {
+  title: "pg_upgrade hazırlığı · Upgrade Lab",
+  description: "Upgrade Lab projesinin dördüncü görevi: PostgreSQL 16 ve 19 binary'lerini aynı imajda toplamak, eski sunucuyu durdurmak, checksum ayarı eşleşen boş bir 19 kümesi kurmak ve pg_upgrade --check ile uyumluluğu denetlemek; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="pg-upgrade-hazirlik"
+  lead="pg_upgrade eski kümeyi okumak için eski sürümün, yenisini kurmak için yeni sürümün programlarına aynı anda ihtiyaç duyar. Bu görevde iki sürümü aynı imajda toplayacak, boş bir 19 kümesi kuracak ve gerçek yükseltmeden önce, hiçbir şeye dokunmadan uyumluluğu denetleyeceksin."
+/>
+
+<Gorev olcut="upgrade imajında /usr/lib/postgresql altında 16 ve 19 var; pg_upgrade --check sonunda &quot;Clusters are compatible&quot; diyor.">
+1. `upgrade/Dockerfile` yaz: `postgres:19` imajına PostgreSQL 16'nın programlarını ekle.
+2. İmajı derle ve içinde iki sürümün de olduğunu gör.
+3. pg16'nın doğrulama çıktısını `before_B.txt` dosyasına yaz ve pg16'yı durdur.
+4. `upgrade` container'ında `/upg/new` altına boş bir PostgreSQL 19 kümesi kur.
+5. pg_upgrade'i yalnızca kontrol modunda çalıştır.
+</Gorev>
+
+<Ipucu no={1}>
+Resmi `postgres` imajları PostgreSQL'i PGDG apt deposundan kurar ve depo satırı yalnızca kendi sürümünü içerir. O satırın sonuna `16` bileşenini eklersen aynı depodan `postgresql-16` paketini kurabilirsin. Programlar `/usr/lib/postgresql/<sürüm>/bin` altına gider.
+</Ipucu>
+
+<Ipucu no={2}>
+PostgreSQL 18'den beri `initdb` veri checksum'larını varsayılan olarak açar. pg16'nın kümesi checksum'sız kurulmuştu; pg_upgrade iki kümenin bu ayarda aynı olmasını ister. Yeni kümeyi `--no-data-checksums` ile kur. `--check` hiçbir veriyi değiştirmez; istediğin kadar çalıştırabilirsin. [pg_upgrade](/referans/pg_upgrade/) sayfasına bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="upgrade-lab" yol="upgrade/Dockerfile" />
+
+<Adim proje="upgrade-lab" id="pg-upgrade-hazirlik/imaj" title="Derle ve bak" />
+
+<Adim proje="upgrade-lab" id="pg-upgrade-hazirlik/durdur" title="Önce ve durdur" />
+
+<Adim proje="upgrade-lab" id="pg-upgrade-hazirlik/initdb" title="Boş 19 kümesi" caption="trust uyarısı: yeni küme yerel bağlantılara parolasız izin veriyor. Yükseltmeden sonra eski kümenin pg_hba.conf dosyasını kopyalayacaksın." />
+</Cozum>
+
+## Kontrol et
+
+pg_upgrade komutu PowerShell'de tek tırnak içinde: PowerShell tek tırnaklı metindeki `$B` ve `$NB`'yi kendi değişkeni sanıp boşaltmaz, metni olduğu gibi container'daki bash'e verir.
+
+<Kontrol proje="upgrade-lab" id="pg-upgrade-hazirlik/uyumluluk" caption="Her denetim ok ve sonunda Clusters are compatible. Bir denetim başarısız olsaydı pg_upgrade sorunu ve onu listeleyen bir dosyanın yolunu yazardı; sorunu çözüp --check'i yeniden çalıştırırdın." />
+
+<Kirilirsa>
+- **Derleme `E: Unable to locate package postgresql-16` ile duruyor**: depo satırının biçimi beklediğin gibi değil. `docker compose exec pg19 cat /etc/apt/sources.list.d/pgdg.list` ile satıra bak; sonunda `main 19` gibi bileşenler olmalı.
+- **`old cluster does not use data checksums but the new one does`**: yeni kümeyi `--no-data-checksums` olmadan kurdun. `/upg/new`'i sil ve yeniden kur.
+- **`There seems to be a postmaster servicing the old cluster`**: pg16 hâlâ çalışıyor. `docker compose stop pg16`.
+- **`could not create directory "/upg/new"`**: `/upg`'nin sahibi `root`; kurulumdaki izin adımına bak.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="pg-upgrade-hazirlik" />

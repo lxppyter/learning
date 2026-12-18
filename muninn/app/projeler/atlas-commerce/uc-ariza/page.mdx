@@ -1,0 +1,90 @@
+export const metadata = {
+  title: "Üç arıza, üç postmortem · Atlas Commerce",
+  description: "Atlas Commerce projesinin arıza görevi: uzun süren bir kilidi bulup sonlandırmak, kaçak bir sorguyu iptal etmek ve tablo şişmesini VACUUM ile ölçmek; birden fazla pencereyle, gerçek çıktılar ve postmortem şablonu.",
+};
+
+<GorevBaslik
+  proje="atlas-commerce"
+  gorev="uc-ariza"
+  lead="Arızayı ilk kez gece üçte görmek istemezsin. Bu görevde üç yaygın arızayı kendin üreteceksin, teşhis edip düzelteceksin ve her biri için bir postmortem yazacaksın."
+/>
+
+<Gorev olcut="Bekleyen UPDATE, kök süreç sonlandırılınca tamamlanıyor; kaçak sorgu iptal ediliyor; şişme VACUUM öncesi ve sonrası ölçülmüş; üç postmortem yazılmış.">
+**Uzun kilit.** Üç pencere aç:
+
+1. pencere: bir işlem başlat, `customers` tablosunda 1 numaralı satırı güncelle ve işlemi açık bırak.
+2. pencere: aynı satırı güncellemeye çalış; bekleyecek.
+3. pencere: kimin kimi beklediğini bul ve kök süreci sonlandır.
+
+**Kaçak sorgu.** Bir pencerede hiç bitmeyecek bir sorgu başlat (`orders`'ın kendisiyle kartezyen çarpımı). Diğer pencerede en uzun süren sorguyu bul ve iptal et. Sonra rapor rolüne kalıcı bir önlem koy.
+
+**Şişme.** Bir ayın bütün satırlarını güncelle; öncesinde, sonrasında ve `VACUUM`'dan sonra canlı ve ölü satır sayısını ve tablo boyutunu ölç.
+</Gorev>
+
+<Ipucu no={1}>
+`pg_blocking_pids(pid)` bir sürecin hangi süreçleri beklediğini dizi olarak verir. `pg_terminate_backend(pid)` bağlantıyı kapatır ve açık işlemi geri alır; `pg_cancel_backend(pid)` yalnızca o anki sorguyu iptal eder, bağlantı açık kalır. [27.3 Kilitleri Görmek](/bolum/27/3/) ve [27.2.3 pg_stat_activity](/bolum/27/2/3/) derslerine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+psql'de birden fazla `-c` aynı oturumda çalışır. Bir işlemi açık tutmak için son komut olarak `SELECT pg_sleep(600)` ekle: psql uykudayken işlem ve kilidi açık kalır. Şişmeyi `pg_stat_user_tables` görünümündeki `n_live_tup` ve `n_dead_tup` ile ölç. [24.1.2 Vakum ve Disk Alanı](/bolum/24/1/2/) dersine bak.
+</Ipucu>
+
+<Cozum>
+**Uzun kilit.** 1. ve 2. pencere arka planda bekliyor (komutları aşağıdaki Kontrol bölümünde). 3. pencerede önce kimin kimi beklediğini bul:
+
+<Adim proje="atlas-commerce" id="uc-ariza/teshis" title="3. pencere: teşhis" caption="bekledigi kolonu, bekleyen UPDATE'in hangi süreci beklediğini gösteriyor: kök süreç bu." />
+
+Sonra kök süreci sonlandır. Sorgu kök süreci elle yazmak yerine `pg_blocking_pids` ile buluyor:
+
+<Adim proje="atlas-commerce" id="uc-ariza/sonlandir" title="3. pencere: kök süreci sonlandır" />
+
+**Kaçak sorgu.** 2. pencerede en uzun süren aktif sorguyu bul, sonra yalnızca sorguyu iptal et; bağlantı açık kalsın:
+
+<Adim proje="atlas-commerce" id="uc-ariza/kacagi-bul" title="2. pencere: en uzun sorgu" />
+
+<Adim proje="atlas-commerce" id="uc-ariza/iptal" title="2. pencere: iptal" />
+
+Kalıcı önlem: rapor rolünün hiçbir sorgusu 30 saniyeden uzun sürmesin.
+
+<Adim proje="atlas-commerce" id="uc-ariza/kalici-onlem" />
+
+**Şişme.** Ölçümü bir değişkende tut, üç kez çalıştır. Bölümün adı bugüne göre hesaplanıyor: üç ay önceki ay.
+
+<Adim proje="atlas-commerce" id="uc-ariza/sisme" title="Ölç, güncelle, ölç, VACUUM, ölç" caption="UPDATE her satırın yeni bir sürümünü yazdı: ölü satır sayısı canlı satır kadar, boyut yaklaşık iki katı. VACUUM ölüleri temizledi ama dosya küçülmedi; boşalan yer sonraki yazmalarda yeniden kullanılacak." />
+
+**Postmortem şablonu.** Her arıza için `docs/postmortems/` altına bir dosya:
+
+```text
+# Uzun kilit: customers tablosunda bekleyen güncellemeler
+
+Zaman çizelgesi   14:02 ilk yavaşlık bildirimi, 14:05 teşhis, 14:06 düzeltme
+Nasıl fark edildi Uygulama loglarında zaman aşımları; pg_stat_activity'de bekleyen UPDATE
+Kök neden         Açık bırakılmış bir işlem (BEGIN, UPDATE, COMMIT yok)
+Düzeltme          pg_blocking_pids ile kök süreç bulundu, pg_terminate_backend ile kapatıldı
+Kalıcı önlem      idle_in_transaction_session_timeout = '60s'; işlem açan kodda COMMIT/ROLLBACK denetimi
+```
+
+Bu tatbikatta 1. pencere `pg_sleep` içinde olduğu için durumu `active`; `idle_in_transaction_session_timeout` onu yakalamazdı. Gerçek hayatta kilidi tutan çoğunlukla COMMIT'i unutulmuş, boşta bekleyen bir işlemdir; zaman aşımı o durum için.
+</Cozum>
+
+## Kontrol et
+
+Uzun kilit: kök süreç sonlandırılınca 1. pencerenin bağlantısı kapanmalı, 2. penceredeki güncelleme tamamlanmalı.
+
+<Kontrol proje="atlas-commerce" id="uc-ariza/kilidi-tut" title="1. pencere: işlem açık kalıyordu" caption="Bağlantı kapandı ve açık işlem geri alındı." />
+
+<Kontrol proje="atlas-commerce" id="uc-ariza/bekleyen" title="2. pencere: aynı satırı bekleyen UPDATE" caption="Kilit kalkınca bekleyen güncelleme hemen tamamlandı." />
+
+Kaçak sorgu: 1. penceredeki sorgu iptal hatasıyla dönmeli.
+
+<Kontrol proje="atlas-commerce" id="uc-ariza/kacak-sorgu" title="1. pencere: kartezyen çarpım" caption="Sorgu iptal edildi ama bağlantı açık kaldı; aynı pencerede yeni sorgu yazabilirsin." />
+
+Şişme: güncellemeden sonra `n_dead_tup` canlı satır sayısına yakın olmalı, `VACUUM`'dan sonra 0'a inmeli ve boyut küçülmemeli.
+
+<Kirilirsa>
+- **Teşhis sorgusu boş dönüyor:** 2. penceredeki UPDATE henüz başlamadı ya da 1. penceredeki işlem zaten bitti. 1. pencere `pg_sleep` içinde olmalı.
+- **Sonlandırma sorgusu hiç satır döndürmedi:** kök süreç sen sorgulayana kadar zaten bitmiş ya da kimse beklemiyor.
+- **Şişme ölçümünde `n_dead_tup` 0 kaldı:** autovacuum senden önce davrandı. `pg_stat_user_tables`'taki `last_autovacuum` kolonuna bak.
+</Kirilirsa>
+
+<GorevGezinti proje="atlas-commerce" gorev="uc-ariza" />

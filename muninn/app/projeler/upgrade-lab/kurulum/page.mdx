@@ -1,0 +1,76 @@
+export const metadata = {
+  title: "Kurulum · Upgrade Lab",
+  description: "Upgrade Lab projesinin ilk görevi: aynı Compose dosyasında PostgreSQL 16 ve 19, pg_upgrade için ortak bir volume, bir milyon siparişlik veri ve yükseltmeden önce ve sonra aynı çıktıyı vermesi gereken bir doğrulama sorgusu; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="kurulum"
+  lead="Yükseltmeyi denemek için yan yana iki sunucu gerekiyor: verinin durduğu eski bir PostgreSQL 16 ve boş bir PostgreSQL 19. Bu görevde ikisini kuracak, eskisine veri yükleyecek ve her yükseltmeden sonra &quot;veri eksiksiz mi geldi?&quot; sorusunu cevaplayacak bir doğrulama sorgusu yazacaksın."
+/>
+
+<Gorev olcut="pg16 ve pg19 çalışıyor; pg16'da bir milyon sipariş var; verify.sql sayıları, toplamı ve sequence değerlerini gösteriyor.">
+1. `compose.yaml` yaz, içinde üç servis olsun:
+   - `pg16`: `postgres:16`, `shop` veritabanı, parola `.env`'den, `wal_level=logical`, port `5437`. Veri klasörü (`PGDATA`) `upg` adlı bir volume'un içinde `/upg/old` olsun.
+   - `pg19`: `postgres:19`, port `5438`, kendi volume'u. pg16'ya bağlanacak araçlar için `PGPASSWORD` da tanımlı olsun.
+   - `upgrade`: `./upgrade` klasöründen derlenen bir imaj (4. görevde yazacaksın), yalnızca `upgrade` profiliyle açılsın, `postgres` kullanıcısıyla çalışsın ve `upg` volume'unu `/upg` olarak görsün.
+2. İki sunucuyu başlat ve `/upg` klasörünün sahibini `postgres` yap.
+3. Verilen `sql/00_seed.sql` ile bir milyon sipariş yükle ve `orders.customer_id` üzerinde bir indeks aç.
+4. `sql/verify.sql` yaz: müşteri ve sipariş sayısı, siparişlerin `amount` toplamı ve bütün sequence'lerin son değeri.
+</Gorev>
+
+## Hazırlık
+
+Boş bir klasör aç (örneğin `upgrade-lab`) ve PowerShell'i orada başlat:
+
+```text
+upgrade-lab/
+├── .env              # parola, repoya girmez
+├── .env.example      # hazır veriliyor
+├── compose.yaml      # bu görevde
+├── sql/              # veri, yük ve doğrulama
+├── upgrade/          # pg_upgrade imajı (4. görev)
+├── backups/          # yedek (2. görev)
+└── docs/             # karar tablosu ve geçiş runbook'u
+```
+
+<Adim proje="upgrade-lab" id="kurulum/hazirlik" title="Klasörler ve .env" caption="Çıktı vermez. .env içindeki parolayı kendininkiyle değiştir." />
+
+Bir de `.gitignore` yaz: `.env`, `backups/` ve görevlerin ürettiği `before_*.txt`, `after_*.txt`, `seq_sync.sql` dosyaları repoya girmesin.
+
+<Dosyalar proje="upgrade-lab" gorev="kurulum" />
+
+<Ipucu no={1}>
+pg_upgrade'in `--link` modu dosyaları kopyalamak yerine hard link kurar; bunun için eski ve yeni kümenin **aynı dosya sisteminde** olması şarttır. Bu yüzden pg16'nın verisini ve 4. görevde kurulacak yeni kümeyi aynı volume'a koy: `/upg/old` ve `/upg/new`. [18.6 PostgreSQL Kümesini Yükseltmek](/bolum/18/6/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+Bir servisin yalnızca istendiğinde açılmasını `profiles: ["upgrade"]` sağlar: `docker compose up` onu başlatmaz, `docker compose --profile upgrade run ...` başlatır. Volume ilk oluşturulduğunda kökü `root`'a aittir; pg16'nın kendi klasörü (`/upg/old`) sorun olmaz ama pg_upgrade `postgres` kullanıcısı olarak `/upg/new`'i oluşturabilmeli.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="upgrade-lab" yol="compose.yaml" />
+
+<Adim proje="upgrade-lab" id="kurulum/baslat" title="İki sunucu" />
+
+<Adim proje="upgrade-lab" id="kurulum/izin" title="/upg'nin sahibi" caption="Çıktı vermez." />
+
+<Adim proje="upgrade-lab" id="kurulum/veri" title="Veri ve indeks" />
+
+`load.sql` bir pgbench betiği: her işlemde rastgele bir müşteri için bir sipariş ekliyor ve o müşterinin siparişlerini sayıyor; indeks bu sayımın bütün tabloyu taramasını önler. Veri betiği MigrationGuard'dan geldiği için içinde o projenin `schema_migrations` tablosu ve "NOT NULL görevinde doldurulacak" diyen bir yorum da var; burada ikisi de kullanılmıyor ama tablo yükseltmede taşınmalı.
+
+<Dosya proje="upgrade-lab" yol="sql/verify.sql" />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="upgrade-lab" id="kurulum/surumler" />
+
+<Kontrol proje="upgrade-lab" id="kurulum/dogrulama" caption="Bu çıktı, her yükseltmeden sonra birebir aynı çıkmalı. Sayılar kaybolan satırı, toplam bozulan değeri, sequence değerleri de yeni sunucuda id üretiminin nereden devam edeceğini gösterir." />
+
+<Kirilirsa>
+- **4. görevde `initdb: error: could not create directory "/upg/new": Permission denied`**: `/upg`'nin sahibi hâlâ `root`. 2. adımı çalıştır.
+- **`The "POSTGRES_PASSWORD" variable is not set`**: `.env` yok ya da başka bir klasörde.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="kurulum" />

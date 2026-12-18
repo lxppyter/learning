@@ -1,0 +1,76 @@
+export const metadata = {
+  title: "Kolon ve NOT NULL · MigrationGuard",
+  description: "MigrationGuard projesinin dördüncü görevi: yük altında kolon eklemek, sabit ve volatile default farkını tablonun dosya numarasıyla görmek ve NOT NULL'ı CHECK NOT VALID + VALIDATE yoluyla tam kilit tutmadan eklemek; gerçek ölçümler.",
+};
+
+<GorevBaslik
+  proje="migrationguard"
+  gorev="kolon-ve-not-null"
+  lead="Aynı görünen iki ALTER TABLE'dan biri milisaniyeler sürer, öteki tabloyu baştan yazar ve bu sırada bütün okuma ve yazmaları durdurur. Bu görevde farkı ölçeceksin ve NOT NULL'ı tabloyu kilitlemeden ekleyeceksin."
+/>
+
+<Gorev olcut="Yük testi boyunca başarısız işlem 0; sabit default tablonun dosya numarasını değiştirmiyor, volatile default değiştiriyor; note ve status kolonları NOT NULL.">
+Bir pencerede yükü çalıştır. Muninn'in çalıştırmasında yük 30 saniye sürüyor; sen elle yaparken pencereler arasında vaktin olsun diye `-T 120` kullan ya da yükü gerektiğinde yeniden başlat. O sürerken diğer pencerede:
+
+1. `migrations/001_add_column.up.sql`: `orders`'a varsayılanı `'new'` olan bir `status` kolonu ekle.
+2. Karşılaştırma için (migration olarak değil, elle): tablonun dosya numarasını not et, sabit default'lu bir kolon ekle, numaraya yeniden bak; sonra `DEFAULT random()` ile bir kolon ekle ve yine bak. Bu iki deneme kolonunu sonra sil.
+3. `note` kolonundaki boşları `'yok'` ile doldur.
+4. `migrations/002_not_null.up.sql`: `note` kolonunu NOT NULL yap, ama tabloyu tararken yazmaları durdurmadan.
+5. PostgreSQL 18'den beri olan kısa yolu `status` kolonunda dene ve iki yolun süresini karşılaştır.
+
+Her migration dosyası `SET lock_timeout = '2s';` ile başlasın.
+</Gorev>
+
+<Ipucu no={1}>
+`pg_relation_filenode('orders')` tablonun diskteki dosyasının numarasını verir. Tablo baştan yazılırsa yeni bir dosyaya yazılır ve numara değişir. Sabit bir default tablonun tanımında bir kez saklanır; `random()` gibi her çağrıda değişen (volatile) bir default ise her satır için ayrı hesaplanmak zorundadır. [5.8 Tabloları Değiştirme](/bolum/5/8/) dersine bak.
+</Ipucu>
+
+<Ipucu no={2}>
+`ALTER COLUMN ... SET NOT NULL` tek başına bütün tabloyu tarar ve bu sürede tam kilit tutar. Ama tabloda geçerli bir `CHECK (note IS NOT NULL)` kısıtı varsa taramayı atlar. Kısıtı `NOT VALID` ile eklersen var olan satırlar o an denetlenmez; `VALIDATE CONSTRAINT` onları daha zayıf bir kilitle, okuma ve yazmayı durdurmadan denetler. [5.5 Kısıtlar](/bolum/5/5/) dersine bak.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="migrationguard" yol="migrations/001_add_column.up.sql" />
+
+<Adim proje="migrationguard" id="kolon-ve-not-null/kolon" title="001" caption="Bir milyon satırlık tabloya kolon eklemek milisaniyeler sürdü." />
+
+Boşlukları doldur. Bu tabloda yalnızca 100.000 satır etkileniyor; çok daha büyük olsaydı tip değiştirme görevindeki gibi parça parça yapardın:
+
+<Adim proje="migrationguard" id="kolon-ve-not-null/bosluklari-doldur" title="Boş notlar" />
+
+<Dosya proje="migrationguard" yol="migrations/002_not_null.up.sql" />
+
+<Adim proje="migrationguard" id="kolon-ve-not-null/not-null" title="002" />
+
+Kısa yol: PostgreSQL 18'den beri NOT NULL kısıtı doğrudan `NOT VALID` eklenebiliyor; ayrı bir CHECK kısıtına gerek kalmıyor.
+
+```sql
+ALTER TABLE orders ADD CONSTRAINT orders_status_nn NOT NULL status NOT VALID;  -- anında
+ALTER TABLE orders VALIDATE CONSTRAINT orders_status_nn;                    -- tarar, yazmayı durdurmaz
+```
+</Cozum>
+
+## Kontrol et
+
+Sabit ve volatile default'un farkı, tablonun dosya numarasında:
+
+<Kontrol proje="migrationguard" id="kolon-ve-not-null/dosya-numarasi" caption="Sabit default'tan sonra numara aynı: tablo yeniden yazılmadı. random() default'undan sonra numara değişti: tablo ve indeksleri baştan yazıldı. Bu ALTER yaklaşık 2 saniye sürdü ve o sürede tabloya gelen bütün okuma ve yazmalar bekledi." />
+
+Kısa yol ve iki kolonun son durumu:
+
+<Kontrol proje="migrationguard" id="kolon-ve-not-null/kisa-yol" caption="NOT VALID ile ekleme milisaniyeler sürdü; VALIDATE tabloyu taradı ama kilidi zayıf olduğu için yük durmadı. Toplam süre, CHECK yolunu kullanan 002 ile aynı düzeyde; fark, kısa yolun tek kısıtla ve iki komutla bitmesi." />
+
+Yük, görev boyunca:
+
+<Kontrol proje="migrationguard" id="kolon-ve-not-null/yuk" title="1. pencere: 30 saniyelik yük" caption="Tek belirgin düşüş random() default'lu kolonun tabloyu yeniden yazdığı saniyelerde. Başarısız işlem yok: yazmalar bekledi ama hata almadı." />
+
+Her değişiklik için süreyi, yükteki en düşük tps'i ve başarısız işlem sayısını `benchmarks/migration-impact.csv` dosyasına yaz.
+
+<Kirilirsa>
+- **`ERROR:  check constraint "orders_note_nn" of relation "orders" is violated by some row`**: VALIDATE'ten önce boşlar doldurulmadı. Migration `failed` olarak kaldı ve `NOT VALID` kısıt tabloda duruyor. Dosya `DROP CONSTRAINT IF EXISTS` ile başladığı için boşları doldurup aracı yeniden çalıştırman yeterli; o satır olmasaydı ikinci deneme `constraint "orders_note_nn" for relation "orders" already exists` hatası verirdi.
+- **`ERROR:  column "note" of relation "orders" contains null values`**: kısa yolu ya da `SET NOT NULL`'ı boşlar dururken denedin.
+- **`ERROR:  canceling statement due to lock timeout`**: o an tabloda uzun bir işlem vardı. Bekle ve migration'ı yeniden çalıştır.
+- **`ERROR:  column "status" of relation "orders" already exists`**: 001'i elle de çalıştırdın; araç onu ayrıca çalıştırmaya çalışıyor.
+</Kirilirsa>
+
+<GorevGezinti proje="migrationguard" gorev="kolon-ve-not-null" />

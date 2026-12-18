@@ -1,0 +1,43 @@
+export const metadata = {
+  title: "MigrationGuard",
+  description: "Uygulamalı proje: yük altındaki bir PostgreSQL veritabanında şemayı işlem düşürmeden değiştirmek; kilit kuyruğu, lock_timeout, kendi migration aracın, NOT VALID kısıtlar, CONCURRENTLY indeks, expand-contract, parça parça backfill ve geri alma. Her adım gerçek çıktılarla.",
+};
+
+<ProjeBaslik proje="migrationguard" />
+
+<Senaryo>
+Bir e-ticaret sitesinin `orders` tablosunda bir milyon sipariş var (görevler ilerledikçe yük bunu büyütecek) ve saniyede binlerce işlem geliyor. Ekip şemayı değiştirmek istiyor: yeni bir kolon, bir NOT NULL, bir indeks, bir yabancı anahtar, bir kolonun tipi ve bir tablonun adı. Senden istenen, bunların hepsini **site çalışırken** yapmak: hiçbir işlem hata almasın, her değişikliğin sisteme etkisi ölçülsün.
+</Senaryo>
+
+## Bitince elinde ne olacak?
+
+- **Kendi migration aracın:** her değişiklik bir kez çalışır, değiştirilmiş bir dosya yakalanır, başarısız olan kayda geçer.
+- **Yük altında denenmiş altı değişiklik**, her birinin süresi ve yük üzerindeki etkisiyle. Hepsinde başarısız işlem sayısı 0.
+- **Kaldığı yerden devam eden bir backfill:** yarıda kesilse bile baştan başlamaz.
+- **Denenmiş geri alma betikleri** ve kilide takılan bir migration'ın temizlenme yolu.
+- **Bir inceleme listesi** ve hatalı migration'ları otomatik yakalayan küçük bir betik.
+
+## Önce bunu bil: kilit kuyruğu
+
+`ALTER TABLE` çoğu zaman milisaniyeler sürer ama tablonun en güçlü kilidini (`ACCESS EXCLUSIVE`) ister. Kilidi beklerken, **arkasından gelen sıradan SELECT ve INSERT'ler de onun arkasında bekler.** Tek bir uzun işlem, birkaç milisaniyelik bir ALTER'ı bütün siteyi durduran bir kuyruğa çevirebilir. Bu yüzden bu projedeki her değişiklik şu satırla başlar:
+
+```sql
+SET lock_timeout = '2s';
+```
+
+Kilidi 2 saniyede alamayan değişiklik hata verir, kuyruk çözülür; sonra yeniden denersin. İkinci görevde bunu kendi gözünle göreceksin.
+
+## Başlamadan önce
+
+- **Docker Desktop** açık olmalı. Komutları proje klasöründe **PowerShell**'de çalıştıracaksın.
+- Bazı görevlerde **birden fazla PowerShell penceresi** açacaksın: biri yükü çalıştırır, diğerleri değişikliği yapar.
+- **`.sh` dosyalarının satır sonu LF olmalı.** VS Code'da sağ alttaki `CRLF` yazısına tıklayıp `LF` seç; yoksa `bash` dosyayı çalıştırırken `$'\r': command not found` hatası verir.
+- Komut çıktılarındaki ölçümler Muninn'in kendi bilgisayarından. Seninkiler farklı olacak; önemli olan aynı makinede önce ve sonra karşılaştırmak.
+
+## Görevler
+
+<GorevListesi proje="migrationguard" />
+
+## Önce bunları oku
+
+<OnceOku proje="migrationguard" />

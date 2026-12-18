@@ -27,6 +27,7 @@ Muninn kaynağa bağlı kalır: kendi müfredatını uydurmaz, resmi dokümanı 
 - **Etkileşimli görseller.** 30'dan fazla görsel (birleştirmeler, küme işlemleri, özyineleme, saat dilimleri, satır güvenliği, bölüm budama…) girdiyi değiştirip PostgreSQL'in ne yaptığını görmeni sağlar.
 - **Yol haritası.** [Yol haritası sayfası](https://lxppyter.github.io/muninn/yol-haritasi/) bütün sayfaları bir DBA'nın öğrenme sırasıyla 13 aşamaya dizer: SQL'den sunucu kurulumuna, yedeklemeden izlemeye, performanstan replikasyona. Açtığın sayfalar tarayıcında işaretlenir ve "Kaldığın yer" sıradaki sayfayı gösterir. Her ders sayfası da hangi aşamada olduğunu söyler. Aşamalar `lib/roadmap.ts` dosyasında; bir sayfa eksikse derleme hata verir.
 - **Seviye rozetleri.** Her başlığın bir seviyesi var: Junior (ilk günden bilinmesi gereken), Mid (günlük DBA işi ve ayar), Senior (iç yapı, yüksek erişilebilirlik, nadir ama kritik konular). Rozet başlıkta, menüde ve arama sonuçlarında görünür; seviyeler `lib/levels.ts` dosyasında.
+- **Uygulamalı projeler.** [Projeler](https://lxppyter.github.io/muninn/projeler/) bölümü öğrendiklerini gerçek bir sistemde birleştirir: Docker ile kurulumdan sonuca kadar, görev görev. Her görevde önce kendin denersin; takılırsan ipucunu, gerekirse tam çözümü açarsın ve sonucunu Muninn'in gerçek çıktısıyla karşılaştırırsın. Her görevin bir seviye rozeti var. Beş proje: Atlas Commerce (çok kiracılı bir e-ticaret veritabanı), MigrationGuard (kesintisiz şema değişikliği), pgPulse (izleme ve teşhis), Upgrade Lab (16'dan 19'a sürüm yükseltme) ve Atlas Sertleştirme (PgBouncer, pgBackRest, PL/pgSQL ve container teşhisi).
 - **Tuzaklar ve mülakat soruları.** Her bölüm sık yapılan bir hata, kısa bir özet ve örnek cevaplı bir mülakat sorusuyla biter.
 - **Doküman çok genişse seçerek.** 9. bölümden itibaren başlıklar, günlük işte kullanılan ve mülakatlarda sorulanlara göre seçilir; menü dokümanın numaralarını korur. Kurulum (16–17. bölümler) ve Regresyon Testleri (31) yer almıyor.
 
@@ -79,7 +80,8 @@ Plan aşağıdaki sırayla ilerler. Her yeni içerik, sitedeki diğer sayfalar g
 
 Planlanan PostgreSQL kapsamı tamamlandı: geliştirici konuları, psql, DBA araçları ve eksik DBA konuları (pg_stat_statements, auto_explain, çekirdek kaynakları, fiziksel depolama) artık sitede. Arama, seviye rozetleri ve yol haritası da eklendi. Sıradakiler:
 
-1. **Uzun vadede:** Linux, Docker ve izleme (Prometheus, Grafana) gibi bir DBA'nın yanında bilmesi gereken konular. Sektörde yaygın PostgreSQL araçları (PgBouncer, pgBackRest, Patroni) değerlendiriliyor.
+1. **Site hızı ve akıcılığı:** menü ve kaydırma performansının ölçülüp iyileştirilmesi.
+2. **Uzun vadede:** Linux, Docker ve izleme (Prometheus, Grafana) gibi bir DBA'nın yanında bilmesi gereken konular ve Patroni. PgBouncer ve pgBackRest artık Atlas Sertleştirme projesinde.
 
 ## Teknolojiler
 
@@ -94,6 +96,8 @@ Planlanan PostgreSQL kapsamı tamamlandı: geliştirici konuları, psql, DBA ara
 app/bolum/<bölüm>/<başlık>/page.mdx   ders sayfaları
 examples/<başlık>.sql                 sitede gösterilen bütün sorgular
 examples/<başlık>.sh                  bütün komut satırı örnekleri (initdb, pg_ctl, psql)
+app/projeler/<proje>/<görev>/page.mdx uygulamalı projelerin görev sayfaları
+projects/<proje>/                     proje dosyaları ve görevlerin komutları (tasks.ps1)
 generated/                            PostgreSQL 19'dan kaydedilen çıktılar
 components/                           sayfa blokları ve etkileşimli görseller
 scripts/                              örnekleri çalıştırma, görsel verisini üretme ve kontrol
@@ -119,6 +123,14 @@ npm run data              # bütün örnekleri çalıştır, görsel verisini ü
 ```
 
 `npm run data`, çalışmıyorsa `127.0.0.1:55419` adresine bağlı bir `postgres:19` konteyneri başlatır, her örneği temiz bir veritabanında çalıştırır ve bir sorgu sayfanın beklediğinden farklı davranırsa hata verir. Komut satırı örnekleri aynı imajdan ikinci bir konteynerde (`pg19-guide-shell`) çalışır; başlatıp durdurdukları sunucular ilkine hiç dokunmaz.
+
+Projelerin çıktıları ayrı üretilir (Windows, PowerShell ve Docker Desktop gerekir):
+
+```bash
+npm run projects -- atlas-commerce   # projeyi sıfırdan kurar, görevleri sırayla çalıştırır
+```
+
+Çalıştırıcı proje klasörünü geçici bir yere kopyalar, rastgele parolalarla bir `.env` yazar ve `projects/<proje>/tasks.ps1` içindeki komutları okurun yazacağı gibi PowerShell'de çalıştırır. Konteynerleri `muninn-<proje>` adıyla ve 55420'den başlayan portlarla açar; okurun kendi kurulumuna dokunmaz. Bir kontrol beklenen sonucu vermezse durur; parolaları maskeler ve sonucu `generated/projects/<proje>.json` dosyasına yazar.
 
 ### Derlemek
 

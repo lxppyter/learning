@@ -1,0 +1,51 @@
+services:
+  pg16:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: shop
+      # Veri upg volume'unda: pg_upgrade'in yeni kümesi de aynı volume'a kurulacak
+      PGDATA: /upg/old
+      PGUSER: postgres
+      PGDATABASE: shop
+    # logical replication yolu için
+    command: postgres -c wal_level=logical
+    ports: ["127.0.0.1:5437:5432"]
+    volumes:
+      - upg:/upg
+      - ./:/work
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d shop"]
+      interval: 2s
+      retries: 60
+
+  pg19:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/19/docker
+      PGUSER: postgres
+      # pg19'dan pg16'ya bağlanan araçlar (pg_dump, abonelik) bu parolayı kullanır
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5438:5432"]
+    volumes:
+      - pg19data:/var/lib/postgresql
+      - ./:/work
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      retries: 60
+
+  # İki sürümün binary'lerini birlikte taşıyan, yalnızca pg_upgrade için açılan container
+  upgrade:
+    build: ./upgrade
+    profiles: ["upgrade"]
+    user: postgres
+    working_dir: /upg
+    volumes:
+      - upg:/upg
+      - ./:/work
+
+volumes:
+  upg: {}
+  pg19data: {}
