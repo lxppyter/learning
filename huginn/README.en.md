@@ -6,6 +6,8 @@ to design problems; every lesson has a level (Junior, Mid, Senior). · [Türkçe
 
 Huginn is Odin's raven of thought in Norse mythology.
 
+**Site:** https://lxppyter.github.io/huginn/
+
 ## Running
 
 ```
@@ -13,7 +15,7 @@ npm install
 npm run dev
 ```
 
-The site opens at http://localhost:3000/.
+The site opens at http://localhost:3000/huginn/.
 
 | Command | What it does |
 |---|---|

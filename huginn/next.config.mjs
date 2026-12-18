@@ -3,8 +3,12 @@ import createMDX from "@next/mdx";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Static site: `next build` writes plain HTML, CSS and JS to `out/`.
-  // Huginn runs locally at the site root, so there is no basePath.
   output: "export",
+  // Published on GitHub Pages at lxppyter.github.io/huginn, so every link
+  // and asset path starts with /huginn.
+  basePath: "/huginn",
+  // The search box needs the base path to load the Pagefind index.
+  env: { NEXT_PUBLIC_BASE_PATH: "/huginn" },
   trailingSlash: true,
   images: { unoptimized: true },
   // Keep generated editor-assistant files out of the project.

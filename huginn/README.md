@@ -6,6 +6,8 @@ her dersin bir seviyesi (Junior, Mid, Senior) vardır. · [English](README.en.md
 
 Huginn, İskandinav mitolojisinde Odin'in düşünceyi temsil eden kuzgunudur.
 
+**Site:** https://lxppyter.github.io/huginn/
+
 ## Çalıştırma
 
 ```
@@ -13,7 +15,7 @@ npm install
 npm run dev
 ```
 
-Site http://localhost:3000/ adresinde açılır.
+Site http://localhost:3000/huginn/ adresinde açılır.
 
 | Komut | Ne yapar |
 |---|---|
