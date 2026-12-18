@@ -1,0 +1,186 @@
+export const metadata = {
+  title: "8.14 Byzantine hatalar ve Bitcoin",
+  description: "Düğümler yalnızca çökmeyip yalan da söyleyebildiğinde anlaşmak: çökme hatası ile Byzantine hata farkı, 3f + 1 düğüm kuralı, imzalar ve çoklu tur oylamayla Byzantine dayanıklı consensus; kimin katıldığının bilinmediği açık bir ağda Bitcoin'in iş kanıtı, en uzun zincir kuralı, çift harcama ve onay sayısı; bu dayanıklılığın bedeli ve sıradan sistemlerde ne zaman gerektiği.",
+};
+
+<Baslik
+  ders="bizans-hatalari"
+  lead="Şimdiye kadarki bütün algoritmalar düğümlerin dürüst olduğunu varsaydı: bir düğüm çökebilir, yavaşlayabilir, mesajları kaybolabilir, ama yalan söylemez. Bu derste o varsayımı bırakıyoruz. Bir düğüm bozulmuş, ele geçirilmiş ya da kötü niyetli olabilir ve farklı düğümlere farklı şeyler söyleyebilir. Böyle bir ortamda anlaşmak çok daha pahalıdır; Bitcoin bu problemi, katılımcıların kim olduğunun bile bilinmediği açık bir ağda çözmeye çalışır."
+/>
+
+<Senaryo>
+Fincan'ın kahvecilere ödeme aktarım kayıtları, üç farklı kurumun (Fincan, bir ödeme kuruluşu ve bir banka) ortak tuttuğu bir defterde onaylanıyordu. Sistem Raft benzeri bir consensus kullanıyordu: çoğunluk onaylarsa kayıt kesinleşiyordu ([8.7](/dagitik-sistemler/raft/)).
+
+Bir denetimde şu ortaya çıktı: kurumlardan birinin sunucusunda bir yazılım hatası, bazı kayıtları diğer düğümlere **farklı tutarlarla** iletmişti. Bir düğüme "500 TL" diyen lider, diğerine "5.000 TL" demişti. Raft bu durumu tanımaz; çünkü Raft düğümlerin yalnızca çökebileceğini, ama birbirine çelişkili şeyler söylemeyeceğini varsayar.
+
+Toplantıda bir soru soruldu: "Katılımcılardan biri bilerek ya da bilmeyerek yalan söylerse, defterimiz yine doğru kalır mı?"
+</Senaryo>
+
+## Çökme hatası ve Byzantine hata
+
+- **Çökme hatası** (crash fault): düğüm ya doğru çalışır ya da durur. Mesajları gecikebilir ya da kaybolabilir, ama gönderdiği her mesaj protokole uygundur. Paxos ve Raft bu modeli varsayar ([8.6](/dagitik-sistemler/paxos/)).
+- **Byzantine hata**: düğüm **herhangi** bir şey yapabilir: yanlış değer gönderebilir, farklı düğümlere farklı şeyler söyleyebilir, başkalarının mesajlarını değiştirmiş gibi davranabilir, kurallara uyuyormuş gibi görünüp uymayabilir. Sebep kötü niyet, ele geçirilmiş bir makine ya da sessizce bozulmuş bir donanım ve yazılım olabilir.
+
+Adı, bir şehri kuşatan ve haberciler aracılığıyla "saldır" ya da "geri çekil" kararında anlaşmaya çalışan generaller hikâyesinden gelir; generallerin bazıları haindir ve farklı generallere farklı mesajlar iletir.
+
+## 3f + 1 kuralı
+
+Çökme hatalarında **2f + 1** düğüm, f arızaya dayanmaya yeter ([8.6](/dagitik-sistemler/paxos/)). Byzantine hatalarda **3f + 1** düğüm gerekir. Neden?
+
+<Hesap title="Bir hainle anlaşmak için kaç düğüm?">
+1. f = 1: bir düğüm hain olabilir.
+2. **3 düğüm** (A, B, C) varsa ve C hain ise: C, A'ya "değer X", B'ye "değer Y" der. A, B'den "Y" duyar ve C'den "X" duyar; hangisinin yalan söylediğini bilemez. Kimin hain olduğu ayırt edilemez.
+3. Bir düğüm cevap vermiyorsa, onu beklemeden ilerlemek gerekir (belki çökmüştür). n düğümden **n − f** cevapla karar verilmelidir.
+4. Ama gelen n − f cevabın içinde de **f** hain olabilir. Dürüst cevapların hainlerden fazla olması için: (n − f) − f > f, yani **n > 3f**, yani **n ≥ 3f + 1**.
+5. 1 haine dayanmak için 4 düğüm, 2 haine dayanmak için 7 düğüm. Karar için **2f + 1** düğümün aynı şeyi söylemesi gerekir; herhangi iki 2f + 1'lik grup en az **f + 1** düğümde kesişir ve bunlardan en az biri dürüsttür.
+</Hesap>
+
+## Byzantine dayanıklı consensus
+
+Byzantine dayanıklı algoritmalar (PBFT ve türevleri) birkaç temel araç kullanır:
+
+- **Dijital imzalar:** her mesaj gönderenin özel anahtarıyla imzalanır ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)). Bir hain, başka bir düğümün söylediğini değiştiremez ya da onun adına konuşamaz; yalnızca kendi adına yalan söyleyebilir.
+- **Çoklu tur oylama:** lider bir değer önerir; düğümler önce aldıkları değeri **birbirlerine** duyurur ("liderden şunu aldım"). Bir düğüm, 2f + 1 düğümün **aynı** değeri aldığını gördüğünde ikinci bir tur başlatır ve 2f + 1 düğüm bunu da onayladığında karar kesinleşir. Lider farklı düğümlere farklı değerler söylerse, bu duyuru turunda ortaya çıkar.
+- **Lider değişimi:** lider ilerlemeyi engelliyor ya da çelişkili değerler gönderiyorsa, düğümler 2f + 1 oyla lideri değiştirir.
+
+Bedeli büyüktür: her karar için her düğüm her düğüme mesaj gönderir; mesaj sayısı düğüm sayısının **karesiyle** artar. 4 ya da 7 düğüm için sorun değildir; yüzlerce düğüm için çok pahalıdır. Bu yüzden bu algoritmalar, katılımcıları **bilinen** ve sayısı az olan sistemlerde kullanılır: kurumlar arası ortak defterler, uçak ve uzay araçlarının kontrol bilgisayarları.
+
+<Diyagram
+  baslik="Hain bir liderin çelişkili mesajları"
+  ipucu="duyuru turunda yalan ortaya çıkar"
+  kutular={[
+    { id: "l", ad: "Lider (hain)", alt: "iki farklı değer", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "a", ad: "Düğüm A", alt: "aldı: 500", tur: "veri", x: 0, y: 1.5 },
+    { id: "b", ad: "Düğüm B", alt: "aldı: 500", tur: "veri", x: 1.5, y: 1.5 },
+    { id: "c", ad: "Düğüm C", alt: "aldı: 5.000", tur: "veri", x: 3, y: 1.5 },
+  ]}
+  oklar={[
+    { den: "l", e: "a", etiket: "500" },
+    { den: "l", e: "b", etiket: "500" },
+    { den: "l", e: "c", etiket: "5.000" },
+    { den: "a", e: "b", etiket: "duyuru", cift: true },
+    { den: "b", e: "c", etiket: "duyuru", cift: true },
+  ]}
+  vurgu={["l"]}
+  aciklama="Hain lider A ve B'ye 500, C'ye 5.000 diyor. Düğümler aldıkları değeri imzalı olarak birbirine duyurur. 4 düğümlü bir sistemde 2f + 1 = 3 düğümün aynı değeri gördüğü bir sonuç çıkmazsa karar verilmez ve lider değiştirilir; C de liderin imzalı iki farklı mesajıyla onun hain olduğunu kanıtlayabilir."
+/>
+
+## Açık ağ: kim kaç oy?
+
+Bu algoritmalar bir şeyi varsayar: katılımcıların **listesi** bilinir ve her biri **bir oy** sahibidir. Herkesin katılabildiği açık bir ağda bu varsayım çöker: bir saldırgan binlerce sahte kimlik oluşturup (Sybil saldırısı) oyların çoğunluğunu ele geçirebilir. Kimlikler bedavaysa oy saymak anlamsızdır.
+
+**Bitcoin**'in çözümü, oy hakkını kimliğe değil, **harcanan kaynağa** bağlamaktır.
+
+### İş kanıtı
+
+İşlemler **bloklar** halinde toplanır ve her blok bir öncekinin özetini (hash) içerir; bloklar bir **zincir** oluşturur. Zincire yeni bir blok eklemek için, blok başlığına öyle bir sayı bulunmalıdır ki başlığın özeti belirli bir **hedefin altında** olsun (örneğin başında belirli sayıda sıfır bulunsun). Özet fonksiyonu tahmin edilemez olduğu için bu sayıyı bulmanın tek yolu **denemektir**: milyarlarca, trilyonlarca deneme.
+
+- Bulmak çok pahalıdır; **doğrulamak** ise tek bir özet hesabıdır.
+- Hedef, ağın toplam deneme gücüne göre düzenli aralıklarla ayarlanır; ortalama olarak **10 dakikada bir** blok bulunur.
+- Bir düğümün yeni blok bulma olasılığı, ağın toplam hesaplama gücündeki **payıyla** orantılıdır. Oy hakkı, harcanan elektrik ve donanımla orantılıdır; sahte kimlik yaratmak hiçbir şey kazandırmaz.
+
+### En uzun zincir kuralı
+
+Düğümler, gördükleri geçerli zincirlerden **en çok işi** (kabaca en uzun olanı) doğru kabul eder ve yeni blokları onun ucuna eklemeye çalışır. İki madenci aynı anda blok bulursa zincir kısa süre **çatallanır**; bir sonraki blok hangi dalın ucuna eklenirse o dal uzar, diğer daldaki blok terk edilir ve içindeki işlemler yeniden bekleme havuzuna döner.
+
+Bu yüzden Bitcoin'de bir işlem hiçbir zaman **kesin olarak** kesinleşmez; yalnızca üzerine eklenen her blokla geri alınması **olasılıksal olarak** zorlaşır. Raft'taki gibi "çoğunluk yazdı, artık değişmez" anı yoktur ([8.7](/dagitik-sistemler/raft/)).
+
+### Çift harcama ve onay sayısı
+
+Bir saldırgan aynı parayı iki kez harcamak isterse: bir satıcıya ödeme yapar, satıcı malı teslim eder; bu sırada saldırgan gizlice, o ödemenin yerine parayı kendine gönderdiği **alternatif bir zincir** üretir. Alternatif zincir mevcut zincirden uzun hale gelirse ağ onu kabul eder ve satıcıya yapılan ödeme ortadan kalkar.
+
+<Hesap title="Kaç onay beklemeli?">
+1. Saldırganın ağdaki hesaplama gücü payı **q**, dürüst madencilerinki **p = 1 − q**.
+2. Satıcı, ödemenin üzerine **z** blok eklenene kadar (z onay) bekliyor. Saldırgan z blok geriden başlar ve dürüst zinciri yakalamak zorundadır.
+3. q < p olduğu sürece, saldırganın geriden yetişme olasılığı z arttıkça **üstel olarak** azalır. q = %10 için z = 6 onayda olasılık ~**binde 0,2**.
+4. q = %30 için aynı güvenlik düzeyine ulaşmak ~**24** onay ister; bu da ~4 saat bekleme demektir.
+5. **q > %50** olursa (ağın hesaplama gücünün çoğunluğu saldırganın elindeyse) saldırgan eninde sonunda her zaman yetişir: "%51 saldırısı". Bitcoin'in güvenliği, hesaplama gücünün çoğunluğunun dürüst olması varsayımına dayanır; bu, Byzantine modelin "en fazla f hain" varsayımının açık ağdaki karşılığıdır.
+</Hesap>
+
+## Bedel
+
+Açık ve kimliksiz bir ağda Byzantine dayanıklılığın bedeli çok yüksektir:
+
+- **İş hacmi:** 10 dakikada bir blok ve sınırlı blok boyutuyla saniyede **birkaç** işlem. Fincan'ın tek bir veritabanı saniyede binlercesini yapar.
+- **Gecikme:** makul bir güvenlik için **dakikalar ile saatler** arası bekleme.
+- **Enerji:** iş kanıtının güvenliği, harcanan enerjinin kendisidir; ağın toplam elektrik tüketimi küçük bir ülkeninkiyle karşılaştırılabilir düzeydedir.
+- **Kesinlik:** olasılıksaldır, hiçbir zaman mutlak değildir.
+
+Başka açık ağlar oy hakkını hesaplama gücü yerine kilitli tutulan varlığa bağlayan (hisse kanıtı) ya da katılımcıları sınırlayan yöntemlerle bu bedeli düşürmeye çalışır; her biri farklı güvenlik varsayımlarıyla gelir.
+
+## Sıradan sistemlerde Byzantine düşünce
+
+Çoğu şirket içi sistem Byzantine dayanıklılık **gerektirmez**: düğümler aynı kurumun kontrolündedir ve çökme modeli yeterlidir. Ama sessiz veri bozulmasına karşı Byzantine düşünceden ucuz önlemler alınır:
+
+- **Özetler ve doğrulama:** depolanan ve ağda taşınan her verinin özeti tutulur ve okurken kontrol edilir ([7.7](/orta-problemler/dosya-senkronu/)). Bozuk bir disk ya da ağ kartı "yalan söyleyen" bir düğüm gibi davranır.
+- **Girdi doğrulama:** istemcilerden ve başka servislerden gelen veriye güvenilmez; kimlik doğrulanır, sınırlar kontrol edilir ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+- **Kurumlar arası defterler:** katılımcıların birbirine tam güvenmediği yerlerde imzalı kayıtlar, değiştirilemez günlükler ve bağımsız mutabakat ([7.11](/orta-problemler/odeme-sistemi/)).
+
+<Takas title="Hangi hata modeli?">
+| | Çökme modeli (Raft, Paxos) | Byzantine, bilinen katılımcılar (PBFT) | Byzantine, açık ağ (iş kanıtı) |
+|---|---|---|---|
+| f hata için düğüm | 2f + 1 | 3f + 1 | Hesaplama gücünün çoğunluğu dürüst |
+| Kesinlik | Kesin | Kesin | Olasılıksal |
+| Gecikme | Milisaniyeler | Milisaniyeler ile saniyeler | Dakikalar ile saatler |
+| İş hacmi | On binlerce işlem/s | Binlerce işlem/s | Birkaç işlem/s |
+| Katılım | Bilinen düğümler | Bilinen düğümler | Herkes |
+| Uygun yer | Şirket içi sistemler | Kurumlar arası ortak defterler, kritik kontrol sistemleri | Merkezi bir otoriteye güvenilmeyen açık sistemler |
+</Takas>
+
+<Zihin title="köyün ortak defteri">
+Bir köyde kimin kime borçlu olduğu ortak bir defterde tutuluyor. Muhtar, imam ve öğretmen defteri birlikte onaylıyor ve hiçbiri yalan söylemiyor; biri hastalanırsa diğer ikisi karar verir (çökme modeli). Ama biri yalan söyleyebilirse, üç kişi yetmez: dördüncü bir kişi gerekir ve her kayıt için herkes, diğerlerinin ne duyduğunu da duyurmalıdır (Byzantine, bilinen katılımcılar).
+
+Şimdi defterin köye değil, dünyaya açık olduğunu düşün: kimin kim olduğunu bilmiyorsun ve herkes yüz sahte isimle oy kullanabilir. O zaman kural değişir: deftere yeni bir sayfa eklemek için çok ağır bir taşı tepeye taşımak gerekir. Kim daha çok taş taşıyorsa onun sayfası eklenir; sahte isim kimseye taş taşıtmaz. Bir sayfanın üzerine ne kadar çok yeni sayfa eklenmişse, onu değiştirmek için o kadar çok taşı yeniden taşımak gerekir (onay sayısı).
+</Zihin>
+
+<Tuzak>
+**Çökme modelli bir consensus'u güvenilmeyen katılımcılarla kullanmak.** Raft ve Paxos, çelişkili mesajlar gönderen bir düğüme karşı hiçbir koruma sağlamaz. Katılımcılar birbirine güvenmiyorsa Byzantine dayanıklı bir protokol ve imzalı mesajlar gerekir.
+
+**Her sisteme Byzantine dayanıklılık eklemeye çalışmak.** Düğüm sayısı, mesaj sayısı ve gecikme katlanır. Tek bir kurumun kontrolündeki sistemlerde çökme modeli ve veri bütünlüğü kontrolleri yeterlidir.
+
+**Açık bir zincirde tek bir onayı kesin saymak.** Çatallanmalar ve çift harcama girişimleri bir işlemi geri alabilir. Değerle orantılı sayıda onay bekle.
+
+**Sessiz veri bozulmasını hesaba katmamak.** Bozuk bir disk ya da bellek, kasıtsız bir "hain" gibi davranabilir. Verileri özetlerle doğrula.
+</Tuzak>
+
+<KendiniSina soru="Neden Byzantine hatalara dayanmak için 3f + 1 düğüm gerekir de 2f + 1 yetmez?">
+Karar verirken, belki çökmüş oldukları için f düğümün cevabını bekleyemeyiz; n − f cevapla ilerlemek zorundayız. Ama gelen cevapların içinde de f hain bulunabilir ve bunlar yalan söyleyebilir. Dürüst cevapların hainlerinkinden fazla olması için n − f − f > f, yani n > 3f olmalıdır. 2f + 1 düğümle, f cevap gelmediğinde elimizde f + 1 cevap kalır ve bunların f'si hain olabilir; dürüst olan tek bir cevap, hainlerin ortak yalanına karşı çoğunluk oluşturamaz.
+</KendiniSina>
+
+<KendiniSina soru="Bitcoin, sahte kimliklerle oy çoğunluğu elde etme saldırısını nasıl önler?">
+Oy hakkını kimliğe değil, harcanan hesaplama gücüne bağlar. Zincire yeni bir blok eklemek için çok sayıda özet hesaplamak gerekir ve bir düğümün blok bulma olasılığı ağın toplam hesaplama gücündeki payıyla orantılıdır. Bin sahte kimlik oluşturmak bedavadır ama hiç ek hesaplama gücü kazandırmaz; bu yüzden kimlik sayısı karar üzerinde etkisizdir. Saldırganın etkili olması için ağın hesaplama gücünün çoğunluğunu ele geçirmesi gerekir.
+</KendiniSina>
+
+<KendiniSina soru="Fincan'ın üç kurumla tuttuğu ortak defter için ne önerirsin?">
+Katılımcılar bilinen ve az sayıda olduğu için açık ağ yöntemlerine gerek yoktur. Her kaydın gönderen kurumun özel anahtarıyla imzalanmasını isterim, böylece hiçbir düğüm bir başkasının adına kayıt değiştiremez. Bir kurumun yalan söyleyebileceği ihtimali gerçekten önemliyse, en az dört düğümle Byzantine dayanıklı bir consensus kullanırım; her kurum bir düğüm işletir, dördüncü düğüm bağımsız bir taraf olabilir. Daha basit bir alternatif olarak, imzalı kayıtları her kurumun kendi değiştirilemez günlüğünde tutup düzenli bağımsız mutabakatla çelişkileri tespit etmek, çoğu ticari ihtiyaç için yeterli olabilir.
+</KendiniSina>
+
+<Ozet>
+- **Çökme hatasında** düğüm durur; **Byzantine hatada** yalan söyleyebilir, farklı düğümlere farklı şeyler diyebilir.
+- Byzantine dayanıklılık **3f + 1** düğüm ve **2f + 1**'lik onay grupları ister; çökme modelinde 2f + 1 yeter.
+- Bilinen katılımcılar için **imzalar**, **çoklu tur oylama** ve **lider değişimi** (PBFT tarzı); mesaj sayısı düğüm sayısının karesiyle artar.
+- Açık ağda kimlikler bedavadır; **Bitcoin** oy hakkını **iş kanıtıyla** hesaplama gücüne bağlar.
+- **En uzun zincir** kuralı; kesinlik **olasılıksaldır** ve **onay sayısıyla** artar; hesaplama gücünün çoğunluğu dürüst olmalıdır.
+- Bedel: çok düşük iş hacmi, yüksek gecikme, büyük enerji tüketimi.
+- Sıradan sistemlerde Byzantine düşünce: **özetlerle doğrulama**, girdi doğrulama, imzalı kurumlar arası kayıtlar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Byzantine hata ne demektir?"**
+
+"Bir düğümün yalnızca çökmesi ya da yavaşlaması değil, yanlış davranmasıdır: yanlış bilgi gönderebilir, farklı düğümlere farklı şeyler söyleyebilir ya da kurallara uyuyormuş gibi görünüp uymayabilir. Sebep kötü niyet, ele geçirilmiş bir makine ya da bozuk bir donanım olabilir. Raft ve Paxos gibi algoritmalar düğümlerin yalnızca çökebileceğini varsayar; Byzantine hatalara dayanmak için daha fazla düğüm ve imzalı mesajlar kullanan daha pahalı algoritmalar gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bitcoin'de bir işlem neden hemen kesinleşmiş sayılmaz?"**
+
+"Bitcoin'de yeni bloklar iş kanıtıyla eklenir ve düğümler en çok işi içeren zinciri doğru kabul eder. İki blok aynı anda bulunursa zincir kısa süre çatallanır ve bir dal terk edilebilir; o daldaki işlemler geri alınır. Bir saldırgan da gizlice alternatif bir zincir üretip ödemeyi geçersiz kılmaya çalışabilir. İşlemin üzerine eklenen her yeni blok, onu geri almak için gereken işi artırır; saldırganın hesaplama gücü çoğunlukta değilse, geri alınma olasılığı onay sayısıyla üstel olarak azalır. Bu yüzden kesinlik olasılıksaldır ve değerli ödemelerde birkaç onay beklenir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemde Byzantine dayanıklılığa gerçekten ihtiyaç olup olmadığına nasıl karar verirsin?"**
+
+"Önce güven sınırlarını çizerim: düğümler aynı kurumun kontrolünde mi, yoksa birbirine güvenmeyen tarafların mı? Tek bir kurumun içindeyse, kötü niyetli düğüm riskini kimlik doğrulama, erişim kontrolü ve denetimle yönetirim; consensus için çökme modeli yeterlidir. Sessiz bozulmalara karşı ise uçtan uca özetler, doğrulamalı okumalar ve bağımsız denetimler eklerim. Birbirine güvenmeyen ama bilinen az sayıda taraf varsa, imzalı kayıtlar ve değiştirilemez günlüklerle başlar, gerçekten anlık ve ortak bir karar gerekiyorsa Byzantine dayanıklı bir consensus kullanırım; düğüm sayısının ve mesaj maliyetinin artışını hesaba katarım. Katılımcıların bilinmediği açık bir sistem ancak merkezi bir otoriteye güven gerçekten mümkün değilse anlamlıdır; iş hacmi, gecikme ve maliyet bedellerini açıkça karşılaştırırım."
+</Mulakat>
+
+<Gezinti ders="bizans-hatalari" />

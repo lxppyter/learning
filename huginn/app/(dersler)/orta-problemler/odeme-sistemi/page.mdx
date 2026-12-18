@@ -1,0 +1,253 @@
+export const metadata = {
+  title: "7.11 Ödeme sistemi",
+  description: "Para taşıyan bir sistem tasarlamak: ödeme sağlayıcısıyla çalışmak ve kart bilgisini hiç tutmamak, tekrar edilebilir ödeme istekleri, ödeme durum makinesi, belirsiz sonuçlar ve sorgulama, çift taraflı kayıt defteri, kahvecilere para aktarımı, mutabakat ve tutarları tam sayıyla saklamak.",
+};
+
+<Baslik
+  ders="odeme-sistemi"
+  lead="Çoğu sistemde bir hata, bir sayfanın yavaş açılması ya da bir bildirimin geç gelmesi demektir. Ödeme sisteminde bir hata, bir müşteriden iki kez para çekmek ya da bir kahveciye hiç ödeme yapmamak demektir. Bu dersteki her karar tek bir soruya cevap verir: ağ koparsa, bir servis çökerse, bir istek iki kez gelirse, para nerede?"
+/>
+
+<Senaryo>
+Fincan'da müşteriler siparişlerini uygulamadan ödüyor, Fincan da hafta sonunda kahvecilere kendi paylarını aktarıyordu. İlk sürümde ödeme düğmesi doğrudan ödeme sağlayıcısını çağırıyor, cevap gelince siparişi "ödendi" yapıyordu.
+
+Bir pazartesi sabahı destek ekibi 300 şikâyetle karşılaştı. Ödeme sağlayıcısında birkaç dakikalık bir yavaşlama olmuş, uygulama 10 saniyede cevap alamayınca isteği yeniden göndermişti. Sağlayıcı ise ilk istekleri gecikmeli de olsa işlemişti: 300 müşteriden **iki kez** para çekilmişti.
+
+Ay sonunda muhasebe bir şey daha fark etti: Fincan'ın kayıtlarına göre kahvecilere ödenmesi gereken toplam ile bankadan gerçekten çıkan para arasında **4.312,07 TL** fark vardı ve kimse farkın nereden geldiğini bulamıyordu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Müşteri siparişini kartla öder.
+- İade (tam ya da kısmi).
+- Fincan komisyonunu alır, kalanı **kahvecilere** düzenli olarak aktarır.
+- Her kuruşun nereden gelip nereye gittiği izlenebilir.
+
+**Kapsam dışı:** sahtekârlık tespitinin ayrıntıları, vergi hesapları, kur çevrimi.
+
+**Fonksiyonel olmayan:**
+
+- **Doğruluk her şeyden önce gelir:** çift ödeme yok, kaybolan para yok. Gerekirse bir ödeme yavaş ya da başarısız olabilir; ama yanlış olamaz.
+- **Denetlenebilirlik:** geçmiş kayıtlar değiştirilmez; her düzeltme yeni bir kayıttır.
+- **Güvenlik:** kart bilgileri sistemimize hiç girmemeli.
+- Yük, diğer problemlere göre küçüktür; ölçek değil, **doğruluk** zordur.
+
+## 2. Kabaca hesap
+
+<Hesap title="Ödemeler ve kayıtlar">
+1. Günde **500.000** sipariş: ortalama saniyede ~6, tepe anda (sabah 08:00-09:00) **50**.
+2. Her ödeme defterde ortalama **4** kayıt üretir (müşteriden alınan, sağlayıcı ücreti, Fincan komisyonu, kahveci payı): günde **2 milyon** kayıt, yılda ~**730 milyon**.
+3. Kayıt başına ~**200 bayt**: yılda ~150 GB. Tek bir iyi yapılandırılmış SQL veritabanı birkaç yıl yeter.
+4. Sonuç: ölçek sorun değildir. Bütün tasarım çabası **tutarlılığa**, **tekrar edilebilirliğe** ve **denetlenebilirliğe** gider. Bu yüzden işlem garantileri güçlü ilişkisel veritabanı tartışmasız seçimdir ([4.1](/veri-katmani/acid-ve-izolasyon/)).
+</Hesap>
+
+## 3. API
+
+```
+POST /odemeler   Tekrar-Anahtari: <istemcinin ürettiği kimlik>
+                 { siparis_id, tutar_kurus: 8750, para_birimi: "TRY", kart_belirteci }
+                 → 201 { odeme_id, durum }
+GET  /odemeler/{id}                          → 200 { durum, ... }
+POST /odemeler/{id}/iade   Tekrar-Anahtari   { tutar_kurus }
+POST /saglayici-bildirim   (sağlayıcının webhook'u, imzalı)
+```
+
+İki ayrıntı önemli:
+
+- **Tutar kuruş olarak, tam sayıdır:** 87,50 TL `8750` olarak tutulur. Ondalıklı sayılar (float) 0,1 + 0,2'yi tam olarak 0,3 yapamaz; milyonlarca işlemde bu küçük hatalar birikir ve senaryodaki gibi açıklanamayan farklara dönüşür.
+- **Kart bilgisi yerine belirteç:** müşterinin kart numarası, ödeme sağlayıcısının sayfasına ya da bileşenine doğrudan girilir; Fincan yalnızca bu kartı temsil eden bir **belirteç** alır ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)). Kart numaraları Fincan'ın sunucularına hiç uğramaz; bu hem güvenliği hem de uyulması gereken kuralların kapsamını büyük ölçüde küçültür.
+
+## 4. Veri modeli
+
+```
+odemeler        odeme_id, tekrar_anahtari (tekil), siparis_id, tutar_kurus,
+                durum, saglayici_islem_id, olusturma, guncelleme
+odeme_olaylari  odeme_id, sira, eski_durum, yeni_durum, sebep, zaman
+defter          kayit_id, islem_id, hesap, borc_kurus, alacak_kurus, zaman
+hesaplar        hesap_id, tur
+                (musteri_tahsilat / komisyon / kahveci_<id> / saglayici_ucret)
+```
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Ödeme akışı"
+  ipucu="önce kaydet, sonra çağır"
+  kutular={[
+    { id: "app", ad: "Fincan uygulaması", tur: "istemci", x: 0, y: 0 },
+    { id: "os", ad: "Ödeme servisi", alt: "durum makinesi", tur: "sunucu", x: 1, y: 0 },
+    { id: "db", ad: "Ödemeler ve defter", alt: "SQL", tur: "veri", x: 1, y: 1.3 },
+    { id: "psp", ad: "Ödeme sağlayıcısı", tur: "dis", x: 2.5, y: 0 },
+    { id: "mut", ad: "Mutabakat işi", alt: "her gece", tur: "sunucu", x: 2.5, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "app", e: "os", etiket: "öde" },
+    { den: "os", e: "db", etiket: "1. kaydet" },
+    { den: "os", e: "psp", etiket: "2. çek", cift: true },
+    { den: "psp", e: "mut", etiket: "rapor", kesikli: true },
+    { den: "mut", e: "db", etiket: "karşılaştır" },
+  ]}
+  vurgu={["db"]}
+  aciklama="Ödeme servisi isteği önce kendi veritabanına 'başlatıldı' olarak yazar, sonra sağlayıcıyı aynı tekrar anahtarıyla çağırır ve sonucu yine veritabanına yazar. Her gece bir mutabakat işi sağlayıcının raporunu Fincan'ın kayıtlarıyla satır satır karşılaştırır."
+/>
+
+## 6. Derinleşme
+
+### Tekrar edilebilirlik: iki kez çekmemek
+
+Senaryodaki çift ödeme, ağ hatalarının doğasından gelir: istemci bir cevap alamadığında isteğin **işlenip işlenmediğini bilemez** ([5.3](/asenkron-ve-mimari/teslim-garantileri/)). Yeniden denemek zorundadır; ama yeniden deneme güvenli olmalıdır.
+
+Çözüm, her katmanda **tekrar anahtarı**:
+
+1. Uygulama, ödeme düğmesine basıldığında bir tekrar anahtarı üretir ve yeniden denemelerde **aynı** anahtarı gönderir.
+2. Ödeme servisi bu anahtarı tekil bir sütunda saklar. Aynı anahtarla ikinci bir istek gelirse yeni bir ödeme başlatmaz; ilkinin durumunu döner. İlki hâlâ işleniyorsa "işleniyor" der.
+3. Ödeme servisi sağlayıcıyı çağırırken de **kendi** tekrar anahtarını (ödeme kimliğini) gönderir. Sağlayıcı aynı anahtarla gelen ikinci isteği yeni bir çekim olarak işlemez.
+
+Tekil sütun burada kilit noktadır: iki eşzamanlı istek aynı anahtarla gelse bile veritabanı yalnızca birinin satır eklemesine izin verir.
+
+### Ödeme bir durum makinesidir
+
+Bir ödeme anlık bir olay değil, durumlar arasında ilerleyen bir süreçtir:
+
+```
+BAŞLATILDI → SAĞLAYICIYA_GÖNDERİLDİ → BAŞARILI → (KISMİ_İADE) → İADE_EDİLDİ
+                                    → BAŞARISIZ
+                                    → BELİRSİZ → (sorgula) → BAŞARILI / BAŞARISIZ
+```
+
+Kurallar:
+
+- Sağlayıcı çağrılmadan **önce** ödeme veritabanına yazılır. Servis tam çağrı sırasında çökerse, yeniden başladığında hangi ödemelerin yarım kaldığını bilir.
+- Geçişler **yalnızca izin verilen yönlerde** olur: başarısız bir ödeme başarılıya dönemez; başarılı bir ödeme ancak iade yoluyla değişir. Her geçiş koşullu bir güncellemedir: "durum hâlâ SAĞLAYICIYA_GÖNDERİLDİ ise BAŞARILI yap" ([7.8](/orta-problemler/otel-rezervasyonu/)).
+- Her geçiş, değişmeyen bir **olay kaydı** olarak da yazılır: ne zaman, neden, kim. Sonradan "bu ödemeye ne oldu?" sorusu her zaman cevaplanabilir.
+
+### Belirsiz sonuçlar
+
+Sağlayıcı çağrısı zaman aşımına uğradığında ödeme ne başarılı ne başarısızdır: **belirsizdir**. Burada yapılabilecek en kötü şey, onu başarısız sayıp müşteriye "tekrar deneyin" demektir; senaryodaki çift çekimlerin bir kısmı böyle oldu.
+
+Doğru davranış:
+
+1. Ödeme **BELİRSİZ** olarak işaretlenir; müşteriye "ödemeniz kontrol ediliyor" denir.
+2. Bir arka plan işi sağlayıcıya ödeme kimliğiyle **sorar**: "bu ödeme ne oldu?" Gerekirse birkaç kez, artan aralıklarla ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+3. Sağlayıcının **webhook** bildirimi geldiğinde de aynı geçiş yapılır. Hangisi önce gelirse durumu belirler; ikincisi koşullu güncelleme nedeniyle etkisiz kalır.
+4. Belirli bir süre sonra hâlâ belirsiz olan ödemeler insan incelemesine düşer.
+
+Webhook'lar imzalıdır ve imza doğrulanmadan işlenmez; aksi halde herkes "bu ödeme başarılı" diye sahte bir bildirim gönderebilir.
+
+### Çift taraflı kayıt defteri
+
+Senaryodaki 4.312,07 TL'lik fark, bakiyelerin doğrudan güncellendiği bir modelin sonucudur: `kahveci_bakiye = kahveci_bakiye + 70`. Bir güncelleme kaybolursa, iki kez yapılırsa ya da bir hata yanlış hesaba yazarsa, geriye bunu fark ettirecek hiçbir iz kalmaz.
+
+Muhasebenin yüzyıllardır kullandığı yöntem **çift taraflı kayıttır**: her para hareketi en az iki kayıttan oluşur; bir hesaptan çıkan, başka bir hesaba girer. Bir işlemin kayıtlarının toplamı **her zaman sıfırdır**.
+
+<Hesap title="87,50 TL'lik bir siparişin kayıtları">
+1. Müşteri 87,50 TL öder. Sağlayıcı ücreti %2 (1,75 TL), Fincan komisyonu %10 (8,75 TL).
+2. Kayıtlar, kuruş cinsinden ve tek bir işlemde:
+   - `musteri_tahsilat`: **−8.750**
+   - `saglayici_ucret`: **+175**
+   - `fincan_komisyon`: **+875**
+   - `kahveci_moda`: **+7.700**
+3. Toplam: −8.750 + 175 + 875 + 7.700 = **0**. Toplamı sıfır olmayan bir işlem veritabanına yazılamaz.
+4. Bir kahvecinin bakiyesi, o hesabın bütün kayıtlarının toplamıdır. Bakiye hiçbir yerde "güncellenmez"; her zaman kayıtlardan **hesaplanır** (hızlı okumak için tutulan özet bakiye, kayıtlardan yeniden üretilebilir).
+5. Yanlış bir kayıt silinmez ya da değiştirilmez; onu tersine çeviren yeni bir işlem eklenir. Geçmiş her zaman olduğu gibi kalır.
+</Hesap>
+
+Bu yapı, event sourcing'in muhasebedeki karşılığıdır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)): durum, değişmeyen olayların toplamıdır.
+
+### Kahvecilere para aktarımı
+
+Hafta sonunda her kahvecinin hesabındaki bakiye bankası aracılığıyla aktarılır. Bu da para hareketidir ve aynı kurallar geçerlidir: her aktarımın tekrar anahtarı vardır (kahveci + dönem); aktarım başlamadan önce defterde "aktarılıyor" kaydı, banka onayından sonra "aktarıldı" kaydı yazılır; başarısız aktarımlar bakiyeye geri döner. Aynı dönem için ikinci bir aktarım, anahtar nedeniyle başlatılamaz.
+
+### Mutabakat
+
+Ne kadar dikkatli tasarlanırsa tasarlansın, iki ayrı sistemin (Fincan ve sağlayıcı, Fincan ve banka) kayıtları zamanla ayrışabilir: kaybolan bir webhook, elle yapılmış bir iade, sağlayıcı tarafındaki bir düzeltme. **Mutabakat**, her gece sağlayıcının ve bankanın raporlarını Fincan'ın defteriyle **satır satır** karşılaştıran bir toplu iştir:
+
+- Her iki tarafta da olan ve tutan kayıtlar: tamam.
+- Sağlayıcıda var, Fincan'da yok: örneğin belirsiz kalmış ve hiç çözülmemiş bir ödeme. Otomatik olarak düzeltilir ya da incelemeye düşer.
+- Fincan'da var, sağlayıcıda yok: Fincan başarılı saymış ama para hiç gelmemiş. Ciddi bir uyarıdır.
+- Tutarlar farklı: kur, ücret ya da yuvarlama farkları.
+
+Mutabakat, bir ödeme sisteminin "doğru çalışıyorum" iddiasının **kanıtıdır**. Senaryodaki fark, mutabakat olsaydı ilk gece ortaya çıkardı.
+
+## 7. Darboğazlar ve takaslar
+
+- **Sağlayıcı bağımlılığı:** sağlayıcı çökerse ödeme alınamaz. Birden fazla sağlayıcıyla çalışmak ve sağlayıcılar arası geçiş mümkündür, ama her sağlayıcı ayrı entegrasyon ve mutabakat demektir.
+- **Belirsiz ödemeler:** müşteri deneyimini kötüleştirir ("kontrol ediliyor"); ama yanlış bir "başarısız" demekten iyidir.
+- **Defterin büyümesi:** kayıtlar asla silinmez; eski dönemler arşivlenir, özet bakiyeler dönem kapanışlarında sabitlenir.
+- **Yaptığımız takaslar:** hızdan ve basitlikten verip doğruluk ve denetlenebilirlik aldık; kart bilgisini hiç tutmayarak esneklikten verip güvenlik riskini sağlayıcıya devrettik; anlık kesinlik yerine "belirsiz" durumunu ve sonradan çözmeyi kabul ettik.
+
+<Takas title="Para bilgisini tutmanın yolları">
+| | Bakiye sütununu güncellemek | Çift taraflı defter |
+|---|---|---|
+| Basitlik | Çok basit | Daha fazla kayıt ve kural |
+| Hata fark etmek | Zor; iz kalmaz | Kolay; toplamlar sıfır olmalı |
+| Geçmiş | Kaybolur | Her hareket kalıcı |
+| Düzeltme | Değeri değiştir | Tersine çeviren yeni kayıt |
+| Denetim | Neredeyse imkânsız | Doğal |
+| Uygun yer | Para dışı sayaçlar | Para taşıyan her şey |
+</Takas>
+
+<Zihin title="noter ve çift kayıt defteri">
+Bir kahve dükkânının sahibi gibi düşün: kasaya giren her para için defterin bir sayfasına "kasaya 87,50 geldi", karşı sayfasına "satıştan 87,50" yazarsın. İki sayfanın toplamı hep eşittir; eşit değilse bir yerde hata vardır ve hangi satırda olduğunu bulabilirsin. Yanlış yazdığın bir satırı silgiyle silmezsin; altına "düzeltme: −87,50" yazarsın. Defter, dükkânın bütün geçmişini anlatır.
+
+Bir ödeme isteği ise noterde imzalanan bir senet gibidir: her senedin bir numarası vardır (tekrar anahtarı). Aynı numaralı senet ikinci kez getirilirse noter yeni bir senet düzenlemez, "bu zaten imzalandı" der ve ilkinin kopyasını verir.
+
+Ay sonunda bankadan gelen hesap dökümünü defterinle satır satır karşılaştırırsın (mutabakat). Uyuşmayan her satır bir sorudur.
+</Zihin>
+
+<Tuzak>
+**Zaman aşımını başarısızlık saymak.** Cevap gelmemesi ödemenin olmadığı anlamına gelmez. Belirsiz olarak işaretle, sağlayıcıya sor, sonuç netleşmeden müşteriye "tekrar dene" deme.
+
+**Tekrar anahtarı olmadan yeniden denemek.** Ağ yeniden denemeleri, kullanıcının çift tıklaması ve servis yeniden başlatmaları çift çekime dönüşür.
+
+**Parayı ondalıklı sayılarla tutmak.** Yuvarlama hataları birikir ve açıklanamayan farklar doğurur. Tutarları en küçük birimde (kuruş) tam sayı olarak sakla.
+
+**Bakiyeyi doğrudan güncellemek ve kayıtları değiştirmek.** Hatalar iz bırakmaz ve geçmiş kaybolur. Çift taraflı, değişmeyen kayıtlar kullan.
+
+**Mutabakat yapmamak.** İki sistemin kayıtları ayrışır; bunu ancak düzenli karşılaştırma fark ettirir.
+</Tuzak>
+
+<KendiniSina soru="Ödeme servisi sağlayıcıyı çağırdı ve tam o anda çöktü. Yeniden başladığında ne yapar?">
+Ödeme, sağlayıcı çağrılmadan önce 'sağlayıcıya gönderildi' durumunda veritabanına yazılmış olduğu için servis yeniden başladığında bu durumda takılı kalmış ödemeleri bulur. Her biri için sağlayıcıya ödeme kimliğiyle sorar. Sağlayıcı ödemeyi işlemişse başarılı ya da başarısız sonucunu yazar; hiç almamışsa aynı tekrar anahtarıyla güvenle yeniden gönderir. Çekim iki kez yapılmaz, çünkü sağlayıcı aynı anahtarla gelen ikinci isteği yeni bir çekim olarak işlemez.
+</KendiniSina>
+
+<KendiniSina soru="Bir siparişin 20 TL'si iade ediliyor. Defterde neler olur?">
+Hiçbir eski kayıt değiştirilmez. İade için yeni bir işlem eklenir ve kayıtları yine sıfıra toplanır: kahvecinin hesabından ve gerekiyorsa komisyon hesabından ilgili paylar düşülür, müşteriye geri ödenecek tutar iade hesabına yazılır. Sağlayıcı ücreti iade edilmiyorsa bu da ayrı bir kayıtla görünür. Böylece hem orijinal ödeme hem de iade defterde ayrı ayrı izlenebilir ve kahvecinin bakiyesi kayıtların toplamından doğru hesaplanır.
+</KendiniSina>
+
+<KendiniSina soru="Mutabakat, sağlayıcının başarılı dediği ama Fincan'ın 'belirsiz' olarak bıraktığı 12 ödeme buldu. Ne yaparsın?">
+Bu ödemelerin parası gerçekten alınmış ama Fincan bunu kaydetmemiş; büyük ihtimalle webhook'lar kaybolmuş ve sorgulama işi başarısız olmuş. Her ödemeyi sağlayıcının kaydına göre başarılı durumuna geçiririm, defterdeki ilgili kayıtları oluşturur ve siparişleri karşılayıp karşılamadığımızı kontrol ederim; karşılanmamışsa müşteriye ya iade ya da sipariş seçeneği sunarım. Ardından sorgulama işinin neden başarısız olduğunu ve webhook'ların neden kaybolduğunu araştırır, bu durumu yakalayan bir alarm eklerim.
+</KendiniSina>
+
+<Ozet>
+- Ödeme sisteminde ölçek küçük, **doğruluk** zordur; güçlü işlem garantileri olan bir SQL veritabanı.
+- Kart bilgisi sisteme hiç girmez; sağlayıcıdan bir **belirteç** alınır.
+- Her katmanda **tekrar anahtarı**: istemciden servise, servisten sağlayıcıya; tekil sütun eşzamanlı tekrarları engeller.
+- Ödeme bir **durum makinesidir**: önce kaydet, sonra çağır; geçişler koşullu ve tek yönlü, her geçiş bir olay kaydı.
+- Zaman aşımı **belirsizdir**: sorgula, webhook'u bekle, başarısız sayma.
+- **Çift taraflı defter**: her işlemin kayıtları sıfıra toplanır, bakiyeler kayıtlardan hesaplanır, düzeltmeler yeni kayıttır.
+- Tutarlar **kuruş cinsinden tam sayı**.
+- **Mutabakat**, sağlayıcı ve banka raporlarını defterle her gece karşılaştırır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir ödeme isteği ağ hatası yüzünden yeniden gönderilirse, müşteriden iki kez para çekilmesini nasıl önlersin?"**
+
+"Her ödeme isteğine istemcinin ürettiği bir tekrar anahtarı eklerim ve yeniden denemelerde aynı anahtarı gönderirim. Sunucu bu anahtarı tekil olarak saklar; aynı anahtarla gelen ikinci istek yeni bir ödeme başlatmaz, ilkinin sonucunu döner. Ödeme sağlayıcısını çağırırken de kendi ödeme kimliğimi tekrar anahtarı olarak gönderirim ki sağlayıcı da aynı ödemeyi iki kez çekmesin."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Ödeme sağlayıcısından zaman aşımı aldın. Ödemenin durumu nedir ve ne yaparsın?"**
+
+"Durum bilinmiyor; ödeme sağlayıcıda gerçekleşmiş de olabilir, hiç ulaşmamış da. Ödemeyi belirsiz olarak işaretler ve müşteriye kontrol edildiğini söylerim, başarısız demem. Bir arka plan işi sağlayıcıya ödeme kimliğiyle artan aralıklarla sorar; sağlayıcının imzalı webhook bildirimi de gelirse aynı geçişi yapar. Durum geçişleri koşullu olduğu için hangisi önce gelirse o geçerli olur. Belirli bir süre sonra hâlâ belirsiz olanlar insan incelemesine düşer ve her gece mutabakat bu tür ödemeleri ayrıca yakalar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ödeme sisteminin doğru çalıştığından nasıl emin olursun?"**
+
+"Tasarımda doğruluğu yapıya gömerim: tekrar anahtarları, tek yönlü ve koşullu durum geçişleri, toplamı sıfır olmak zorunda olan çift taraflı defter kayıtları ve veritabanı kısıtları. Ama asıl güvence ölçümdür: her gece sağlayıcının ve bankanın raporlarını defterle satır satır karşılaştıran bir mutabakat çalıştırır, her uyuşmazlığı sınıflandırıp ya otomatik düzeltir ya da incelemeye yollarım. Uyuşmazlık sayısını, belirsiz kalan ödemeleri ve belirsizden çıkış süresini alarmlı metrikler olarak izlerim. Defterin bütünlüğünü, örneğin bütün hesapların toplamının sıfır olduğunu düzenli olarak doğrularım. Değişiklikleri bu ölçülere göre kademeli yayar, her kod değişikliğinde çift çekim ve kayıp para senaryolarını özel testlerle denerim."
+</Mulakat>
+
+<Gezinti ders="odeme-sistemi" />

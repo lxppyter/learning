@@ -1,0 +1,167 @@
+export const metadata = {
+  title: "8.9 Dağıtık işlemler, 2PC ve Spanner",
+  description: "Birden çok parçaya ya da veritabanına dokunan bir işlemin ya hep ya hiç olması: iki aşamalı commit (2PC), koordinatör çöktüğünde takılan katılımcılar, kilitlerin bedeli, koordinatörü consensus ile kopyalamak; Spanner'ın sınırlı belirsizlikli saatlerle küresel sıralama yapması ve dağıtık işlemlerden kaçınma yolları.",
+};
+
+<Baslik
+  ders="dagitik-islemler"
+  lead="Tek bir veritabanında bir işlem ya hep ya hiç olur; ACID bunu sağlar. Ama veri parçalara bölündüğünde ya da iki ayrı servise dağıldığında, 'A hesabından düş, B hesabına ekle' işlemi iki farklı makinede yapılır. Biri başarılı olup diğeri başarısız olursa para ya kaybolur ya da yoktan var olur. Bu ders, birden çok makineye yayılan bir işlemi atomik yapmanın klasik yolunu ve bedelini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın kahveci bakiyeleri, kahveci kimliğine göre dört parçaya bölünmüş bir veritabanında tutuluyordu ([4.5](/veri-katmani/partitioning-ve-sharding/)). Kahveciler arasında kahve çekirdeği takası başladığında yeni bir işlem gerekti: Moda Kahve Evi'nin bakiyesinden 500 TL düş, Kadıköy Kavurma'nın bakiyesine 500 TL ekle. İki kahveci farklı parçalardaydı.
+
+İlk sürüm iki ayrı yazma yapıyordu. Bir gün düşme başarılı oldu, ama ekleme yapılırken ikinci parça yeniden başlıyordu. 500 TL kayboldu. Ekip yazma sırasını değiştirdi: önce ekle, sonra düş. Bu sefer düşme başarısız olduğunda 500 TL yoktan var oldu.
+</Senaryo>
+
+## Atomik commit problemi
+
+Bir işlem birden çok **katılımcıya** (parçaya, veritabanına) dokunuyorsa, ya **hepsi** commit etmeli ya da **hiçbiri**. Bu, consensus'un özel bir biçimidir: katılımcılar "commit" ya da "abort" kararında anlaşmalıdır. Ama bir farkı vardır: consensus'ta çoğunluğun kararı yeter; atomik commit'te katılımcılardan **biri bile** "yapamam" derse sonuç abort olmalıdır.
+
+## İki aşamalı commit (2PC)
+
+2PC'de bir **koordinatör** vardır (genellikle işlemi başlatan uygulama sunucusu ya da veritabanının bir bileşeni).
+
+**1. Aşama: hazırlan.**
+
+1. Koordinatör her katılımcıya işlemin kendi payını yaptırır (düşme, ekleme) ve sonra "**hazırlan**" der.
+2. Her katılımcı işlemi commit edebileceğinden emin olur: kısıtları kontrol eder, değişiklikleri ve kilitleri **diske yazar**. Sonra "**evet**" der. Bu bir **sözdür**: katılımcı, çökse ve yeniden başlasa bile, artık koordinatörün kararını beklemek ve ne derse onu yapmak zorundadır. Kendi başına abort edemez.
+3. Bir katılımcı hazırlanamazsa "**hayır**" der.
+
+**2. Aşama: karar.**
+
+4. Bütün katılımcılar "evet" dediyse koordinatör **commit** kararını kendi diskine yazar; bu an işlemin gerçekten commit olduğu andır. Biri bile "hayır" dediyse ya da cevap vermediyse karar **abort**'tur.
+5. Koordinatör kararı katılımcılara gönderir; onlar uygular ve kilitlerini bırakır. Koordinatör, bir katılımcıya ulaşamazsa ulaşana kadar dener.
+
+<Diyagram
+  baslik="İki aşamalı [commit]"
+  ipucu="önce herkesten söz al, sonra kararı bildir"
+  kutular={[
+    { id: "uyg", ad: "Uygulama", tur: "istemci", x: 0, y: 1 },
+    { id: "koor", ad: "Koordinatör", alt: "kararı diske yazar", tur: "sunucu", x: 1.2, y: 1 },
+    { id: "p1", ad: "Parça 1", alt: "Moda: −500", tur: "veri", x: 2.8, y: 0.2 },
+    { id: "p2", ad: "Parça 3", alt: "Kadıköy: +500", tur: "veri", x: 2.8, y: 1.8 },
+  ]}
+  oklar={[
+    { den: "uyg", e: "koor", etiket: "işlem", cift: true },
+    { den: "koor", e: "p1", etiket: "hazırlan, commit", cift: true },
+    { den: "koor", e: "p2", etiket: "hazırlan, commit", cift: true },
+  ]}
+  vurgu={["koor"]}
+  aciklama="Koordinatör iki parçadan da hazır olduklarına dair söz alır; ikisi de değişiklikleri ve kilitleri diske yazıp 'evet' der. Koordinatör commit kararını kendi diskine yazar ve parçalara bildirir. Parçalar ancak bu karardan sonra değişiklikleri görünür yapar ve kilitlerini bırakır."
+/>
+
+## 2PC'nin zayıf noktası: takılan katılımcılar
+
+2PC doğrudur: hiçbir zaman bir katılımcı commit ederken diğeri abort etmez. Ama bir sorunu vardır. Bir katılımcı "evet" dedikten sonra koordinatör **çökerse**, katılımcı ne yapacağını bilemez:
+
+- Commit edemez: belki başka bir katılımcı "hayır" demiştir ve karar abort'tur.
+- Abort edemez: belki koordinatör commit kararını diske yazmıştır ve diğer katılımcılar commit etmiştir.
+
+Katılımcı **beklemek** zorundadır ve beklerken işlemin dokunduğu satırların **kilitlerini tutar**. Koordinatör saatlerce geri gelmezse, o satırlara dokunmak isteyen her işlem de bekler. 2PC bu yüzden "engelleyici" bir protokoldür: tek bir düğümün çöküşü, başka düğümlerdeki verileri kilitli bırakabilir.
+
+<Hesap title="2PC'nin bedeli">
+1. Tek parçalı bir işlem: 1 disk yazması (commit kaydı), ~**1 ms**.
+2. 2PC, iki katılımcı: hazırlan mesajı + katılımcıların diske yazması + evet cevabı + koordinatörün kararı diske yazması + commit mesajı + katılımcıların uygulaması. En az **2 gidiş dönüş** ve **3 sıralı disk yazması**: aynı veri merkezinde ~**3-5 ms**.
+3. Kilitler bütün bu süre boyunca tutulur. Bir kahvecinin bakiyesi tek parçalı işlemlerde 1 ms, dağıtık işlemlerde 5 ms kilitli kalır: aynı satır üzerinde saniyede yapılabilecek işlem sayısı **beşte birine** iner.
+4. Katılımcılar farklı bölgelerdeyse gidiş dönüş 50 ms: işlem başına **100 ms+** kilit.
+5. Koordinatör çökerse kilitler, koordinatör geri gelene kadar tutulur: saniyeler, dakikalar, kötü bir günde saatler.
+</Hesap>
+
+## Koordinatörü kopyalamak
+
+Engelleme sorununun pratik çözümü, koordinatörün kendisini tek bir makine olmaktan çıkarmaktır. Koordinatörün kararı (commit ya da abort) bir **consensus grubuna** yazılır ([8.7](/dagitik-sistemler/raft/)); bir koordinatör düğümü çökerse grubun yeni lideri kararı bilir ve işlemi tamamlar. Benzer şekilde her katılımcı da kendi içinde bir consensus grubudur; "hazırım" sözü tek bir diske değil, grubun çoğunluğuna yazılır.
+
+Bu, 2PC'yi kaldırmaz; 2PC'nin her adımını **yüksek erişilebilir** bileşenler üzerinde çalıştırır. Modern dağıtık SQL veritabanları bu şekilde çalışır.
+
+## Spanner: küresel işlemler ve saatler
+
+Dağıtık işlemlerin bir sorunu daha vardır: **sıra**. Dünyanın farklı yerlerindeki parçalarda commit edilen işlemlerin hangisinin önce olduğu nasıl belirlenir? Tutarlı bir anlık görüntüden okumak (örneğin "saat 12:00:00 itibarıyla bütün bakiyeler") için her işlemin küresel bir zaman damgası olmalıdır. Ama makinelerin saatleri birbirinden farklıdır ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+Google'ın küresel veritabanı **Spanner** bunu ilginç bir yolla çözer. Her veri merkezinde GPS alıcıları ve atom saatleri vardır ve saat servisi bir zaman yerine bir **aralık** döner: "şu an, kesin olarak 12:00:00,003 ile 12:00:00,010 arasında." Belirsizlik birkaç milisaniyedir.
+
+Bir işlem commit edilirken:
+
+1. Koordinatör işleme, aralığın **üst sınırı** kadar bir zaman damgası verir (s).
+2. Sonra **bekler**: saat servisinin aralığının **alt sınırı** s'yi geçene kadar. Bu bekleme belirsizlik kadardır, ortalama birkaç milisaniye.
+3. Ancak bundan sonra commit'i görünür yapar ve istemciye cevap verir.
+
+Bu bekleme sayesinde, bir işlem commit edildikten sonra başlayan **her** işlem, dünyanın neresinde olursa olsun, daha büyük bir zaman damgası alır. Zaman damgalarının sırası, işlemlerin gerçek sırasıyla aynıdır; bu, doğrusallaştırılabilir küresel bir sıradır ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)). Ve herhangi bir zaman damgasında, hiçbir kilit almadan tutarlı bir anlık görüntüden okumak mümkün olur.
+
+Ders şudur: saat belirsizliği **ortadan kaldırılamaz**, ama **sınırlanabilir ve beklenebilir**. Belirsizlik ne kadar küçükse bekleme o kadar kısadır; Spanner'ın özel donanımı tam olarak bu belirsizliği küçültmek içindir.
+
+## Dağıtık işlemden kaçınmak
+
+Dağıtık işlemler pahalı ve karmaşıktır. Tasarımda çoğu zaman önce bunlardan kaçınmanın yolları aranır:
+
+- **Veriyi birlikte tutmak:** birlikte değişen veriler aynı parçaya konur. Kahvecinin bakiyesi ve hareketleri aynı kahveci kimliğiyle bölünürse, bir kahvecinin kendi işlemleri hep tek parçalıdır ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+- **Saga:** işlemi, her biri tek bir yerde atomik olan adımlara böler; bir adım başarısız olursa önceki adımlar **telafi** işlemleriyle geri alınır ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)). Atomiklikten verip erişilebilirlik ve gevşek bağlılık kazanır; arada tutarsız ara durumlar görünür.
+- **Defter ve olaylar:** para hareketi iki bakiyeyi güncellemek yerine tek bir defter kaydı olarak yazılır; bakiyeler bu kayıtlardan türetilir ([7.11](/orta-problemler/odeme-sistemi/)). Tek bir yazma, doğal olarak atomiktir.
+- **Outbox:** bir veritabanına yazıp bir kuyruğa mesaj göndermek gerekiyorsa, mesaj aynı veritabanı işleminde bir "giden kutusu" tablosuna yazılır ve ayrı bir süreç onu kuyruğa aktarır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+
+<Takas title="Birden çok yere dokunan işlemler">
+| | 2PC | Saga | Veriyi birlikte tutmak |
+|---|---|---|---|
+| Atomiklik | Tam | Yok; telafi ile sonradan geri alma | Tam (tek parça) |
+| Ara durumlar görünür mü | Hayır | Evet | Hayır |
+| Kilit ve gecikme | Uzun kilitler, çok gidiş dönüş | Kısa yerel işlemler | Tek parça kadar |
+| Arıza davranışı | Koordinatör kopyalanmazsa takılır | Adım adım ilerler, telafiler tasarlanmalı | Basit |
+| Uygun yer | Aynı veritabanının parçaları arası | Servisler arası iş süreçleri | Birlikte değişen veriler |
+</Takas>
+
+<Zihin title="düğün nikâhı">
+Nikâh memuru iki adaya sırayla sorar: "Kabul ediyor musun?" (hazırlan). İkisi de "evet" derse, memur nikâhı deftere yazar ve ilan eder (commit). Biri "hayır" derse nikâh kıyılmaz (abort).
+
+Bir aday "evet" dedikten sonra fikrini değiştiremez; sözünü vermiştir ve memurun ilanını beklemek zorundadır. Memur tam o anda bayılırsa, adaylar ne evli ne bekâr olduklarını bilir; salondan da çıkamazlar (takılan katılımcılar). Bu yüzden büyük törenlerde memurun yanında, defteri gören ve onun yerine ilanı yapabilecek bir yardımcı bulunur (koordinatörü kopyalamak).
+</Zihin>
+
+<Tuzak>
+**İki ayrı yazmayı sırayla yapıp atomik sanmak.** Aradaki her arıza para kaybına ya da yoktan para yaratmaya yol açar. Ya gerçek bir dağıtık işlem kullan ya da işlemi tek bir yazmaya indir.
+
+**2PC koordinatörünü tek bir makine bırakmak.** Koordinatör çökerse katılımcılar kilitleri tutarak bekler ve ilgili veriler kullanılamaz hale gelir.
+
+**Her şeyi dağıtık işlemle çözmek.** Dağıtık işlemler kilit sürelerini ve gecikmeyi katlar. Önce veriyi birlikte tutmayı, tek kayıtlı defteri ya da saga'yı düşün.
+
+**Duvar saatlerini parçalar arası sıra için kullanmak.** Saatler arasındaki farklar işlemlerin sırasını karıştırır. Sıra gerekiyorsa mantıksal sayaçlar ya da sınırlı belirsizlikli saatlerle bekleme kullan.
+</Tuzak>
+
+<KendiniSina soru="2PC'de bir katılımcı 'evet' dedikten sonra neden kendi başına abort edemez?">
+'Evet' demek, katılımcının koordinatörün kararına uyacağına dair bir sözdür. Koordinatör tam o sırada bütün katılımcılardan 'evet' almış, commit kararını diske yazmış ve bazı katılımcılara bildirmiş olabilir. Katılımcı kendi başına abort ederse, bir parça commit edip diğeri abort etmiş olur ve atomiklik bozulur. Bu yüzden katılımcı, kararı koordinatörden ya da onun kopyasından öğrenene kadar beklemek ve kilitlerini tutmak zorundadır.
+</KendiniSina>
+
+<KendiniSina soru="Senaryodaki kahveciler arası takası, dağıtık işlem kullanmadan nasıl tasarlarsın?">
+Takası iki bakiyenin ayrı ayrı güncellenmesi yerine tek bir defter kaydı olarak yazarım: 'Moda Kahve Evi'nden Kadıköy Kavurma'ya 500 TL, takas kimliği şu.' Bu kayıt tek bir yerde, tek bir yazmayla atomik olarak oluşur. Kahvecilerin bakiyeleri bu kayıtlardan türetilir; bakiyeyi parçalarda tutmak gerekiyorsa, kayıtlar bir olay akışıyla her iki parçaya tekrar edilebilir şekilde uygulanır. Bakiye yetersizliği gibi bir kontrol gerekiyorsa, önce gönderen kahvecinin parçasında tutar ayrılır, ardından takas kaydı yazılır ve başarısızlıkta ayrılan tutar telafiyle serbest bırakılır.
+</KendiniSina>
+
+<KendiniSina soru="Spanner neden commit'ten önce birkaç milisaniye bekler?">
+Saatler kesin değildir; saat servisi gerçek zamanın içinde bulunduğu bir aralık döner. İşleme aralığın üst sınırı kadar bir zaman damgası verildikten sonra, aralığın alt sınırı bu damgayı geçene kadar beklemek, damganın gerçek zamanda kesinlikle geçmişte kaldığını garanti eder. Böylece bu işlem görünür olduktan sonra başlayan her işlem, dünyanın neresinde olursa olsun, daha büyük bir zaman damgası alır ve zaman damgalarının sırası gerçek sırayla aynı olur. Bekleme süresi saat belirsizliği kadardır; bu yüzden belirsizliği küçültmek doğrudan gecikmeyi küçültür.
+</KendiniSina>
+
+<Ozet>
+- Birden çok katılımcıya dokunan bir işlem ya **hep ya hiç** olmalıdır: **atomik commit**.
+- **2PC**: önce herkesten "hazırım" sözü al, sonra kararı diske yaz ve bildir. Doğrudur ama **engelleyicidir**.
+- Koordinatör çökerse katılımcılar **kilitleri tutarak bekler**; çözüm koordinatörü ve katılımcıları **consensus gruplarıyla** kopyalamaktır.
+- 2PC gidiş dönüşleri ve kilit sürelerini artırır; sıcak satırlarda kapasiteyi düşürür.
+- **Spanner**, sınırlı belirsizlikli saatler ve commit öncesi **bekleme** ile küresel, gerçek zamanla uyumlu bir sıra kurar.
+- Önce dağıtık işlemden **kaçınmayı** düşün: veriyi birlikte tutmak, tek kayıtlı defter, saga, outbox.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"İki aşamalı commit nedir?"**
+
+"Birden çok veritabanına ya da parçaya dokunan bir işlemin ya hepsinde ya hiçbirinde gerçekleşmesini sağlayan bir protokoldür. İlk aşamada koordinatör her katılımcıya işlemi commit etmeye hazır olup olmadıklarını sorar; katılımcılar değişiklikleri diske yazıp evet ya da hayır der. Hepsi evet derse koordinatör commit kararını verir ve bildirir; biri bile hayır derse işlem geri alınır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"2PC'nin en büyük sorunu nedir ve nasıl hafifletilir?"**
+
+"Katılımcılar evet dedikten sonra koordinatörün kararını beklemek zorundadır. Koordinatör bu noktada çökerse katılımcılar commit mi abort mu edeceklerini bilemez ve işlemin dokunduğu satırların kilitlerini tutarak beklerler; o satırlara dokunmak isteyen başka işlemler de takılır. Bunu hafifletmek için koordinatörün kararını tek bir makineye değil, bir consensus grubuna yazarım; bir düğüm çökerse grubun yeni lideri kararı bilir ve işlemi tamamlar. Ayrıca dağıtık işlemleri kısa tutar, mümkün olduğunda veriyi tek parçada birlikte tutarak hiç ihtiyaç duymamaya çalışırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Mikro servisler arasında bir sipariş akışında 2PC mi, saga mı kullanırsın?"**
+
+"Servisler arasında genellikle saga seçerim. 2PC, bütün servislerin aynı protokolü desteklemesini, işlem boyunca kilit tutmasını ve koordinatöre sıkı bağlanmasını gerektirir; bir servisin yavaşlığı ya da arızası diğerlerini kilitli bırakır ve servislerin bağımsız ölçeklenmesini zorlaştırır. Saga'da her adım kendi servisinde yerel ve atomik bir işlemdir; bir adım başarısız olursa önceki adımları telafi işlemleriyle geri alırım. Bunun bedeli, ara durumların görünür olması ve her adımın tekrar edilebilir, her telafinin tasarlanmış olması gerekliliğidir. Kullanıcıya ara durumları 'sipariş onay bekliyor' gibi açık durumlarla gösteririm. Aynı veritabanının parçaları arasında ise, veritabanının kendi kopyalanmış koordinatörlü dağıtık işlemlerini kullanmak çoğu zaman en doğru seçimdir."
+</Mulakat>
+
+<Gezinti ders="dagitik-islemler" />

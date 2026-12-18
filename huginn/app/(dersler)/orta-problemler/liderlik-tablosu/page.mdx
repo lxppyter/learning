@@ -1,0 +1,223 @@
+export const metadata = {
+  title: "7.12 Liderlik tablosu",
+  description: "Milyonlarca oyuncunun puanını anlık sıralayan bir tablo tasarlamak: SQL'de sıra hesaplamanın neden yavaşladığı, sıralı küme (sorted set) ile ilk 10'u ve bir oyuncunun sırasını hızlıca bulmak, eşit puanlar, dönemlik tablolar, arkadaş tabloları, tek düğüme sığmayan tablolar ve kalıcı kayıtla bellek içi yapıyı birlikte kullanmak.",
+};
+
+<Baslik
+  ders="liderlik-tablosu"
+  lead="Liderlik tablosu basit görünen bir sorudur: kim birinci, ben kaçıncıyım? İlk sorunun cevabı kolaydır. İkincisi, yani milyonlarca oyuncu arasında 'sen 48.213'üncüsün' demek ve bunu her puan değişikliğinde anlık güncel tutmak, sıradan bir veritabanı sorgusunun çok ötesinde bir yapı ister."
+/>
+
+<Senaryo>
+Fincan, sadakati artırmak için bir aylık "Kahve Maratonu" başlattı: her siparişte puan kazanılıyor, ay sonunda ilk 100 kişi ödül alıyordu. Uygulamada iki şey gösteriliyordu: ilk 10 ve "sen kaçıncısın?".
+
+İlk sürüm sıra numarasını SQL'de hesaplıyordu: "benden yüksek puanı olan kaç kişi var?" 50.000 katılımcıyla bu 20 ms sürdü. Kampanya duyurusundan sonra katılımcı sayısı **3 milyona** çıktı. Her sıra sorgusu milyonlarca satırı saymaya başladı: 1,5 saniye. Sabah yoğunluğunda saniyede 2.000 kişi kendi sırasına bakınca veritabanı ödemelerle birlikte durma noktasına geldi.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Bir oyuncunun puanı arttığında tablo **anında** güncellenir.
+- **İlk 10** gösterilir.
+- Bir oyuncu **kendi sırasını** ve etrafındaki oyuncuları görür ("sen 48.213'üncüsün; bir üstündeki şu, bir altındaki bu").
+- **Dönemlik** tablolar: bu ay, bu hafta, bugün. Ayrıca **arkadaşlar arası** tablo.
+
+**Fonksiyonel olmayan:**
+
+- **3 milyon** aktif oyuncu (büyüme payıyla 25 milyon).
+- Sıra ve ilk 10 sorguları **10 ms**'nin altında.
+- Puan güncellemeleri birkaç saniye içinde sıralamaya yansımalı.
+- Puanlar **kaybolmamalı**: ay sonunda ödül dağıtılacak.
+
+## 2. Kabaca hesap
+
+<Hesap title="Okumalar, yazmalar ve bellek">
+1. **3 milyon** oyuncu, günde ortalama **2** sipariş: günde **6 milyon** puan güncellemesi, ortalama saniyede ~70, sabah tepesinde **500**.
+2. Okumalar: kullanıcılar uygulamayı açtıkça ilk 10'a ve kendi sıralarına bakar: tepe anda saniyede **2.000-5.000**.
+3. Bellek: oyuncu başına kimlik (~16 bayt) + puan (8 bayt) + sıralı yapının ek yükü (~40-60 bayt): ~**80 bayt**. 3 milyon × 80 = **240 MB**; 25 milyonda bile **2 GB**.
+4. Bir oyuncunun sırasını SQL'de "benden yüksek kaç kişi" diye sormak, indeks olsa bile sıranın büyüklüğü kadar kayıt saymak demektir: sondaki oyuncu için **3 milyon** kayıt. Sıralı küme ise sırayı **log n** adımda bulur: 3 milyon için yaklaşık **22** adım.
+5. Sonuç: bütün tablo **tek bir makinenin belleğine** sığar; asıl kazanç doğru veri yapısındadır.
+</Hesap>
+
+## 3. API
+
+```
+POST /puan   { oyuncu_id, eklenen_puan, olay_id }
+      → 200 { yeni_puan, sira }
+GET  /tablo/ilk?n=10&donem=2026-12
+      → 200 [{ oyuncu, puan, sira }]
+GET  /tablo/oyuncu/{id}?cevre=2&donem=2026-12
+      → 200 { sira, puan, ustler, altlar }
+```
+
+`olay_id`, puanı kazandıran siparişin kimliğidir; aynı sipariş için gelen tekrar eden istekler puanı iki kez eklemez ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+## 4. Veri modeli
+
+```
+kalıcı (SQL)      puan_olaylari: olay_id (tekil), oyuncu_id, donem, puan, zaman
+                  toplamlar:     oyuncu_id, donem, toplam_puan
+
+bellekte          tablo:2026-12   sıralı küme  { oyuncu_id → puan }
+                  tablo:2026-W51  sıralı küme
+                  tablo:2026-12-18 sıralı küme
+```
+
+İki katman var ve görevleri farklı: **SQL** puanların kalıcı ve denetlenebilir kaydıdır (ay sonunda ödül buna göre dağıtılır); **bellekteki sıralı küme** hızlı sıralama içindir ve SQL'den her zaman yeniden kurulabilir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Kalıcı kayıt ve bellek içi sıralama"
+  ipucu="önce kaydet, sonra sırala"
+  kutular={[
+    { id: "sip", ad: "Sipariş servisi", tur: "sunucu", x: 0, y: 0 },
+    { id: "ps", ad: "Puan servisi", tur: "sunucu", x: 1, y: 0 },
+    { id: "sql", ad: "Puan olayları", alt: "SQL, kalıcı", tur: "veri", x: 2, y: 0 },
+    { id: "zset", ad: "Sıralı kümeler", alt: "ay, hafta, gün", tur: "cache", x: 2, y: 1.3 },
+    { id: "app", ad: "Fincan uygulaması", tur: "istemci", x: 0, y: 1.3 },
+    { id: "ts", ad: "Tablo servisi", tur: "sunucu", x: 1, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "sip", e: "ps", etiket: "olay" },
+    { den: "ps", e: "sql", etiket: "önce" },
+    { den: "ps", e: "zset", etiket: "sonra" },
+    { den: "app", e: "ts" },
+    { den: "ts", e: "zset", etiket: "sıra" },
+  ]}
+  vurgu={["zset"]}
+  aciklama="Sipariş tamamlandığında puan servisi olayı önce kalıcı olarak SQL'e yazar, sonra bellekteki sıralı kümelerde oyuncunun puanını artırır. Uygulama ilk 10'u ve oyuncunun sırasını tablo servisinden ister; tablo servisi bunları doğrudan sıralı kümelerden okur."
+/>
+
+## 6. Derinleşme
+
+### Sıralı küme
+
+**Sıralı küme** (sorted set), her öğenin bir puanı olduğu ve öğelerin puana göre sıralı tutulduğu bir yapıdır. İçeride genellikle iki parça vardır: öğeden puana hızlı erişim için bir hash tablosu ve öğeleri sıralı tutan, her düğümünde altındaki öğe sayısını bilen bir **atlamalı liste** (skip list) ya da dengeli ağaç. Bu sayılar sayesinde "bu öğe kaçıncı?" sorusu, öğeleri tek tek saymadan, ağacın yüksekliği kadar adımda cevaplanır.
+
+| İşlem | Ne yapar | Maliyet |
+|---|---|---|
+| Puan ekle / artır | Öğeyi yeni puanına göre yerleştirir | log n |
+| Sırası ne? | Öğenin sırasını verir | log n |
+| İlk k | En yüksek puanlı k öğe | log n + k |
+| Sıra aralığı | 48.211 ile 48.215 arası | log n + k |
+
+Bellek içi key-value depolarının çoğu bu yapıyı hazır sunar; "ilk 10", "oyuncu 42'nin sırası" ve "sırası 48.211-48.215 olanlar" tek komutlardır.
+
+### Önce kalıcı kayıt
+
+Sıralı küme bellektedir; düğüm yeniden başlarsa ya da bir hata kümeyi bozarsa puanlar kaybolmamalıdır. Bu yüzden puan önce SQL'e **olay olarak** yazılır (`olay_id` tekil olduğu için tekrarlar reddedilir), sonra kümede artırılır. Kümedeki artırma başarısız olursa olay SQL'de durur; bir arka plan işi SQL'deki toplamlarla kümeyi düzenli olarak karşılaştırır ve farkları düzeltir. Küme tamamen kaybolursa SQL'deki toplamlardan birkaç dakikada **yeniden kurulur**.
+
+Ay sonunda ödül dağıtılırken kümeye değil, SQL'deki kesin toplamlara bakılır. Küme hız içindir; SQL doğruluk içindir. Bu, [5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)'teki fikrin aynısıdır: olaylar gerçeğin kaynağıdır, sıralı küme onlardan türetilmiş bir görünümdür.
+
+### Eşit puanlar
+
+Puanlar tam sayı ve küçük aralıklı olduğunda binlerce oyuncu aynı puana sahip olur. Kim önde? Yaygın kural: aynı puana **önce ulaşan** önde olur. Bu, sıralama puanının içine zaman bilgisi katılarak yapılır:
+
+```
+siralama_puani = puan × 10^10 + (10^10 − ulaşma_zamanı_saniye_cinsinden_göreli)
+```
+
+Puanı yüksek olan önce gelir; eşitse daha **erken** ulaşanın ikinci kısmı daha büyüktür ve o önde olur. Bu bir kodlama hilesidir: iki ölçütü tek bir sayıya sıkıştırır, böylece yapının kendi sıralaması işi görür. Kullanıcıya gösterilen ise asıl puandır.
+
+Bazı ürünler eşit puanlılara **aynı sırayı** vermek ister ("üç kişi birlikte 5'inci"). O zaman sıra, "benden yüksek puanı olan kaç kişi var + 1" olarak hesaplanır; sıralı kümede bu da bir puan aralığı sayımıdır ve log n sürer.
+
+### Dönemlik ve arkadaş tabloları
+
+**Dönemler:** her dönem için ayrı bir küme tutulur (`tablo:2026-12`, `tablo:2026-W51`, `tablo:2026-12-18`); her puan olayı ilgili bütün kümelerde artırılır. Eski dönemlerin kümeleri bir süre sonra kalıcı bir anlık görüntü olarak saklanıp bellekten silinir. Günlük tabloların TTL'i olabilir.
+
+**Arkadaş tabloları:** her oyuncunun arkadaşları farklıdır; herkes için ayrı bir küme tutmak bellekte patlar. Arkadaş sayısı küçük olduğu için (birkaç yüz) bu tablo **okurken** hesaplanır: arkadaşların puanları tek bir toplu sorguyla küme ya da hash tablosundan alınır ve uygulamada sıralanır. 300 arkadaşı sıralamak mikrosaniyeler sürer.
+
+### Tek düğüme sığmazsa
+
+25 milyon oyuncu hâlâ tek bir düğüme sığar; okuma yükü de kopyalarla dağıtılır ([4.3](/veri-katmani/replikasyon/)). Ama yüz milyonlarca oyunculu küresel bir oyunda yazma yükü ya da bellek tek düğümü aşabilir. O zaman tablo bölünür; ama nasıl?
+
+- **Oyuncu kimliğine göre bölmek:** her parça bir grup oyuncuyu tutar. İlk 10, her parçanın ilk 10'unu alıp birleştirerek bulunur; kolaydır. Ama "sen kaçıncısın?" sorusu her parçaya "bu puandan yüksek kaç kişi var?" diye sorup toplamayı gerektirir; her sorgu bütün parçalara gider ([6.5](/tasarim-yontemi/en-cok-istenenler/)).
+- **Puan aralığına göre bölmek:** parça 1 0-1.000 puanları, parça 2 1.000-5.000 puanları... Bir oyuncunun sırası, kendi parçasındaki sırası artı daha yüksek parçalardaki **toplam oyuncu sayısıdır**; bu sayılar küçük bir tabloda tutulur. Ama puanlar dengesiz dağılır (çoğu oyuncu düşük puanlıdır) ve bir oyuncunun puanı aralık sınırını geçince bir parçadan diğerine taşınması gerekir.
+- **Yaklaşık sıra:** milyonuncu sıradaki bir oyuncu için "1.000.000'uncu" ile "1.000.247'nci" arasındaki fark anlamlı değildir. Puan dağılımının bir histogramı tutulur ve alt sıralar için "ilk %12'lik dilimdesin" ya da yaklaşık bir sıra gösterilir. Kesin sıra yalnızca üst bölümde, örneğin ilk 100.000 için tutulur. Çoğu büyük oyunda bu yöntem kullanılır.
+
+<Hesap title="Yaklaşık sıranın bedeli">
+1. **200 milyon** oyuncu; puanlar 0 ile 1.000.000 arasında.
+2. Puan aralığı **10.000** kovaya bölünür; her kovada kaç oyuncu olduğu tutulur: 10.000 sayaç × 8 bayt = **80 KB**.
+3. Bir oyuncunun yaklaşık sırası: kendi kovasından yüksek kovalardaki oyuncuların toplamı (önceden hesaplanmış birikimli toplamlar) + kendi kovasındaki oyuncu sayısının yarısı. Tek bir dizi okuması.
+4. Hata, en fazla bir kovadaki oyuncu sayısı kadardır. Yoğun bir kovada 50.000 oyuncu varsa sıra ±25.000 yanılabilir; 120 milyonuncu bir oyuncu için bu %0,02.
+5. İlk 100.000 oyuncu ayrı bir kesin sıralı kümede tutulur: ~**8 MB**. Üst sıralar kesin, alt sıralar yaklaşık.
+</Hesap>
+
+## 7. Darboğazlar ve takaslar
+
+- **Sıralı küme düğümü:** tek bir sıcak yapı. Okumalar kopyalardan yapılır (birkaç milisaniye geride olabilir); yazmalar ana kopyaya gider. Düğüm kaybında kopya devralır; o da yoksa küme SQL'den yeniden kurulur.
+- **Ay sonu:** son saatlerde hem yazma hem okuma artar; ödüller kümeden değil SQL'deki kesin toplamlardan, dönem kapandıktan sonra dağıtılır.
+- **Hile:** puan kazandıran olaylar sunucu tarafında doğrulanır; istemcinin "puanım 1 milyon" demesine güvenilmez. Olağandışı hızla artan puanlar incelemeye düşer.
+- **Yaptığımız takaslar:** tabloyu bellekte tutup kalıcılığı ayrı bir katmana bıraktık; sıralama puanına zaman katarak eşitlik kuralını yapının içine gömdük; çok büyük ölçekte alt sıralarda kesinlikten verip sabit maliyet kazandık.
+
+<Takas title="Bir oyuncunun sırasını bulmanın yolları">
+| | SQL'de sayım | Sıralı küme | Kovalarla yaklaşık sıra |
+|---|---|---|---|
+| Maliyet | Sıra büyüklüğü kadar | log n | Sabit |
+| Kesinlik | Kesin | Kesin | Kova genişliği kadar hata |
+| Bellek | Diskte | Oyuncu başına ~80 bayt | Kova başına birkaç bayt |
+| Ölçek | Binlerce oyuncu | On milyonlarca (tek düğüm) | Sınırsız |
+| Uygun yer | Küçük tablolar, ay sonu kesin hesap | Çoğu liderlik tablosu | Çok büyük oyunlarda alt sıralar |
+</Takas>
+
+<Zihin title="maraton ve kilometre tabelaları">
+Bir maratonda 40.000 koşucu var. Birinci kim? Önündeki motosikletli görevli bilir; tek bakış yeter (ilk 10). Peki sen kaçıncısın? Bütün koşucuları tek tek sayarak bulmak saatler sürer (SQL'de sayım).
+
+Organizatörler bunun yerine her kilometrede bir sayaç koyar: "bu tabeladan şu ana kadar 12.408 kişi geçti". Senin sıran, geçtiğin son tabelanın sayısı ile o tabeladan sonra önüne geçenlerin toplamıdır (sıralı kümenin her düğümünde altındaki öğe sayısını tutması).
+
+Sonuç belgesi ise koşudan sonra çiplerin kayıtlarından kesin olarak hesaplanır (SQL'deki kalıcı olaylar). Koşu sırasında ekranda gördüğün "yaklaşık 15.000'incisin" bilgisi ise tabelalar arasındaki sayımdan tahmin edilir (yaklaşık sıra); kimse bunun tam doğru olmamasına itiraz etmez.
+</Zihin>
+
+<Tuzak>
+**Sırayı her sorguda veritabanında saymak.** "Benden yüksek kaç kişi var?" sorgusu oyuncu sayısıyla birlikte büyür ve yük altında veritabanını kilitler. Sıra, bunun için tasarlanmış bir yapıdan okunmalıdır.
+
+**Bellekteki tabloyu tek kayıt kaynağı yapmak.** Bellek içi yapı kaybolabilir; ödüller ve itirazlar kesin bir kayıt ister. Puan olaylarını önce kalıcı olarak yaz, tabloyu onlardan türet.
+
+**Eşitlik kuralını belirlememek.** Binlerce oyuncu aynı puana sahip olduğunda sıra keyfi değişir ve kullanıcılar sıralarının nedensiz oynadığını görür. Kuralı açıkça seç ve sıralamaya kodla.
+
+**Puan olaylarını tekrarlara karşı korumamak.** Aynı siparişin puanı iki kez eklenirse tablo bozulur ve ödüller yanlış kişilere gider.
+</Tuzak>
+
+<KendiniSina soru="Sıralı kümenin bulunduğu düğüm çöktü ve kopyası da yok. Ne olur, nasıl toparlarsın?">
+Okumalar bir süre başarısız olur ya da uygulama tabloyu geçici olarak gizler, ama hiçbir puan kaybolmaz; çünkü bütün puan olayları önce SQL'e yazılmıştır. Yeni bir düğüm başlatır ve SQL'deki dönem toplamlarını okuyarak kümeyi yeniden kurarım; 3 milyon oyuncu için bu birkaç dakikalık bir toplu yüklemedir. Yeniden kurulum sırasında gelen yeni puanlar da SQL'e yazılmaya devam eder; yükleme bitince son birkaç dakikanın olaylarını ayrıca uygularım. Bir daha olmaması için bir kopya eklerim.
+</KendiniSina>
+
+<KendiniSina soru="İki oyuncu aynı puana sahip; önce ulaşanın önde olmasını istiyoruz. Sıralı kümede bunu nasıl yaparsın?">
+Sıralama puanını iki ölçütü birleştiren tek bir sayı olarak kurarım: asıl puanı büyük bir çarpanla çarpar, düşük basamaklara da ulaşma zamanını ters çevrilmiş olarak eklerim. Böylece puanı yüksek olan her zaman önde olur; puanlar eşitse daha erken ulaşanın düşük basamakları daha büyük olduğu için o önde olur. Kullanıcıya bu birleşik sayıyı değil, asıl puanı gösteririm.
+</KendiniSina>
+
+<KendiniSina soru="Fincan küresel bir oyuna dönüştü ve 300 milyon oyuncu var. Herkes kendi kesin sırasını görmek istiyor. Ne önerirsin?">
+Kesin sıranın en alt sıralarda anlamlı olmadığını ürün ekibiyle konuşurum. Üst bölüm, örneğin ilk 100.000, ayrı bir kesin sıralı kümede tutulur; buradaki oyuncular kesin sıralarını görür. Diğerleri için puan dağılımının kovalarını ve birikimli toplamlarını tutar, yaklaşık sırayı ya da yüzdelik dilimi gösteririm. Kullanıcı deneyimini de buna göre kurarım: 'ilk %8'desin', bölgesel ya da arkadaş tablolarında ise kesin sıra. Gerçekten herkes için kesin sıra şartsa, puan aralığına göre bölünmüş kümeler ve aralık başına oyuncu sayılarıyla bunu sağlarım, ama bölünmenin dengesizliğini ve taşıma maliyetini açıkça belirtirim.
+</KendiniSina>
+
+<Ozet>
+- SQL'de "benden yüksek kaç kişi" sayımı oyuncu sayısıyla büyür; liderlik tablosu **sıralı küme** ister.
+- Sıralı küme puan ekleme, sıra bulma ve ilk k'yı **log n** sürede yapar; bütün tablo çoğu zaman tek bir makinenin belleğine sığar.
+- Puanlar önce **kalıcı olarak** ve tekrarlara karşı korunarak yazılır; bellekteki tablo bunlardan türetilir ve yeniden kurulabilir.
+- **Eşitlik kuralı** sıralama puanına kodlanır (puan + ters zaman).
+- **Dönemlik** tablolar ayrı kümelerdir; **arkadaş** tabloları okurken hesaplanır.
+- Çok büyük ölçekte üst sıralar kesin, alt sıralar **kovalarla yaklaşık** tutulur.
+- Ödüller ve itirazlar bellekteki tabloya değil, **kalıcı kayıtlara** göre yapılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Liderlik tablosunda bir oyuncunun sırasını neden SQL'de 'COUNT' ile hesaplamamalıyız?"**
+
+"Bir oyuncunun sırasını bulmak için ondan yüksek puanı olan bütün oyuncuları saymak gerekir; oyuncu sayısı milyonlara çıktığında her sorgu milyonlarca kaydı sayar ve sorgu yavaşlar. Çok sayıda kullanıcı aynı anda sırasına baktığında veritabanı zorlanır. Bunun yerine öğeleri puana göre sıralı tutan ve sırayı logaritmik sürede veren bir sıralı küme kullanırım; bellek içi key-value depoları bunu hazır sunar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bellekteki sıralı küme kaybolursa puanlar ne olur? Tasarımı buna göre nasıl kurarsın?"**
+
+"Sıralı kümeyi gerçeğin kaynağı yapmam. Her puan olayını önce tekil bir olay kimliğiyle kalıcı bir veritabanına yazar, sonra kümede oyuncunun puanını artırırım. Küme yalnızca hızlı okuma içindir ve veritabanındaki toplamlardan her zaman yeniden kurulabilir. Bir arka plan işi kümeyle veritabanını düzenli olarak karşılaştırıp farkları düzeltir. Ödüller gibi kesinlik gereken işlemleri her zaman veritabanındaki toplamlardan yaparım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Tek bir düğüme sığmayan küresel bir liderlik tablosunu nasıl tasarlarsın?"**
+
+"Önce kesin sıranın kime ve hangi sıralarda gerçekten gerektiğini netleştiririm. Üst sıraları tek bir kesin sıralı kümede tutarım; bu küme küçüktür ve okuma kopyalarıyla ölçeklenir. Geri kalan oyuncular için puan dağılımını kovalarda sayar, birikimli toplamlarla yaklaşık sırayı sabit sürede veririm. Kesin sıra herkes için şartsa, tabloyu puan aralıklarına göre bölerim; aralık sınırlarını gerçek dağılıma göre dengeler, her aralığın oyuncu sayısını küçük bir üst tabloda tutar, sınırı geçen oyuncuları taşırım. Oyuncu kimliğine göre bölmek yazmaları dağıtır ama her sıra sorgusunun bütün parçalara gitmesini gerektirir; bunu yalnızca sıra sorgusu seyrekse seçerim. Her durumda puan olayları kalıcı ve tekrar edilebilir kayıtlarda durur, sıralama yapıları bunlardan türetilir."
+</Mulakat>
+
+<Gezinti ders="liderlik-tablosu" />

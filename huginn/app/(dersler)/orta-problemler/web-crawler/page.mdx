@@ -1,0 +1,215 @@
+export const metadata = {
+  title: "7.4 Web crawler",
+  description: "Web'i sayfa sayfa dolaşıp indiren bir tarayıcı tasarlamak: adres sınırı (frontier), öncelikler ve site başına nezaket, robots.txt, DNS önbelleği, görülen adresleri Bloom filter ile hatırlamak, aynı içeriği tanımak, tuzaklardan kaçınmak, yeniden tarama ve işi birçok makineye site bazında bölmek.",
+};
+
+<Baslik
+  ders="web-crawler"
+  lead="Bir arama motorunun ilk işi, web'de ne olduğunu bilmektir. Bunu yapan program bir sayfayı indirir, içindeki bağlantıları bulur, onları da indirir ve bu böyle sürer. Fikir bir paragrafa sığar; ama milyarlarca sayfada, küçük sitelere zarar vermeden, sonsuz döngülere düşmeden ve aynı içeriği tekrar tekrar indirmeden bunu yapmak ciddi bir tasarım problemidir."
+/>
+
+<Senaryo>
+Fincan bir "kahve rehberi" araması kurmak istedi: kahve blogları, kahvecilerin kendi siteleri, tarif sayfaları. Bir mühendis bir hafta sonunda basit bir tarayıcı yazdı: bir sayfayı indir, bağlantıları bir listeye ekle, listeden sıradakini al.
+
+Pazartesi sabahı iki e-posta geldi. Birincisi küçük bir kahve blogunun sahibindendi: sitesi bütün hafta sonu çökmüştü, çünkü Fincan'ın tarayıcısı ona saniyede 200 istek göndermişti. İkincisi altyapı ekibindendi: tarayıcı 40 milyon sayfa indirmişti, ama bunların **35 milyonu** aynı sitenin takvim sayfasıydı. Takvimde "sonraki ay" bağlantısı vardı; tarayıcı 3.000 yıl sonrasına kadar her ayı indirmişti.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Bir başlangıç adres listesinden yola çıkıp bağlantıları izleyerek sayfaları indir ve sakla.
+- Yalnızca HTML sayfaları (resim ve videolar kapsam dışı).
+- Sayfalar zamanla değişir: önemli ve sık değişen sayfaları **yeniden tara**.
+
+**Fonksiyonel olmayan:**
+
+- **Nezaket:** hiçbir siteyi yormamak; sitelerin `robots.txt` dosyasındaki kurallara uymak.
+- **Ölçek:** ayda **1 milyar** sayfa.
+- **Sağlamlık:** bozuk HTML, cevap vermeyen sunucular, sonsuz bağlantı tuzakları ve kötü niyetli sayfalar tarayıcıyı durdurmamalı.
+- **Öncelik:** önemli sayfalar önce taranmalı.
+- **Tekrarsızlık:** aynı adres ve aynı içerik boşuna tekrar tekrar indirilmemeli.
+
+## 2. Kabaca hesap
+
+<Hesap title="Hız, depolama ve bant genişliği">
+1. Ayda 1 milyar sayfa: 1.000.000.000 / (30 × 86.400) ≈ saniyede **400** sayfa; tepe için 2 katı, **800**.
+2. Ortalama HTML sayfası sıkıştırılmış olarak **100 KB**: saniyede 400 × 100 KB = **40 MB/s**, yaklaşık **320 Mbps** sürekli indirme.
+3. Depolama: ayda 1 milyar × 100 KB = **100 TB**. Beş yıl saklanırsa (yeniden taramalar eski sürümlerin yerini alsa bile) petabayt düzeyinde; nesne depolama ([4.10](/veri-katmani/nesne-depolama/)).
+4. Bir sayfayı indirmek, uzak bir sunucuya bağlı olarak **yüzlerce milisaniye ile saniyeler** sürer. Saniyede 400 sayfa için aynı anda yaklaşık 400 × 1 s = **400** ile birkaç bin arası açık bağlantı gerekir (Little yasası, [5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)). İş, işlemciden çok **beklemek**tir.
+</Hesap>
+
+## 3. Arayüz
+
+Tarayıcının dışarıya bir API'si yoktur; iki ucu vardır:
+
+- **Girdi:** başlangıç adresleri ve kurallar (hangi alanlar, ne sıklıkta, ne kadar derin).
+- **Çıktı:** sayfa deposu ve indeksleyiciye giden bir olay akışı: "bu adres, şu zamanda, şu içerikle indirildi" ([5.2](/asenkron-ve-mimari/pub-sub/)).
+
+## 4. Veri modeli
+
+```
+sayfalar        adres, icerik_ozeti, nesne_adresi, indirme_zamani,
+                http_durumu, degisim_sikligi_tahmini
+siteler         alan_adi, robots_kurallari, robots_alinma_zamani,
+                tarama_gecikmesi, oncelik
+gorulen         adreslerin Bloom filter'ı (+ kesin adres deposu)
+```
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Tarama döngüsü"
+  ipucu="indir, ayrıştır, yeni adresleri geri koy"
+  kutular={[
+    { id: "tohum", ad: "Başlangıç adresleri", tur: "istemci", x: 0, y: 0 },
+    { id: "sinir", ad: "Adres sınırı", alt: "öncelik ve site sırası", tur: "kuyruk", x: 1, y: 0 },
+    { id: "indir", ad: "İndiriciler", alt: "DNS önbelleği", tur: "sunucu", x: 2, y: 0 },
+    { id: "web", ad: "Web siteleri", tur: "dis", x: 3, y: 0 },
+    { id: "ayr", ad: "Ayrıştırıcı", alt: "içerik tekrarı?", tur: "sunucu", x: 2, y: 1.3 },
+    { id: "depo", ad: "Sayfa deposu", tur: "veri", x: 3, y: 1.3 },
+    { id: "gor", ad: "Görülen adresler", alt: "Bloom filter", tur: "cache", x: 1, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "tohum", e: "sinir" },
+    { den: "sinir", e: "indir" },
+    { den: "indir", e: "web", cift: true },
+    { den: "indir", e: "ayr" },
+    { den: "ayr", e: "depo" },
+    { den: "ayr", e: "gor", etiket: "adres" },
+    { den: "gor", e: "sinir", etiket: "yeni olanlar" },
+  ]}
+  vurgu={["sinir"]}
+  aciklama="Adres sınırı sıradaki adresi indiricilere verir. İndirilen sayfa ayrıştırılır; içerik daha önce görülmediyse depoya yazılır. Sayfadaki bağlantılar normalleştirilir, görülen adresler süzgecinden geçer ve yalnızca yeni olanlar adres sınırına eklenir."
+/>
+
+Döngünün adımları:
+
+1. **Adres sınırı** (URL frontier) sıradaki adresi verir. Hangi adresin sıradaki olduğuna öncelik ve nezaket kuralları birlikte karar verir.
+2. **İndirici**, alan adını çözer (önbellekli DNS, [2.2](/ag-ve-api/dns/)), sitenin `robots.txt` kurallarına bakar ve sayfayı indirir. Zaman aşımı ve boyut sınırı uygulanır.
+3. **Ayrıştırıcı** HTML'i okur, içeriğin özetini (hash) alır ve aynı içerik daha önce görüldüyse kaydetmez.
+4. Sayfadaki bağlantılar çıkarılır ve **normalleştirilir**: göreli adresler tam adrese çevrilir, `#bölüm` kısımları atılır, alan adı küçük harfe çevrilir, takip parametreleri gibi gereksiz kısımlar temizlenir. Aynı sayfanın beş farklı yazılışı tek bir adrese iner.
+5. Normalleştirilmiş adresler **görülen adresler** süzgecinden geçer; yeni olanlar sınıra eklenir.
+
+## 6. Derinleşme
+
+### Adres sınırı: öncelik ve nezaket bir arada
+
+Senaryodaki ilk hata, listeden sıradakini almaktı: bir sitenin sayfası bin bağlantı içeriyorsa, listenin sonraki bin elemanı aynı siteye gider ve o site saniyede yüzlerce istek alır.
+
+Adres sınırı iki katmanlı kurulur:
+
+- **Ön kuyruklar (öncelik):** yeni adresler önceliklerine göre birkaç kuyruğa ayrılır: ana sayfalar, çok bağlantı alan sayfalar ve sık değişen sayfalar yüksek öncelikli kuyruğa; derin ve önemsiz sayfalar düşüğe. Bir seçici, yüksek öncelikli kuyruklardan daha sık alır.
+- **Arka kuyruklar (nezaket):** her kuyruk **tek bir siteye** aittir. Bir indirici bir arka kuyruktan bir adres aldığında, o kuyruğa **bir sonraki erişim zamanı** yazılır: örneğin şimdi + 2 saniye (ya da sitenin `robots.txt`'de istediği gecikme). Hangi kuyruğun sırası geldiği, bu zamanları tutan küçük bir yığından bulunur.
+
+Böylece aynı siteye aynı anda yalnızca **bir** bağlantı açılır ve iki istek arasında bekleme olur; ama binlerce farklı site paralel taranır. Hız siteye yüklenerek değil, **çok sayıda siteyi aynı anda** tarayarak elde edilir.
+
+### robots.txt
+
+Siteler, tarayıcılara neleri tarayıp neleri taramamaları gerektiğini kök dizindeki `robots.txt` dosyasıyla söyler: "`/admin` altına girme", "iki istek arasında 10 saniye bekle". Tarayıcı bir siteye ilk kez giderken bu dosyayı indirir, kurallarını **önbelleğe alır** (örneğin bir gün) ve her adresi bu kurallara göre süzer. Tarayıcı kendini `User-Agent` başlığında dürüstçe tanıtır ve site sahiplerinin ulaşabileceği bir açıklama sayfası sunar; bu, iyi botları kötülerden ayıran şeydir ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+
+### Görülen adresler: Bloom filter
+
+Her yeni bağlantı için "bu adresi daha önce gördük mü?" sorusu sorulur; saniyede 400 sayfa ve sayfa başına ortalama 50 bağlantıyla saniyede **20.000** soru. Milyarlarca adresi bellekte kesin olarak tutmak pahalıdır.
+
+<Hesap title="Görülen adresler için Bloom filter">
+1. Hedef: **10 milyar** farklı adres, %1 yanlış pozitif.
+2. %1 yanlış pozitif için öğe başına yaklaşık **9,6 bit** gerekir ([4.9](/veri-katmani/bloom-filter/)): 10 × 10⁹ × 9,6 bit ≈ **12 GB**.
+3. Kesin bir küme: ortalama adres ~80 bayt, ek yükle ~150 bayt: 10 milyar × 150 bayt = **1,5 TB**. Belleğe sığmaz; her soru diske gitmek demektir.
+4. Bloom filter'ın hatası tek yönlüdür: "görmedim" diyorsa kesin görmemiştir; "gördüm" diyorsa %1 ihtimalle yanılıyordur. Yanılırsa **yeni bir adres atlanır**. Milyarlarca adreste %1 kayıp, çoğu tarayıcı için kabul edilebilir; önemli sitelerin adresleri ayrıca kesin bir depoda tutulabilir.
+</Hesap>
+
+### Aynı içerik, farklı adres
+
+Web'deki sayfaların önemli bir kısmı başka sayfaların kopyasıdır: aynı makale farklı adreslerde, aynı ürün sayfası farklı parametrelerle. Ayrıştırıcı sayfa içeriğinin bir **özetini** alır; aynı özet daha önce görüldüyse sayfa yeniden kaydedilmez ve bağlantıları tekrar işlenmez. Birebir aynı olmayan ama neredeyse aynı sayfalar (yalnızca tarihi ya da reklamı farklı) için, benzer içeriklere benzer özetler veren yöntemler kullanılır.
+
+### Tuzaklar
+
+Senaryodaki takvim bir **tarayıcı tuzağıdır**: sonsuz sayıda geçerli adres üreten sayfalar. Bazıları kasıtsızdır (takvimler, sonsuz filtre birleşimleri, oturum kimliği içeren adresler), bazıları kasıtlıdır. Savunmalar:
+
+- **Adres uzunluğu ve derinlik sınırı:** 2.000 karakterden uzun adresler ve başlangıçtan 20 adımdan derin sayfalar atlanır.
+- **Site başına sayfa bütçesi:** küçük bir siteden günde en fazla örneğin 10.000 sayfa; bütçe sitenin önemine göre ayarlanır.
+- **Desen tespiti:** aynı sitede yalnızca bir sayının ya da tarihin değiştiği binlerce adres fark edilir ve bu desen yavaşlatılır.
+- **Boyut ve süre sınırları:** 10 MB'tan büyük cevaplar kesilir; 30 saniyede bitmeyen indirmeler bırakılır.
+
+### Yeniden tarama
+
+Sayfalar değişir. Her sayfayı aynı sıklıkta yeniden taramak hem kaynak israfı hem de sitelere yük demektir. Tarayıcı her sayfa için bir **değişim sıklığı tahmini** tutar: son birkaç taramada içerik değiştiyse aralık kısalır, değişmediyse uzar. Bir haber sitesinin ana sayfası saatte bir, beş yıllık bir blog yazısı ayda bir taranır. Sunucu destekliyorsa koşullu istek atılır: "bu tarihten sonra değiştiyse gönder"; değişmediyse sunucu içeriği göndermeden "değişmedi" der ([2.4](/ag-ve-api/http-ve-tls/)).
+
+### Birçok makineye bölmek
+
+Saniyede 400-800 sayfa ve binlerce açık bağlantı tek bir makineye sığmaz. İş **site bazında** bölünür: alan adının hash'ine göre her site tek bir tarayıcı düğümüne aittir ([4.6](/veri-katmani/consistent-hashing/)). Bunun büyük bir kazancı vardır: bir sitenin nezaket kuralları, robots.txt önbelleği ve arka kuyruğu **tek bir makinede** durur; düğümler arasında koordinasyon gerekmez. Bir düğüm başka bir siteye ait bir bağlantı bulursa, onu sahibi olan düğüme gönderir. Düğümler aynı veri merkezinde değil, taranan sitelere yakın bölgelerde de çalışabilir.
+
+## 7. Darboğazlar ve takaslar
+
+- **DNS:** her indirme bir alan adı çözümlemesi ister; harici DNS sunucuları yavaş ve sınırlı olabilir. Tarayıcı kendi DNS önbelleğini tutar.
+- **Düğüm çökerse:** adres sınırı kalıcı bir kuyrukta durur; çöken düğümün siteleri tutarlı hash ile diğer düğümlere geçer ve kaldığı yerden devam edilir.
+- **Kötü niyetli içerik:** tarayıcı indirdiği sayfaları çalıştırmaz, yalnızca okur; ayrıştırıcılar bozuk ve devasa girdilere karşı sınırlarla korunur.
+- **Yaptığımız takaslar:** hızdan verip nezaketi seçtik ve hızı paralellikle geri aldık; Bloom filter ile birkaç yeni adresi kaybetmeyi göze alıp belleği yüz kat küçülttük; tazelikten verip kaynağı önemli sayfalara yönelttik.
+
+<Takas title="Görülen adresleri hatırlamanın yolları">
+| | Bellekte kesin küme | Diskte kesin depo | Bloom filter |
+|---|---|---|---|
+| Bellek (10 milyar adres) | ~1,5 TB | Az, ama her soru diske | ~12 GB |
+| Hız | Çok hızlı | Yavaş | Çok hızlı |
+| Hata | Yok | Yok | Yeni bir adresi bazen "görüldü" sanar |
+| Silme | Kolay | Kolay | Desteklemez |
+| Uygun yer | Küçük taramalar | Kesinliğin şart olduğu yer | Büyük taramalarda ön süzgeç |
+</Takas>
+
+<Zihin title="kütüphane envanteri">
+Bir şehirdeki bütün kütüphanelerin kitaplarını envantere çıkaracaksın. Bir kütüphanede bir rafı dolaşırken kitapların arka sayfasındaki kaynakçalarda başka kitaplara ve başka kütüphanelere göndermeler buluyorsun.
+
+Tek bir kütüphaneye yüz sayımcı gönderirsen kütüphaneyi kullanılamaz hale getirirsin; her kütüphaneye bir sayımcı gönder, ama aynı anda yüz kütüphanede çalış (site başına nezaket, sitelerarası paralellik). Kütüphanenin kapısındaki "arşiv odasına girmeyin" levhasına uy (robots.txt). Daha önce saydığın kitapların listesini cebinde küçük bir defterde tut (görülen adresler). Aynı kitabın beşinci baskısını yeniden saymana gerek yok (aynı içerik). Ve bir rafın sonsuza kadar "devamı bir sonraki rafta" dediğini fark edersen, orada dur (tuzak).
+</Zihin>
+
+<Tuzak>
+**Siteye nezaketsiz davranmak.** Bir siteye aynı anda çok sayıda istek göndermek, küçük siteleri çökertir ve tarayıcının engellenmesine yol açar. Site başına tek bağlantı ve istekler arasında gecikme.
+
+**Adresleri normalleştirmemek.** `Fincan.com/menu`, `fincan.com/menu/` ve `fincan.com/menu?utm_kaynak=x` aynı sayfadır. Normalleştirmeden "görülen adresler" kontrolü işe yaramaz ve aynı sayfa defalarca indirilir.
+
+**Sınırsız taramak.** Derinlik, adres uzunluğu, site başına sayfa ve boyut sınırları olmayan bir tarayıcı, ilk takvim sayfasında kaybolur.
+</Tuzak>
+
+<KendiniSina soru="Tarayıcı neden aynı siteden gelen adresleri tek bir arka kuyruğa ve tek bir düğüme topluyor?">
+Nezaket kuralları site bazındadır: bir siteye aynı anda tek bağlantı açmak ve istekler arasında belirli bir süre beklemek. Bir sitenin bütün adresleri tek bir kuyruktaysa, bu kural yerel olarak, kuyruğun bir sonraki erişim zamanı tutularak uygulanır. Siteler düğümlere tutarlı hash ile dağıtıldığında, bir sitenin robots.txt önbelleği, gecikme ayarı ve kuyruğu tek bir makinede durur; düğümler arasında "bu siteye en son ne zaman gittin?" diye sormak gerekmez.
+</KendiniSina>
+
+<KendiniSina soru="Bloom filter yanlış pozitif verdiğinde tarayıcıda ne olur? Bu neden kabul edilebilir?">
+Filtre daha önce hiç görülmemiş bir adresi 'görüldü' sanar ve o adres sınıra eklenmez; o sayfa taranmaz. Bu, bir sayfanın kaybolması demektir ama sistemin doğruluğunu bozmaz: hiçbir sayfa iki kez taranmaz, yalnızca bazıları atlanır. Yüzde birlik bir kayıp, belleği yüz kattan fazla küçültmenin bedelidir. Önemli sayfalar başka sayfalardan da bağlantı aldığı için çoğu zaman başka bir yoldan yine bulunur; çok önemli siteler için kesin bir depo ayrıca tutulabilir.
+</KendiniSina>
+
+<KendiniSina soru="Bir sitenin ana sayfası her saat değişiyor, bir blog yazısı ise beş yıldır değişmedi. Yeniden taramayı nasıl planlarsın?">
+Her sayfa için son taramalarda içeriğin değişip değişmediğine bakarak bir değişim sıklığı tahmini tutarım. Ana sayfa her taramada değiştiği için yeniden tarama aralığını kısaltırım, örneğin bir saate; blog yazısı hiç değişmediği için aralığı her seferinde uzatırım, örneğin aylara. Sayfanın önemini de katarım: çok bağlantı alan sayfaları daha sık tararım. Mümkünse koşullu istekle 'değiştiyse gönder' derim ki değişmeyen sayfalar için içerik hiç indirilmesin.
+</KendiniSina>
+
+<Ozet>
+- Tarama döngüsü: **adres sınırı → indirici → ayrıştırıcı → bağlantılar → görülen adresler → sınır**.
+- Adres sınırı **öncelik** (ön kuyruklar) ve **nezaket** (site başına arka kuyruklar ve bekleme) işini birlikte yapar.
+- `robots.txt` kurallarına uyulur, önbelleğe alınır; tarayıcı kendini dürüstçe tanıtır.
+- **Bloom filter** milyarlarca görülen adresi küçük bir bellekle hatırlar; hatası yalnızca birkaç yeni adresi atlamaktır.
+- Adresler **normalleştirilir**, aynı içerik **özetle** tanınır.
+- **Tuzaklara** karşı derinlik, uzunluk, site bütçesi, boyut ve süre sınırları.
+- Yeniden tarama sıklığı sayfanın değişim hızına ve önemine göre ayarlanır.
+- İş **site bazında** düğümlere bölünür; nezaket kuralları yerel kalır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir web tarayıcısı temel olarak nasıl çalışır?"**
+
+"Bir başlangıç adres listesiyle başlar. Sıradaki adresi alır, sayfayı indirir, saklar ve içindeki bağlantıları çıkarır. Daha önce görülmemiş bağlantıları listeye ekler ve döngü devam eder. Bu sırada aynı siteye çok hızlı istek göndermemek, sitelerin robots.txt kurallarına uymak ve aynı sayfayı tekrar tekrar indirmemek gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Tarayıcının sitelere nezaketli davranmasını ama yine de hızlı olmasını nasıl sağlarsın?"**
+
+"Adres sınırını iki katmanlı kurarım. Ön kuyruklar adresleri önceliğe göre ayırır; arka kuyruklar ise site başınadır ve her biri yalnızca tek bir siteye ait adresleri tutar. Bir arka kuyruktan adres alındığında o kuyruğa bir sonraki erişim zamanı yazılır; böylece bir siteye aynı anda tek bağlantı açılır ve istekler arasında beklenir. Hız, binlerce siteyi paralel tarayarak elde edilir. Siteleri düğümlere alan adının hash'iyle dağıtır, her sitenin kurallarını tek bir düğümde tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Tarayıcının bant genişliğini ve kaynaklarını en değerli sayfalara harcadığından nasıl emin olursun?"**
+
+"Önceliği birkaç sinyalle hesaplarım: sayfanın aldığı bağlantıların sayısı ve kalitesi, sitenin genel önemi, sayfanın tahmini değişim sıklığı ve arama sonuçlarında ne kadar gösterildiği. Ön kuyrukları bu puana göre doldurur, yeni keşifler ile yeniden taramalar arasında bir bütçe dengesi kurarım. Site başına sayfa bütçeleri ve tuzak tespitiyle değersiz sonsuz alanları keserim; aynı ya da neredeyse aynı içerikleri özetlerle tanıyıp hem depolamayı hem bağlantı keşfini kısarım. Koşullu isteklerle değişmeyen sayfaların içeriğini hiç indirmem. Etkiyi, indeksin tazeliği ve kapsamı gibi ölçülerle izler, öncelik ağırlıklarını bu ölçülere göre ayarlarım."
+</Mulakat>
+
+<Gezinti ders="web-crawler" />

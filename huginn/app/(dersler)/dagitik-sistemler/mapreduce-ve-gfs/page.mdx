@@ -1,0 +1,205 @@
+export const metadata = {
+  title: "8.13 MapReduce ve GFS",
+  description: "Binlerce sıradan makineyle petabaytlarca veriyi saklamak ve işlemek: GFS'in büyük parçalar, tek bir ana sunucu ve üç kopya ile kurduğu dosya sistemi, veri yolu ile kontrol yolunun ayrılması; MapReduce'un map, karıştırma ve reduce aşamaları, hesabı verinin yanına götürmek, çöken ve yavaşlayan işçilerle başa çıkmak ve bu fikirlerin bugünkü sistemlere mirası.",
+};
+
+<Baslik
+  ders="mapreduce-ve-gfs"
+  lead="Bugün büyük veri işlemeyi, nesne depolamayı ve toplu işleri sıradan araçlar olarak kullanıyoruz. Bu araçların çoğu, 2000'lerin başında yayımlanan iki fikre dayanır: binlerce ucuz ve sık bozulan makineyle tek bir büyük dosya sistemi kurmak, ve bu dosyalar üzerinde çalışan hesabı, arızaları programcıdan tamamen gizleyen basit bir modelle yazmak. Bu ders o iki fikri ve bize bıraktığı tasarım derslerini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın uygulama sunucuları her gün **2 TB** erişim kaydı üretiyordu. Ürün ekibi basit bir soru sordu: "Geçen ay her kahvecinin sayfası kaç farklı kullanıcı tarafından görüntülendi?"
+
+Bir mühendis kayıtları tek bir güçlü makineye indirip bir betikle saymayı denedi. 60 TB'ı okumak, diskin saniyede 200 MB okuma hızıyla **3,5 gün** sürecekti. Betik 2. günde makinenin belleği dolunca çöktü ve baştan başlamak gerekti.
+
+Ekip, işi 200 makineye bölmeye karar verdi. Ama hemen yeni sorular çıktı: veri makinelere nasıl dağıtılacak? Ara sonuçlar nasıl birleştirilecek? 200 makineden biri iş ortasında çökerse ne olacak? Ve bir makine diğerlerinden 10 kat yavaşsa, herkes onu mu bekleyecek?
+</Senaryo>
+
+## GFS: sıradan makinelerle büyük bir dosya sistemi
+
+GFS (Google File System), birkaç temel varsayımla tasarlandı:
+
+- **Arıza olağandır:** binlerce ucuz makinede her gün disk, makine ve ağ arızası olur. Sistem bunlarla durmadan yaşamalıdır.
+- **Dosyalar büyüktür:** birkaç GB'tan TB'lara.
+- **İş yükü:** büyük sıralı okumalar ve dosya sonuna eklemeler. Dosyaların ortasına küçük yazmalar nadirdir.
+- **Bant genişliği gecikmeden önemlidir:** tek bir isteğin hızı değil, saniyede okunabilen toplam veri.
+
+### Tasarım
+
+- Dosyalar **64 MB**'lık büyük **parçalara** (chunk) bölünür. Her parça sıradan bir dosya olarak bir **parça sunucusunun** diskinde durur ve **3 kopyası** farklı makinelerde, farklı raflarda tutulur.
+- Tek bir **ana sunucu** (master) bütün üst veriyi bellekte tutar: dosya adları, her dosyanın hangi parçalardan oluştuğu ve her parçanın hangi sunucularda olduğu.
+- İstemci önce ana sunucuya "bu dosyanın 3. parçası nerede?" diye sorar, cevabı önbelleğe alır ve veriyi **doğrudan parça sunucularından** okur.
+
+<Diyagram
+  baslik="GFS: kontrol ve veri ayrı yollarda"
+  ipucu="ana sunucu yalnızca yer söyler"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 1 },
+    { id: "ana", ad: "Ana sunucu", alt: "üst veri bellekte", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "p1", ad: "Parça sunucusu 1", alt: "parça 3", tur: "veri", x: 1.5, y: 1.4 },
+    { id: "p2", ad: "Parça sunucusu 2", alt: "parça 3", tur: "veri", x: 3, y: 1.4 },
+    { id: "log", ad: "İşlem günlüğü", alt: "kopyalı", tur: "veri", x: 3, y: 0 },
+  ]}
+  oklar={[
+    { den: "ist", e: "ana", etiket: "nerede?", cift: true },
+    { den: "ist", e: "p1", etiket: "64 MB oku" },
+    { den: "ana", e: "log" },
+    { den: "ana", e: "p1", etiket: "kalp atışı", kesikli: true },
+    { den: "p1", e: "p2", etiket: "kopya" },
+  ]}
+  vurgu={["ana"]}
+  aciklama="İstemci ana sunucuya yalnızca hangi parçanın nerede olduğunu sorar; veriyi doğrudan parça sunucularından okur. Ana sunucu üst veriyi bellekte tutar, değişikliklerini kopyalanan bir işlem günlüğüne yazar ve parça sunucularını kalp atışlarıyla izler. Her parçanın kopyaları farklı sunucularda durur."
+/>
+
+### Neden tek bir ana sunucu?
+
+Tek bir ana sunucu, bir tek hata noktası ve bir darboğaz gibi görünür ([1.6](/temeller/erisilebilirlik-ve-spof/)). GFS bunu bilerek seçti, çünkü:
+
+- **Veri ana sunucudan geçmez.** Ana sunucu yalnızca "nerede" sorusunu cevaplar; terabaytlar parça sunucularından doğrudan akar. Kontrol yolu ile veri yolunun ayrılması, bu tasarımın en önemli dersidir ([7.7](/orta-problemler/dosya-senkronu/)).
+- **Parçalar büyüktür.** 64 MB'lık parçalar sayesinde üst veri küçüktür ve bellekte durur; istemciler bir parçanın yerini bir kez sorup uzun süre okuma yapar.
+- **Kararlar basitleşir.** Kopya yerleşimi, yeniden kopyalama ve dengeleme tek bir yerde, bütün resmi gören bir sunucuda verilir.
+
+Ana sunucunun kaybı için önlemler vardır: üst verideki her değişiklik, birden çok makineye kopyalanan bir **işlem günlüğüne** yazılır; ana sunucu çökerse yeni biri günlükten durumu kurar. Parçaların yerleri ise kalıcı olarak saklanmaz; açılışta parça sunucularına sorulur.
+
+<Hesap title="Tek ana sunucunun belleği yeter mi?">
+1. Parça başına ana sunucuda ~**64 bayt** üst veri.
+2. **1 PB** veri / 64 MB = ~**16 milyon** parça. 16 milyon × 64 bayt = **1 GB** bellek.
+3. Dosya adları sıkıştırılarak tutulur; dosya başına yine birkaç on bayt.
+4. Okuma: 1.000 istemci, her biri 64 MB'lık parçayı saniyede 100 MB ile okuyorsa, her istemci ana sunucuya ~**1,5 saniyede bir** soru sorar: saniyede birkaç yüz soru, hepsi bellekten.
+5. Ana sunucu, veri yolunda olmadığı ve parçalar büyük olduğu sürece rahatça ölçeklenir. Sınır, **küçük dosyalar** çoğaldığında ortaya çıkar: milyarlarca küçük dosya üst veriyi şişirir; sonraki nesil sistemler üst veriyi de dağıtmak zorunda kaldı.
+</Hesap>
+
+### Tutarlılık
+
+GFS kasıtlı olarak gevşek bir tutarlılık modeli sunar. Dosya sonuna **ekleme** (record append) işlemi atomik olarak "en az bir kez" yapılır: bir ekleme kopyaların bazılarında başarısız olursa yeniden denenir ve bazı kopyalarda kayıt iki kez bulunabilir. Uygulamalar her kayda benzersiz bir kimlik ve doğrulama özeti ekler, okurken tekrarları ve bozuk kayıtları atlar. Bu, 5.3'teki "en az bir kez ve tekrar edilebilir işleme" fikrinin dosya sistemindeki karşılığıdır ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+## MapReduce: arızaları gizleyen bir programlama modeli
+
+GFS'teki veriyi işlemek için programcının yalnızca iki fonksiyon yazdığı bir model:
+
+- **map(anahtar, değer) → [(ara_anahtar, ara_değer), ...]:** her girdi kaydını işler ve sıfır ya da daha fazla ara çift üretir.
+- **reduce(ara_anahtar, [ara_değerler]) → sonuç:** aynı ara anahtara ait bütün değerleri birleştirir.
+
+Senaryodaki soru (kahveci başına farklı kullanıcı sayısı) şöyle yazılır:
+
+```
+map(satır):           kayıt = ayrıştır(satır)
+                      eğer kayıt bir kahveci sayfası görüntülemesiyse:
+                          yayınla(kayıt.kahveci_id, kayıt.kullanici_id)
+
+reduce(kahveci_id, kullanicilar):
+                      yayınla(kahveci_id, farklı_say(kullanicilar))
+```
+
+Programcı dağıtımı, ağı, arızaları ya da sıralamayı hiç düşünmez. Gerisini çerçeve yapar.
+
+### Çalışma şekli
+
+1. Girdi, **M** parçaya bölünür; genellikle her GFS parçası bir map görevi olur.
+2. Bir **ana süreç** map görevlerini işçilere dağıtır. Görevler mümkünse verinin **bulunduğu makineye** ya da aynı rafa verilir: veriyi ağda taşımak yerine **hesap veriye götürülür**.
+3. Her map görevi çıktısını, ara anahtarın hash'ine göre **R** bölüme ayırıp kendi yerel diskine yazar.
+4. **Karıştırma** (shuffle): her reduce görevi, kendi bölümünü bütün map görevlerinin disklerinden çeker ve anahtara göre sıralar. Bu, işin en çok ağ trafiği yaratan kısmıdır.
+5. Her reduce görevi kendi anahtarlarını işler ve çıktısını GFS'e yazar.
+
+Bu düzen bugünkü toplu işleme araçlarının hepsinde görülür ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+
+<Hesap title="60 TB'ı 200 makinede saymak">
+1. 60 TB girdi, 64 MB'lık parçalar: ~**940.000** map görevi.
+2. 200 makine, her birinde 8 eşzamanlı görev, her makinenin diskleri toplamda saniyede ~**400 MB** okuyor: kümede saniyede **80 GB** okuma.
+3. Map aşaması: 60 TB / 80 GB/s ≈ **750 saniye**, ~**13 dakika** (verinin çoğu yerel okunduğu için ağ darboğaz olmaz).
+4. Map çıktısı (kahveci, kullanıcı) çiftleri girdinin ~%5'i: **3 TB** karıştırma. Makine başına 10 Gbps ağ, toplam ~250 GB/s; pratikte çekişmeyle ~**1-2 dakika**. Map'te aynı makinedeki tekrarlar önceden birleştirilirse (combiner) karıştırılacak veri daha da azalır.
+5. Toplam **20-30 dakika**. Tek makinede 3,5 gün süren iş, yaklaşık 200 kat hızlanır.
+</Hesap>
+
+### Arızalar
+
+Ana süreç işçilere düzenli sinyal gönderir ([8.4](/dagitik-sistemler/hata-tespiti/)). Bir işçi cevap vermezse:
+
+- Onun **tamamlanmamış** görevleri başka işçilere verilir.
+- Onun **tamamlanmış map** görevleri de yeniden çalıştırılır; çünkü çıktıları o makinenin yerel diskindedir ve artık okunamaz. Tamamlanmış reduce görevlerinin çıktısı ise GFS'te olduğu için kalıcıdır.
+
+Bu yeniden çalıştırma ancak map ve reduce fonksiyonları **deterministik** ve **yan etkisiz** olduğu için güvenlidir: aynı girdi her zaman aynı çıktıyı verir; bir görevi iki kez çalıştırmak sonucu değiştirmez. Görev çıktısı önce geçici bir dosyaya yazılır ve tamamlandığında atomik olarak yeniden adlandırılır; aynı görevin iki kopyası bitirse bile tek bir çıktı kalır.
+
+### Geride kalanlar
+
+Bir işin süresi, **en yavaş** görevin süresiyle belirlenir. Bir makinenin diski bozulmaya başlamışsa, aynı makinede başka işler çalışıyorsa ya da ağı yavaşsa, onun görevleri diğerlerinden 10 kat uzun sürebilir ve bütün iş onu bekler. MapReduce bunu basit bir yolla çözer: iş sona yaklaştığında, hâlâ süren görevlerin **yedek kopyalarını** başka makinelerde de başlatır; hangisi önce biterse onun sonucu alınır. Bu, toplam işlem gücünün birkaç yüzdesine mal olur ama iş süresini belirgin şekilde kısaltır. Aynı fikir bugün istek düzeyinde de kullanılır: yavaş kalan bir isteğin bir kopyasını başka bir sunucuya göndermek ([1.3](/temeller/gecikme-ve-throughput/)).
+
+## Bugüne miras
+
+GFS ve MapReduce'un kendileri büyük ölçüde yerlerini daha yeni sistemlere bıraktı: dağıtık nesne depoları, sütunlu depolama biçimleri, bellek içi toplu işleme motorları ve akış işleme ([4.10](/veri-katmani/nesne-depolama/), [5.5](/asenkron-ve-mimari/batch-ve-stream/)). Ama bıraktıkları fikirler her yerdedir:
+
+- Kontrol yolunu veri yolundan ayırmak.
+- Arızayı istisna değil, sıradan durum saymak; kopyalarla ve yeniden çalıştırmayla yaşamak.
+- Hesabı verinin yanına götürmek.
+- Programcıya dar ama arızaları gizleyen bir model vermek; deterministik ve yan etkisiz görevler.
+- En yavaş parçanın bütün işi belirlediğini kabul edip yedek görevlerle kuyruğu kısaltmak.
+
+<Takas title="Tek makine ve dağıtık toplu işleme">
+| | Tek güçlü makine | MapReduce tarzı dağıtık işleme |
+|---|---|---|
+| Veri boyutu | Diskin ve belleğin sınırı | Kümenin toplam diski |
+| Süre (60 TB) | Günler | Dakikalar |
+| Arıza | Baştan başla | Yalnızca kaybolan görevler yeniden çalışır |
+| Programlama | Her şey mümkün | map ve reduce'a sığmalı; çok aşamalı işler zincirlenir |
+| Küçük veri | Çok hızlı | Görev dağıtma ve karıştırma yükü baskın |
+| Uygun yer | GB'lar, etkileşimli analiz | TB'lar ve PB'lar, gece toplu işleri |
+</Takas>
+
+<Zihin title="seçim sandıklarının sayımı">
+Bir ülkede seçim yapıldı ve milyonlarca oy pusulası binlerce sandıkta duruyor. Bütün pusulaları tek bir salona taşıyıp bir kişiye saydırmak haftalar sürer ve taşıma sırasında pusulalar kaybolabilir.
+
+Bunun yerine her sandık **kendi yerinde** sayılır (hesap veriye gider) ve her sandığın sonucu bir tutanak olarak çıkar: "A partisi 312, B partisi 288" (map). Tutanaklar parti adına göre ayrılıp il merkezlerine gönderilir; her il merkezi kendine düşen partilerin tutanaklarını toplar (karıştırma ve reduce). Bir sandık görevlisi hastalanırsa o sandığın sayımı başka bir görevliye verilir; sayım aynı pusulalardan yapıldığı için sonuç değişmez (deterministik yeniden çalıştırma). Ve gecenin sonunda hâlâ bitmeyen birkaç sandık için ikinci bir ekip gönderilir; hangisi önce biterse onun tutanağı alınır (yedek görevler).
+</Zihin>
+
+<Tuzak>
+**Veriyi hesaba taşımak.** Terabaytları ağ üzerinden tek bir yere çekmek, işin kendisinden uzun sürer. Hesabı verinin bulunduğu makinelere dağıt.
+
+**Görevlere yan etki koymak.** Bir map ya da reduce görevi dışarıya e-posta gönderiyor ya da bir veritabanını güncelliyorsa, yeniden çalıştırmalar ve yedek görevler bu etkileri tekrarlar. Görevleri deterministik ve yan etkisiz tut; dış etkileri çıktıdan ayrı ve tekrar edilebilir şekilde uygula.
+
+**Anahtar dağılımının dengesizliğini unutmak.** Bir ara anahtar (çok popüler bir kahveci) verinin büyük kısmını taşıyorsa, onun reduce görevi diğerlerinden çok uzun sürer. Sıcak anahtarları önceden birleştir ya da alt anahtarlara böl.
+
+**Küçük veride dağıtık işleme kullanmak.** Birkaç GB'lık bir iş için görev dağıtma, karıştırma ve başlatma maliyetleri baskındır; tek bir makine çok daha hızlıdır.
+</Tuzak>
+
+<KendiniSina soru="GFS'te tek bir ana sunucu neden darboğaz olmadı?">
+Çünkü verinin kendisi ana sunucudan hiç geçmez. Ana sunucu yalnızca hangi parçanın hangi sunucularda olduğunu söyler; istemciler veriyi doğrudan parça sunucularından okur ve yazar. Parçalar 64 MB gibi büyük olduğu için üst veri küçüktür ve bellekte durur; istemciler bir parçanın yerini bir kez sorup uzun süre okuma yapar ve cevabı önbelleğe alır. Böylece ana sunucuya gelen istek sayısı, taşınan veri miktarından çok daha küçük kalır.
+</KendiniSina>
+
+<KendiniSina soru="MapReduce'ta bir işçi çöktüğünde, o işçinin tamamladığı map görevleri neden yeniden çalıştırılır ama tamamladığı reduce görevleri çalıştırılmaz?">
+Map görevlerinin çıktısı, ara sonuç olarak işçinin kendi yerel diskine yazılır. İşçi çökünce bu çıktılar okunamaz ve henüz bunları çekmemiş reduce görevleri ihtiyaç duyar; bu yüzden map görevleri başka bir işçide yeniden çalıştırılır. Reduce görevlerinin çıktısı ise kopyalı dağıtık dosya sistemine yazılır ve işçi çökse bile kalıcıdır; bu yüzden yeniden çalıştırılmaları gerekmez.
+</KendiniSina>
+
+<KendiniSina soru="Bir MapReduce işinde görevlerin %99'u 10 dakikada bitiyor, ama son %1 bir saat sürüyor. Ne yapabilirsin?">
+Önce sebebine bakarım. Sebep bazı makinelerin yavaşlığıysa, iş sona yaklaştığında süren görevlerin yedek kopyalarını başka makinelerde başlatır ve önce biteni alırım. Sebep veri dengesizliğiyse, yani bazı reduce görevlerine çok popüler anahtarlar düşüyorsa, yedek görev işe yaramaz; o zaman map tarafında birleştirici kullanarak bu anahtarların değerlerini önceden azaltır, sıcak anahtarları rastgele bir sonekle alt anahtarlara bölüp iki aşamada birleştiririm ya da bölümleme fonksiyonunu anahtar dağılımına göre ayarlarım.
+</KendiniSina>
+
+<Ozet>
+- **GFS**: dosyalar 64 MB'lık **parçalara** bölünür, her parçanın **3 kopyası** farklı makinelerde; tek bir **ana sunucu** üst veriyi bellekte tutar.
+- **Kontrol yolu ile veri yolu ayrıdır**: ana sunucu yalnızca yer söyler, veri doğrudan parça sunucularından akar.
+- Ana sunucunun durumu kopyalanan bir **işlem günlüğüyle** korunur; tutarlılık bilinçli olarak gevşektir, uygulamalar tekrarları ayıklar.
+- **MapReduce**: programcı yalnızca **map** ve **reduce** yazar; çerçeve dağıtım, **karıştırma**, sıralama ve arızaları üstlenir.
+- **Hesap veriye götürülür**; görevler **deterministik ve yan etkisiz** olduğu için arızada güvenle yeniden çalıştırılır.
+- **Geride kalan görevler** için yedek kopyalar başlatılır; iş en yavaş görev kadar sürer.
+- Bu fikirler bugünkü nesne depoları, toplu ve akış işleme sistemlerinin temelindedir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"MapReduce nasıl çalışır?"**
+
+"Büyük bir veri kümesini birçok makinede işlemek için kullanılan bir modeldir. Programcı iki fonksiyon yazar. Map, her girdi kaydını işleyip anahtar ve değer çiftleri üretir. Ardından çerçeve aynı anahtara sahip bütün değerleri bir araya getirir; buna karıştırma denir. Reduce ise her anahtarın değerlerini birleştirip sonucu üretir. Veri parçalara bölünür ve parçalar birçok makinede paralel işlenir; bir makine çökerse onun görevleri başka bir makinede yeniden çalıştırılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Büyük bir dosya sisteminde neden üst veriyi ve veriyi ayırırız?"**
+
+"Üst veri küçük ama sık sorulan ve tutarlı olması gereken bir bilgidir: hangi dosya hangi parçalardan oluşuyor ve parçalar nerede. Veri ise devasa ve yüksek bant genişliği gerektirir. İkisini aynı yoldan taşırsak, üst veriyi yöneten sunucu bütün veri trafiğini taşımak zorunda kalır ve darboğaz olur. Ayırdığımızda üst veri sunucusu yalnızca yer bilgisi verir, veri doğrudan depolama sunucularından istemcilere akar; her biri kendi ihtiyacına göre ölçeklenir ve kopyalanır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir toplu veri işleme hattını büyük ölçekte güvenilir ve hızlı tutmak için nelere dikkat edersin?"**
+
+"Veriyi büyük ve bölünebilir dosyalar halinde, sütunlu ve sıkıştırılmış biçimde saklar, işleri mümkün olduğunca verinin bulunduğu yerde çalıştırırım. Görevleri deterministik ve yan etkisiz tasarlar, çıktıları geçici konumlara yazıp atomik olarak yayınlarım; böylece yeniden denemeler ve yedek görevler güvenli olur. Karıştırma hacmini birleştiricilerle ve erken filtrelemeyle azaltır, anahtar dağılımını izleyip sıcak anahtarları bölerim. Geride kalan görevler için yedek çalıştırma kullanır, görev sürelerinin dağılımını izlerim. İşleri yeniden çalıştırılabilir ve girdileri sürümlenmiş tutarım ki hatalı bir sonuç geriye dönük olarak yeniden üretilebilsin. Son olarak veri boyutu küçükse dağıtık işleme yerine tek makinede çalışan bir aracın daha hızlı ve ucuz olabileceğini unutmam."
+</Mulakat>
+
+<Gezinti ders="mapreduce-ve-gfs" />

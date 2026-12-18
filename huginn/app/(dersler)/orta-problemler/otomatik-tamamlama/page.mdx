@@ -1,0 +1,227 @@
+export const metadata = {
+  title: "7.5 Otomatik tamamlama",
+  description: "Arama kutusuna yazarken her harfte öneri göstermek: önek ağacı (trie) ve her düğümde hazır en iyi öneriler, önerilerin arama kayıtlarından toplu olarak üretilmesi, Türkçe karakterlerin katlanması (cay yazana çay), trend aramalar, istemcide bekleme ve önbellek, istenmeyen önerilerin süzülmesi.",
+};
+
+<Baslik
+  ders="otomatik-tamamlama"
+  lead="Arama kutusuna 'kah' yazdığında 'kahve', 'kahvaltı', 'kahveci' önerilerinin belirmesi küçük bir özellik gibi görünür. Ama bu öneriler her tuş vuruşunda, kullanıcı bir sonraki harfi yazmadan önce, yani yüz milisaniyeden kısa sürede gelmelidir. Bu ders, saniyede on binlerce isteği bu süre içinde karşılayan sistemi ve Türkçe yazının getirdiği özel bir sorunu tasarlıyor."
+/>
+
+<Senaryo>
+Fincan'ın arama kutusuna otomatik tamamlama eklendi. İlk sürüm her tuş vuruşunda veritabanında şu sorguyu çalıştırıyordu: "geçmiş aramalarda bu harflerle başlayanları say, en çok olan 5'i ver." Öneriler 600 ms'de geliyordu; kullanıcı o arada iki harf daha yazmış oluyordu ve öneriler ekranda geriden geliyordu.
+
+Bir de Türkçe sorunu vardı. Kullanıcıların çoğu telefonda Türkçe karakter kullanmadan yazıyordu: "cay" yazana hiçbir öneri çıkmıyordu, çünkü kayıtlarda "çay" vardı. "ISPARTA KAHVECİLERİ" diye büyük harfle arayanların kayıtları ise küçük harfe çevrilirken "ısparta" oluyor, "isparta" yazan kullanıcıya hiç önerilmiyordu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Kullanıcı yazdıkça, yazdığı önekle başlayan en popüler **5** arama önerilir.
+- Popülerlik geçmiş arama sayılarına göredir; son günlerin aramaları daha ağırlıklıdır.
+- Türkçe karakterlere duyarsız eşleşme: "cay", "çay" ve "ÇAY" aynı önerileri getirir; öneri doğru yazılışıyla ("çay") gösterilir.
+- İstenmeyen (hakaret içeren, yasal olarak kaldırılması gereken) öneriler hiç gösterilmez.
+
+**Kapsam dışı:** yazım hatası düzeltme, kişiye özel öneriler (yalnızca yerini göreceğiz).
+
+**Fonksiyonel olmayan:**
+
+- **Çok düşük gecikme:** öneri, kullanıcı bir sonraki harfi yazmadan gelmeli. Ağ dahil **100 ms**, sunucu tarafı için **10-20 ms**.
+- **Yüksek erişilebilirlik:** tamamlama çökerse arama yine çalışmalı; tamamlama arama için bir **süs**tür.
+- Önerilerin birkaç saat eski olması kabul edilebilir; trend aramalar için dakikalar.
+
+## 2. Kabaca hesap
+
+<Hesap title="Her harf bir istek">
+1. **10 milyon** günlük kullanıcı, kişi başı günde **10** arama, arama başına ortalama **8** harf yazılıyor (bir öneri seçilene kadar): günde **800 milyon** tamamlama isteği; ortalama saniyede ~9.300, tepe anda **30.000**.
+2. İstemci, kullanıcı yazmayı **150 ms** durdurana kadar beklerse (hızlı yazılan harfler tek istekte birleşir) istek sayısı kabaca **yarıya** iner.
+3. Veri: günde **50 milyon** farklı arama. Bunların çoğu bir iki kez aranmış, tek seferlik metinlerdir; yalnızca son 30 günde en az **20 kez** aranmış olanlar öneri olabilir: yaklaşık **5 milyon** arama.
+4. 5 milyon arama, ortalama 15 karakter; önek ağacında paylaşılan önekler yüzünden düğüm sayısı **50 milyon** civarı. Her düğümde hazır 5 öneri (öneri numaraları, 5 × 4 bayt) ve düğüm ek yüküyle düğüm başına ~**120 bayt**: 50 milyon × 120 ≈ **6 GB**.
+5. Sonuç: bütün yapı **tek bir sunucunun belleğine** sığar. Ölçek için her sunucu yapının tam bir kopyasını tutar; okumalar kopyalara dağıtılır.
+</Hesap>
+
+## 3. API
+
+```
+GET /tamamla?onek=kah&dil=tr   → 200 { oneriler: ["kahve", "kahvaltı", "kahveci", ...] }
+Cache-Control: public, max-age=3600
+```
+
+Cevap **önbelleğe alınabilir**: "kah" önekinin önerileri bir saat içinde pek değişmez. Tarayıcı aynı öneki tekrar sorduğunda sunucuya hiç gitmez; CDN de popüler önekleri önbellekten verir ([3.7](/buyume/cdn/)). Kullanıcı "kahv" yazıp sonra silerek "kah"a döndüğünde, öneriler anında tarayıcı önbelleğinden gelir.
+
+## 4. Veri modeli
+
+İki ayrı dünya var: önerileri **üretmek** ve önerileri **sunmak**.
+
+```
+arama_kayitlari    zaman, kullanici_id, arama_metni         (olay akışı)
+arama_sayilari     katlanmis_metin, gosterilecek_metin, agirlikli_sayi
+trie (bellekte)    düğüm → { çocuklar, en_iyi_5 }
+```
+
+Sunum tarafında bir veritabanı yoktur; trie her sunucunun **belleğinde** durur ve bir dosyadan yüklenir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Üret ve sun"
+  ipucu="ağır iş arka planda, cevap bellekten"
+  kutular={[
+    { id: "kutu", ad: "Arama kutusu", alt: "bekleme, önbellek", tur: "istemci", x: 0, y: 0 },
+    { id: "srv", ad: "Tamamlama servisi", alt: "trie bellekte", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "trend", ad: "Trend katmanı", alt: "son 1 saat", tur: "cache", x: 3, y: 0 },
+    { id: "kayit", ad: "Arama kayıtları", tur: "kuyruk", x: 0, y: 1.3 },
+    { id: "toplu", ad: "Toplu iş", alt: "say, süz, trie kur", tur: "sunucu", x: 1.5, y: 1.3 },
+    { id: "dosya", ad: "Trie dosyaları", alt: "sürümlü", tur: "veri", x: 3, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "kutu", e: "srv", cift: true },
+    { den: "srv", e: "trend", etiket: "birleştir", kesikli: true },
+    { den: "kutu", e: "kayit", etiket: "aramalar", kesikli: true },
+    { den: "kayit", e: "toplu" },
+    { den: "toplu", e: "dosya" },
+    { den: "dosya", e: "srv", etiket: "yükle" },
+  ]}
+  vurgu={["srv"]}
+  aciklama="Yapılan aramalar bir olay akışına yazılır. Bir toplu iş, düzenli aralıklarla aramaları sayar, süzer, ağırlıklandırır ve yeni bir trie dosyası üretir. Tamamlama sunucuları yeni sürümü yükleyip eskisiyle değiştirir ve istekleri tamamen bellekten cevaplar; son bir saatin trend aramaları ayrı küçük bir katmandan eklenir."
+/>
+
+## 6. Derinleşme
+
+### Önek ağacı ve hazır en iyiler
+
+**Trie** (önek ağacı), her düğümün bir harfi temsil ettiği bir ağaçtır: kökten "k" → "a" → "h" yolunu izleyen düğüm, "kah" önekini temsil eder; bu düğümün altındaki bütün yollar "kah" ile başlayan aramalardır.
+
+Saf haliyle, "kah"ın en popüler 5 tamamlamasını bulmak için o düğümün **altındaki bütün** aramaları dolaşmak gerekir; "k" gibi kısa bir önekte bu yüz binlerce düğüm demektir. Çözüm, her düğümde o önek için **en iyi 5 öneriyi hazır tutmaktır**. Bir istek geldiğinde iş iki adıma iner:
+
+1. Önek uzunluğu kadar adımla düğümü bul (en fazla birkaç düzine adım).
+2. Düğümdeki hazır listeyi dön.
+
+İkisi de mikrosaniyeler sürer. Bedeli bellek ve trie'yi **kurmanın** pahalı olmasıdır; ama kurmak arka planda, sunmak ön planda yapılır. Bu, [6.5](/tasarim-yontemi/en-cok-istenenler/)'teki "sonucu önceden hesapla, okumada yalnızca getir" fikrinin aynısıdır.
+
+Aynı sonuca trie olmadan da ulaşılabilir: bütün önekler için `önek → en iyi 5` haritası bir key-value deposunda tutulur. Daha fazla bellek harcar (her önek ayrı bir anahtar), ama dağıtması ve önbelleğe alması kolaydır.
+
+### Önerileri üretmek
+
+Toplu iş, örneğin her **saat** ya da her **gece**:
+
+1. Son 30 günün arama kayıtlarını okur ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+2. Her aramayı **katlar** (aşağıda) ve sayar; yakın günlere daha fazla ağırlık verir (dün yapılan bir arama, 25 gün önce yapılandan daha değerlidir).
+3. Az aranmış, hakaret içeren, kişisel veri barındıran ya da yasal olarak kaldırılması gereken aramaları **süzer**.
+4. Trie'yi kurar, her düğümün en iyi 5'ini hesaplar ve sürüm numaralı bir dosya olarak nesne depolamaya yazar ([4.10](/veri-katmani/nesne-depolama/)).
+
+Sunucular yeni dosyayı **arka planda** yükler ve hazır olunca tek bir adımda eski trie'nin yerine koyar. Yükleme sırasında istekler eski trie'den cevaplanmaya devam eder; yeni sürüm sorunluysa bir önceki dosyaya dönmek bir dakika sürer.
+
+### Türkçe karakterler: katlama
+
+Senaryodaki ikinci sorun Türkçeye özgüdür ve iki parçası vardır.
+
+**Büyük-küçük harf:** Türkçede `I`'nın küçüğü `ı`, `İ`'nin küçüğü `i`'dir. İngilizce kurallarla küçük harfe çeviren bir sistem "ISPARTA"yı "isparta", Türkçe kurallarla çeviren "ısparta" yapar. Kullanıcı hangisini yazarsa yazsın eşleşmesi için iki tarafın da **aynı** kuralla işlenmesi şarttır.
+
+**Şapkasız yazım:** kullanıcılar sık sık "ç, ğ, ı, ö, ş, ü" yerine "c, g, i, o, s, u" yazar. Bunun için her metnin bir **katlanmış** biçimi üretilir: önce küçük harfe çevrilir, sonra Türkçeye özgü harfler en yakın Latin harfe indirilir.
+
+| Yazılan | Katlanmış | Gösterilen öneri |
+|---|---|---|
+| ÇAY | cay | çay |
+| cay | cay | çay |
+| ISPARTA | isparta | Isparta kahvecileri |
+| İstanbul | istanbul | İstanbul kahvecileri |
+| sutlu | sutlu | sütlü kahve |
+
+Trie **katlanmış** metinlerle kurulur; her öneri ise en çok kullanılan **doğru yazılışıyla** saklanır. "cay" yazan kullanıcıya "çay" gösterilir. Kullanıcının yazdığı önek de sunucuda aynı katlama işleminden geçer. Katlamanın bir bedeli vardır: "kaşar" ve "kasar" aynı anahtara düşer; ama tamamlamada bu karışıklık, hiç öneri göstermemekten çok daha az zararlıdır.
+
+### Trend aramalar
+
+Gece kurulan bir trie, sabah ortaya çıkan bir arama dalgasını ("deprem", yeni açılan ünlü bir kahveci) ancak ertesi gün öğrenir. Bunun için ayrı, küçük bir **trend katmanı** tutulur: son bir saatin aramaları akıştan sayılır ([6.5](/tasarim-yontemi/en-cok-istenenler/)) ve olağandışı hızla artanlar küçük bir trie'ye eklenir. Sunucu, ana trie'nin önerileriyle trend katmanının önerilerini **birleştirir**. Trend katmanı küçük olduğu için dakikada bir yenilenebilir.
+
+### İstemci tarafı
+
+Gecikmenin önemli bir kısmı ağdadır; istemci tarafı tasarımın parçasıdır:
+
+- **Bekleme** (debounce): her tuşta değil, kullanıcı 100-150 ms durunca istek at.
+- **Önbellek:** aynı önek için tarayıcı önbelleği; "kahv"ın sonucunda "kahve" ile başlayan öneriler varsa, kullanıcı "kahve" yazdığında sunucuyu beklemeden süzerek göster.
+- **İptal:** kullanıcı yeni harf yazınca eski isteğin cevabını görmezden gel; geç gelen eski bir cevap yeni önerilerin üzerine yazılmasın.
+- **Kişisel öneriler:** kullanıcının kendi son aramaları istemcide tutulur ve sunucu önerilerinin önüne eklenir; sunucu kişisel veri işlemez.
+
+<Hesap title="100 milisaniyenin bütçesi">
+1. Kullanıcının bir sonraki harfi yazması ortalama **150-200 ms** sürer; öneri bundan önce gelmeli.
+2. Mobil ağda gidiş dönüş **50-80 ms** ([1.4](/temeller/gecikme-sayilari/)). TLS ve bağlantı zaten açık (kalıcı bağlantı, [2.4](/ag-ve-api/http-ve-tls/)).
+3. Sunucuda trie araması: **mikrosaniyeler**; istek işleme ve serileştirme: **1-2 ms**.
+4. Ekrana çizme: **10-20 ms**.
+5. Toplam ~**100 ms**. Sunucu tarafında bir veritabanı sorgusu (senaryodaki 600 ms) bu bütçeye hiçbir şekilde sığmaz; bütçenin çoğunu ağ yer, bu yüzden CDN ve tarayıcı önbelleği değerlidir.
+</Hesap>
+
+## 7. Darboğazlar ve takaslar
+
+- **Bellek büyürse:** öneri sayısı tek sunucuya sığmayacak kadar artarsa trie bölünür. Önek harfine göre bölmek dengesizdir ("k" ve "s" ile başlayan aramalar çok, "ğ" ile başlayan hiç yok); bunun yerine ilk birkaç harfin hash'ine göre ya da ölçülmüş dağılıma göre aralıklarla bölünür.
+- **Erişilebilirlik:** servis durumsuzdur ve her kopya tam veriyi taşır; bir kopyanın çökmesi önemsizdir. Bütün servis çökerse istemci öneri göstermez, arama çalışmaya devam eder.
+- **Kaldırma acil olduğunda:** yasal bir kaldırma talebi bir sonraki gece kurulumunu bekleyemez. Sunucular küçük bir **engel listesini** dakikada bir yeniler ve listede olan önerileri cevaptan çıkarır.
+- **Yaptığımız takaslar:** tazelikten verip (saatlik ya da günlük kurulum) okumayı neredeyse bedava yaptık, trend katmanıyla tazeliğin bir kısmını geri aldık; bellek harcayıp her düğümde hazır sonuç tuttuk; katlamayla birkaç kelimeyi karıştırmayı kabul edip şapkasız yazanları kazandık.
+
+<Takas title="Öneri sunmanın yolları">
+| | Veritabanında önek sorgusu | Trie, düğümde hazır sonuç | Önek → sonuç haritası |
+|---|---|---|---|
+| Okuma gecikmesi | Yüzlerce ms | Mikrosaniyeler | Bir key-value okuması |
+| Bellek | Veritabanında | Orta | Fazla (her önek ayrı) |
+| Güncelleme | Anında | Yeniden kurulum | Yeniden kurulum |
+| Dağıtma | Veritabanına bağlı | Tam kopya ya da bölme | Doğal olarak bölünür |
+| Uygun yer | Çok küçük veri | Çoğu tamamlama sistemi | Çok büyük ve dağıtık sistemler |
+</Takas>
+
+<Zihin title="sözlüğün kenarındaki harf sekmeleri">
+Kalın bir sözlükte "kah" ile başlayan kelimeleri arıyorsun. Her seferinde ilk sayfadan okumaya başlamazsın: sayfa kenarındaki "K" sekmesinden açar, sonra sayfa başlarındaki "KAH" yazısına bakarak doğru sayfaya gidersin. Bu, trie'de öneki adım adım izlemektir.
+
+Şimdi bir de sayfa başına küçük bir kutu eklendiğini düşün: "bu sayfadaki en çok aranan 5 kelime". Sayfayı açar açmaz okursun; bütün sayfayı taramana gerek kalmaz. Bu kutuları her yeni baskıda yayınevi hazırlar (toplu iş); baskılar arasında çıkan yeni moda kelimeler ise sözlüğe iliştirilmiş bir eke yazılır (trend katmanı). Ve iyi bir Türkçe sözlükte "cay" diye arayan biri "çay" maddesine yönlendirilir.
+</Zihin>
+
+<Tuzak>
+**Her tuş vuruşunda veritabanına gitmek.** Tamamlamanın gecikme bütçesi bir veritabanı sorgusuna sığmaz ve yük saniyede on binlerce sorguya çıkar. Sonuçlar önceden hesaplanmalı ve bellekten sunulmalıdır.
+
+**Türkçe büyük-küçük harf dönüşümünü dile bakmadan yapmak.** `I` ve `İ` harfleri yanlış dönüştürülürse aynı kelimenin iki farklı biçimi oluşur ve aramalar eşleşmez. Hem kurulumda hem sorguda aynı Türkçe kuralını ve aynı katlamayı uygula.
+
+**İstenmeyen önerileri hiç süzmemek.** Öneriler kullanıcıların aramalarından gelir; hakaretler, kişisel bilgiler ve yanıltıcı ifadeler de öneri olabilir. Kurulumda süz ve hızlı kaldırma için ayrı bir engel listesi tut.
+
+**Geç gelen eski cevabı göstermek.** Kullanıcı "ka" sonra "kah" yazdı; "ka" cevabı daha geç gelirse ekrandaki doğru önerilerin üzerine yazar. İstemci, yalnızca son isteğin cevabını göstermelidir.
+</Tuzak>
+
+<KendiniSina soru="Trie'nin her düğümünde en iyi 5 öneriyi hazır tutmak neyi kazandırır, neyi kaybettirir?">
+Okumada bir önek için en iyi 5'i bulmak, düğüme ulaşmak ve hazır listeyi okumak kadar ucuz olur; düğümün altındaki binlerce aramayı dolaşmaya gerek kalmaz. Bedeli, her düğümde ek bellek ve bir arama sayısı değiştiğinde onun bütün öneklerindeki listelerin değişmesidir; bu yüzden trie anlık güncellenmez, arka planda düzenli aralıklarla yeniden kurulur. Okuma çok sık, güncelleme ise tazelik açısından birkaç saat gecikebildiği için bu takas mantıklıdır.
+</KendiniSina>
+
+<KendiniSina soru="Bir kullanıcı 'istanbul' yazıyor, başka biri 'İSTANBUL', bir başkası 'ıstanbul'. Üçünün de aynı önerileri görmesi için ne yaparsın?">
+Hem kayıtlardaki aramalara hem de kullanıcının yazdığı öneke aynı işlemi uygularım: önce Türkçe kurallarla küçük harfe çeviririm, sonra Türkçeye özgü harfleri en yakın Latin harfe katlarım; ı ve i ikisi de i olur. Üç yazım da 'istanbul' katlanmış anahtarına iner ve trie'de aynı düğüme gider. Önerileri ise en sık kullanılan doğru yazılışıyla gösteririm, yani 'İstanbul kahvecileri'.
+</KendiniSina>
+
+<KendiniSina soru="Bir mahkeme kararıyla bir önerinin derhal kaldırılması gerekiyor; trie her gece kuruluyor. Ne yaparsın?">
+Bir sonraki kurulumu beklemem. Sunucuların dakikada bir yenilediği küçük bir engel listesine öneriyi eklerim; sunucular cevap üretirken bu listede olanları çıkarır, bu yüzden birkaç dakika içinde öneri hiçbir yerde görünmez. CDN ve tarayıcı önbelleklerindeki eski cevaplar için ilgili önekleri CDN'den temizletirim; tarayıcı önbellek süresini kısa tuttuğum için oradaki kopyalar da kısa sürede düşer. Bir sonraki kurulumda öneri, süzme kurallarına eklenerek kalıcı olarak çıkarılır.
+</KendiniSina>
+
+<Ozet>
+- Tamamlamanın gecikme bütçesi ~**100 ms**'dir ve çoğunu ağ yer; sunucu cevabı **bellekten** vermelidir.
+- **Trie** önekleri ağaç olarak tutar; her düğümde **en iyi k öneri hazırdır**, okuma birkaç adımdır.
+- Öneriler arama kayıtlarından **toplu işle** sayılıp süzülerek üretilir; sunucular yeni sürümü arka planda yükleyip değiştirir.
+- Türkçede doğru **büyük-küçük harf** dönüşümü ve **katlama** şarttır: "cay" yazana "çay" önerilir.
+- **Trend katmanı** son saatin yükselen aramalarını ekler; **engel listesi** acil kaldırmaları dakikalar içinde uygular.
+- İstemcide **bekleme**, **önbellek** ve eski cevapları **yok sayma**; cevaplar tarayıcı ve CDN'de önbelleğe alınabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Otomatik tamamlama için hangi veri yapısını kullanırsın?"**
+
+"Önek ağacı, yani trie kullanırım. Her düğüm bir harfi temsil eder ve kökten bir düğüme giden yol bir öneki oluşturur. Bir önek için önerileri hızlı vermek için her düğümde o önekle başlayan en popüler birkaç aramayı hazır tutarım; böylece istek geldiğinde yalnızca öneki takip edip o düğümdeki listeyi dönerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Önerilerin güncel kalmasını nasıl sağlarsın?"**
+
+"Aramaları bir olay akışına yazarım. Bir toplu iş düzenli aralıklarla son günlerin aramalarını sayar, yeni aramalara daha çok ağırlık verir, istenmeyenleri süzer ve yeni bir trie dosyası üretir; sunucular bu dosyayı arka planda yükleyip eskisiyle değiştirir. Toplu kurulumun yakalayamadığı ani yükselişler için son bir saatin aramalarını akıştan sayan küçük bir trend katmanı tutar ve önerileri ana trie'ninkilerle birleştiririm. Acil kaldırmalar için sunucuların sık yenilediği bir engel listesi kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu sistemi birçok dilde ve ülkede çalışacak şekilde nasıl genişletirsin?"**
+
+"Her dil ya da bölge için ayrı bir trie kurarım, çünkü popüler aramalar ve metin kuralları farklıdır; istek dil ve bölge bilgisini taşır. Metin normalleştirmeyi dil bazında tanımlarım: Türkçede I ve İ kuralları ile şapkalı harflerin katlanması, Almancada ß ve umlautlar, bitişik yazılan dillerde farklı bölümleme. Aynı normalleştirmenin kurulumda ve sorguda birebir aynı kodla çalıştığını testlerle güvenceye alırım. Trie'leri her bölgede o bölgenin dilleri için bellekte tutar, CDN önbelleğini dil ve önekle anahtarlarım. Süzme kuralları ve kaldırma talepleri ülkeden ülkeye değiştiği için engel listelerini bölge bazında yönetirim. Kalite için önerilerin tıklanma oranını dil bazında izler, katlamanın yarattığı karışıklıkları bu ölçüyle fark ederim."
+</Mulakat>
+
+<Gezinti ders="otomatik-tamamlama" />

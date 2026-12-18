@@ -1,0 +1,185 @@
+export const metadata = {
+  title: "8.5 Dynamo",
+  description: "Her zaman yazılabilir bir key-value deposu nasıl kurulur: tutarlı hash ile kopyaların yerleşimi, N, R ve W ile ayarlanan çoğunluklar, geçici devralma (hinted handoff), sürüm vektörleriyle eşzamanlı yazmaları tanımak, okurken onarma ve arka planda Merkle ağaçlarıyla kopyaları karşılaştırmak.",
+};
+
+<Baslik
+  ders="dynamo"
+  lead="Bir alışveriş sitesinde 'sepete ekle' düğmesinin çalışmaması doğrudan kayıp satış demektir. Dynamo tarzı depolar bu yüzden tek bir hedefle tasarlanır: ne olursa olsun yazmayı kabul et, tutarsızlıkları sonra çöz. Bu ders, 8.1'deki AP tarafının en etkili örneğini, yani lidersiz ve her zaman yazılabilir depoların iç yapısını anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın sepet servisi tek bir lider veritabanına yazıyordu. Liderin bulunduğu makine bir öğle saatinde 4 dakika boyunca ulaşılamaz oldu ve failover tamamlanana kadar kimse sepetine ürün ekleyemedi ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)). Ürün ekibi net bir istekle geldi: "Sepet asla yazmayı reddetmemeli. Bir düğüm, bir raf, hatta bir veri merkezi gitse bile."
+
+Ekip sepet verisini lidersiz bir depoya taşıdı. Birkaç hafta sonra yeni bir şikâyet geldi: bir müşteri telefonundan sepetine çekirdek kahve, aynı anda bilgisayarından filtre kağıdı eklemişti ve sepette yalnızca filtre kağıdı görünüyordu. Depo iki yazmayı da kabul etmişti; ama bunlardan birini sessizce kaybetmişti.
+</Senaryo>
+
+## Lider yok, herkes yazabilir
+
+Lider tabanlı bir sistemde bütün yazmalar tek bir düğümden geçer; o düğüm gidince yeni lider seçilene kadar yazma durur ([4.3](/veri-katmani/replikasyon/)). Dynamo tarzı depolarda lider yoktur: bir anahtarın kopyalarını tutan **herhangi** bir düğüm yazmayı kabul edebilir. Bir düğüm giderse diğerleri devam eder; failover diye bir an yoktur.
+
+Bu tasarım birkaç fikrin birleşimidir:
+
+1. **Tutarlı hash** ile anahtarların ve kopyaların yerleşimi ([4.6](/veri-katmani/consistent-hashing/)).
+2. **N, R, W** ile ayarlanabilir çoğunluklar.
+3. Ulaşılamayan düğümler yerine **geçici devralma**.
+4. Eşzamanlı yazmaları tanımak için **sürüm vektörleri**.
+5. Kopyaları sonradan aynılaştırmak için **okurken onarma** ve **Merkle ağaçları**.
+6. Üyelik ve hata bilgisini yaymak için **dedikodu** ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+## Kopyaların yerleşimi
+
+Anahtar, tutarlı hash halkasına yerleştirilir. Halkada anahtardan sonra gelen ilk **N** farklı fiziksel düğüm, o anahtarın kopyalarını tutar; bu listeye anahtarın **tercih listesi** (preference list) denir. N genellikle 3'tür. Sanal düğümler sayesinde kopyalar ve yük düğümlere dengeli dağılır; tercih listesi, kopyaların farklı raflara ve veri merkezlerine düşmesini sağlayacak şekilde seçilir.
+
+İstemcinin isteği tercih listesindeki herhangi bir düğüme gidebilir; isteği alan düğüm **koordinatör** olur ve diğer kopyalarla konuşur.
+
+## N, R ve W
+
+- **N:** bir anahtarın kaç kopyası var.
+- **W:** bir yazmanın başarılı sayılması için kaç kopyanın onaylaması gerekiyor.
+- **R:** bir okumanın kaç kopyadan cevap toplaması gerekiyor.
+
+Koordinatör yazmayı N kopyanın hepsine gönderir ama yalnızca **W** onay bekler; okumayı N kopyaya gönderir ama yalnızca **R** cevap bekler. Bu üç sayı, tutarlılık, gecikme ve erişilebilirlik arasındaki dengeyi ayarlar:
+
+<Hesap title="N = 3 için R ve W seçimleri">
+1. **R + W > N** ise (örneğin W = 2, R = 2), okunan kopyalar ile yazılan kopyalar arasında **en az bir ortak** kopya vardır: her okuma en son başarılı yazmayı gören en az bir kopyaya ulaşır.
+2. **W = 2, R = 2:** bir kopya çökse de hem okuma hem yazma çalışır. Yaygın denge noktası.
+3. **W = 1, R = 1:** en düşük gecikme ve en yüksek erişilebilirlik; ama okuma, yazmayı henüz almamış bir kopyaya düşebilir. Kopyaların gecikmesi kadar eski veri.
+4. **W = 3, R = 1:** okumalar çok hızlı ve taze; ama tek bir kopya çökünce **hiçbir yazma** yapılamaz.
+5. **W = 1, R = 3:** her yazma kabul edilir ama okumalar en yavaş kopyayı bekler ve bir kopya çökünce okuma yapılamaz.
+6. Gecikme açısından: W onay beklenen kopyaların **en yavaşı** kadar sürer. Üç kopyanın p99 gecikmesi 10 ms ise, W = 2 yazmanın gecikmesi ikinci en hızlı kopyanınki kadardır; W = 3 ise en yavaş kopyanın kuyruğuna takılır.
+</Hesap>
+
+R + W > N kuralı güçlü bir tutarlılık **garantisi değildir**: geçici devralma, eşzamanlı yazmalar ve saat farkları bu kesişimi bozabilir. Doğru okuma şudur: R + W > N, okumaların büyük çoğunlukla güncel olmasını sağlar; doğrusallaştırılabilirlik sağlamaz ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)).
+
+## Geçici devralma
+
+Tercih listesindeki üç kopyadan biri ulaşılamaz durumdaysa, W = 2 ile yazma yine başarılı olur. Ama ya üçünden ikisi ulaşılamazsa? Katı bir çoğunluk yazmayı reddederdi. Dynamo bunun yerine **gevşek çoğunluk** (sloppy quorum) kullanır: yazma, halkada sıradaki **sağlıklı** bir düğüme geçici olarak yazılır. Bu düğüm, veriyi "aslında şu düğüme ait" diye bir notla (ipucu) saklar. Asıl düğüm geri geldiğinde veriyi ona teslim eder ve kendi kopyasını siler. Buna **geçici devralma** (hinted handoff) denir.
+
+Kazanç: yazmalar neredeyse hiçbir koşulda reddedilmez. Bedel: o süre içinde okumalar asıl düğümlere gidip yazmayı **göremeyebilir**; R + W > N kesişimi geçici olarak bozulur.
+
+<Diyagram
+  baslik="Geçici devralma"
+  ipucu="asıl kopya yoksa yazma yine kabul edilir"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 0.7 },
+    { id: "koor", ad: "Koordinatör", alt: "düğüm A", tur: "sunucu", x: 1, y: 0.7 },
+    { id: "b", ad: "Düğüm B", alt: "kopya", tur: "veri", x: 2.2, y: 0 },
+    { id: "c", ad: "Düğüm C", alt: "ulaşılamıyor", tur: "veri", x: 3, y: 0.7 },
+    { id: "d", ad: "Düğüm D", alt: "C adına saklar", tur: "cache", x: 3, y: 1.8 },
+  ]}
+  oklar={[
+    { den: "ist", e: "koor", etiket: "yaz" },
+    { den: "koor", e: "b" },
+    { den: "koor", e: "c", kesikli: true },
+    { den: "koor", e: "d", etiket: "ipucuyla" },
+    { den: "d", e: "c", etiket: "geri dönünce", kesikli: true },
+  ]}
+  vurgu={["d"]}
+  aciklama="Anahtarın kopyaları A, B ve C'de. C ulaşılamadığı için koordinatör yazmayı halkadaki bir sonraki sağlıklı düğüm olan D'ye, 'bu C'ye ait' notuyla yazar. W = 2 onayı A ve B'den ya da B ve D'den gelir. C geri döndüğünde D veriyi ona teslim eder."
+/>
+
+## Eşzamanlı yazmalar ve sürüm vektörleri
+
+Senaryodaki kayıp, iki kopyanın aynı sepete aynı anda farklı yazmalar kabul etmesinden doğdu. Depo bunları **son yazan kazanır** kuralıyla birleştirmişti: zaman damgası büyük olan kaldı, diğeri kayboldu ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)).
+
+Sorun şudur: iki yazmadan biri diğerinin **devamı** mı, yoksa ikisi birbirinden **habersiz** mi? Birincisinde eskisini atmak doğrudur; ikincisinde ikisi de korunmalıdır. Duvar saatleri bunu söyleyemez: farklı makinelerin saatleri birkaç milisaniye, bazen saniyeler farklıdır.
+
+**Sürüm vektörü** (version vector) bunu söyler. Her değerin yanında, hangi düğümün o değere kaç güncelleme katkısı yaptığını gösteren küçük bir sayaç listesi tutulur:
+
+```
+Başlangıç:          sepet = [kahve fincanı]            sürüm { A: 1 }
+Telefon (A'ya):     sepet = [fincan, çekirdek kahve]   sürüm { A: 2 }
+Bilgisayar (B'ye):  sepet = [fincan, filtre kağıdı]    sürüm { A: 1, B: 1 }
+```
+
+`{ A: 2 }` ile `{ A: 1, B: 1 }` karşılaştırıldığında hiçbiri diğerini **kapsamaz**: biri A'da önde, diğeri B'de önde. Demek ki bu iki yazma birbirinden habersiz, yani **eşzamanlıdır**. Depo ikisini de **kardeş** değerler olarak saklar ve bir sonraki okumada istemciye ikisini birden verir. Sepet uygulaması onları birleştirir: [fincan, çekirdek kahve, filtre kağıdı]. Birleştirilmiş değer, iki vektörü de kapsayan `{ A: 2, B: 1 }` ile yazılır ve kardeşler ortadan kalkar.
+
+Bir vektör diğerini her alanda kapsıyorsa (örneğin `{ A: 2, B: 1 }` ve `{ A: 1 }`), yeni olan eskisinin devamıdır ve eskisi güvenle atılır.
+
+Birleştirmenin bir bedeli vardır: sepetten **çıkarılmış** bir ürün, birleştirmede geri gelebilir. Bu, Dynamo'nun bilinçli bir takasıdır: sepete eklenmiş bir ürünü kaybetmek, çıkarılmış bir ürünün geri görünmesinden daha pahalıdır.
+
+## Kopyaları aynılaştırmak
+
+Yazmalar bazı kopyalara ulaşmamış olabilir; kopyalar zamanla farklılaşır. İki mekanizma onları yeniden aynılaştırır:
+
+- **Okurken onarma** (read repair)**:** koordinatör R cevap topladığında bazı kopyaların eski sürüm döndürdüğünü görürse, onlara yeni sürümü yazar. Sık okunan anahtarlar böylece kendiliğinden düzelir.
+- **Arka planda karşılaştırma (anti-entropy):** hiç okunmayan anahtarlar okurken onarılmaz. Kopyalar, ellerindeki anahtar aralıklarını düzenli olarak karşılaştırır. Milyonlarca anahtarı tek tek karşılaştırmak yerine **Merkle ağacı** kullanılır: yapraklar anahtar gruplarının özetleridir, her üst düğüm altındakilerin özetidir. İki kopya önce kök özetlerini karşılaştırır; aynıysa bütün aralık aynıdır. Farklıysa yalnızca farklı olan dallara inilir ve sonunda farklı olan birkaç anahtar bulunup kopyalanır.
+
+<Hesap title="Merkle ağacının kazancı">
+1. Bir düğüm bir aralıkta **10 milyon** anahtar tutuyor; anahtar ve sürüm özeti başına ~40 bayt.
+2. Her şeyi karşılaştırmak: 10 milyon × 40 bayt = **400 MB** veri gönderimi, her karşılaştırmada.
+3. Merkle ağacı, yaprak başına ~1.000 anahtar: ~10.000 yaprak, yüksekliği ~**14**.
+4. Kopyalar arasında yalnızca **5** anahtar farklıysa: her seviyede en fazla birkaç farklı dal izlenir. Toplam karşılaştırılan özet sayısı ~5 × 14 × 2 ≈ **140** özet, birkaç KB; sonra farklı yapraklardaki ~5.000 anahtarın özeti.
+5. 400 MB yerine birkaç yüz KB. Kopyalar neredeyse aynıysa karşılaştırma neredeyse bedavadır.
+</Hesap>
+
+## Silmeler ve mezar taşları
+
+Lidersiz bir depoda bir anahtarı gerçekten silmek tehlikelidir: silme bir kopyaya ulaşmazsa, arka plandaki karşılaştırma o kopyadaki eski değeri "eksik veri" sanıp diğerlerine geri kopyalar ve silinen veri **dirilir**. Bu yüzden silme, özel bir değerle yapılan bir yazmadır: **mezar taşı** (tombstone). Mezar taşı da kopyalanır ve karşılaştırmalara katılır; yalnızca bütün kopyalara ulaştığından emin olunacak kadar uzun bir süre (örneğin 10 gün) sonra gerçekten temizlenir.
+
+<Takas title="Lider tabanlı ve lidersiz kopyalama">
+| | Lider tabanlı | Lidersiz (Dynamo tarzı) |
+|---|---|---|
+| Yazma kim alır | Yalnızca lider | Kopyalardan herhangi biri |
+| Düğüm kaybında | Failover, kısa yazma kesintisi | Fark edilmez, yazmalar sürer |
+| Eşzamanlı yazmalar | Lider sıraya koyar | Kardeş değerler, uygulama birleştirir |
+| Tutarlılık | Liderden okunursa güçlü | Ayarlanabilir, ama doğrusal değil |
+| Uygun yer | Sıranın ve kesinliğin önemli olduğu veriler | Her zaman yazılabilir olması gereken veriler (sepet, oturum, sayaç) |
+</Takas>
+
+<Zihin title="ortak alışveriş listesi">
+Bir ailenin buzdolabı kapağında, telefonda ve iş yerindeki masada aynı alışveriş listesinin üç kopyası var. Kimse "listenin sahibi" değil; herkes elindeki kopyaya yazabilir (lidersiz). Bir kopyaya erişemezsen (evde değilsin) yazdığın şeyi cebindeki not kağıdına "eve gidince listeye ekle" diye yazarsın (geçici devralma).
+
+Her eklemenin yanına "kim, kaçıncı ekleme" diye küçük bir işaret koyarsın (sürüm vektörü). Akşam kopyalar karşılaştırıldığında, iki kişinin birbirinden habersiz farklı şeyler eklediği görülür; ikisi de listeye alınır (kardeşleri birleştirmek). Listeden bir şeyi silmek için üzerini çizersin, silgiyle silmezsin (mezar taşı); yoksa başka bir kopyadaki eski hali onu listeye geri getirir. Ve iki listeyi satır satır değil, önce sayfa sayfa "bu sayfada değişiklik var mı?" diye karşılaştırırsın (Merkle ağacı).
+</Zihin>
+
+<Tuzak>
+**R + W > N'yi güçlü tutarlılık sanmak.** Geçici devralma, eşzamanlı yazmalar ve onarım sırasındaki durumlar kesişimi bozar. Kilit, benzersizlik ve son birim stok gibi işler için lidersiz depolar uygun değildir.
+
+**Çakışmaları son yazan kazanır kuralına bırakmak.** Varsayılan ayar buysa eşzamanlı yazmalardan biri sessizce kaybolur. Kaybolmaması gereken veriler için kardeş değerleri saklayıp uygulamada birleştir ya da birleştirilebilir veri yapıları kullan.
+
+**Silmeyi gerçek silme olarak yapmak.** Bir kopyaya ulaşmayan silme, arka plandaki onarımla geri gelir. Mezar taşı kullan ve temizleme süresini kopyaların en uzun ayrı kalabileceği süreden uzun tut.
+</Tuzak>
+
+<KendiniSina soru="N = 3, W = 1, R = 1 ayarlı bir depoda bir kullanıcı profilini güncelliyor ve hemen ardından okuyor. Eski profili görebilir mi?">
+Evet. Yazma yalnızca bir kopyanın onayıyla başarılı sayılır ve diğer iki kopyaya henüz ulaşmamış olabilir. Okuma da tek bir kopyadan cevap bekler; bu kopya yazmayı almamış olanlardan biriyse eski profil döner. Okunan ve yazılan kopyaların kesişmesi garanti değildir, çünkü R + W = 2, N'den büyük değildir. W = 2 ve R = 2 seçmek bu riski büyük ölçüde azaltır; ya da kendi yazdığını görme için okumayı yazmanın yapıldığı kopyaya yönlendirmek gerekir.
+</KendiniSina>
+
+<KendiniSina soru="Sürüm vektörleri { A: 3, B: 1 } ve { A: 2, B: 2 } olan iki değer var. Hangisi daha yeni?">
+Hiçbiri. Birincisi A'da önde, ikincisi B'de önde; hiçbiri diğerini her alanda kapsamıyor. Bu, iki yazmanın birbirinden habersiz, eşzamanlı yapıldığını gösterir. Depo ikisini de kardeş değer olarak saklar ve bir sonraki okumada istemciye ikisini birden verir. İstemci birleştirip `{ A: 3, B: 2 }` sürümüyle yazdığında kardeşler ortadan kalkar.
+</KendiniSina>
+
+<KendiniSina soru="Neden lidersiz bir depoda silinen veriler bazen geri gelir ve bunu nasıl önlersin?">
+Silme yazması bir kopyaya ulaşmazsa, o kopyada eski değer kalır. Arka plandaki karşılaştırma ya da okurken onarma, diğer kopyalarda bu anahtarın olmadığını görünce bunu eksik veri sanır ve eski değeri diğerlerine geri kopyalar. Bunu önlemek için silmeyi, anahtara özel bir mezar taşı değeri yazarak yaparım. Mezar taşı daha yeni bir sürüm olarak kopyalanır ve eski değeri her yerde geçersiz kılar. Mezar taşlarını, kopyaların en uzun ayrı kalabileceği süreden daha uzun bir süre sonra temizlerim.
+</KendiniSina>
+
+<Ozet>
+- Dynamo tarzı depolar **lidersizdir**: kopyalardan herhangi biri yazmayı kabul eder; düğüm kaybında failover yoktur.
+- Kopyalar **tutarlı hash** halkasında tercih listesindeki **N** düğüme yerleşir.
+- **W** yazma onayı, **R** okuma cevabı; **R + W > N** çoğu okumanın güncel olmasını sağlar ama doğrusallık değildir.
+- **Geçici devralma**: ulaşılamayan kopyanın yerine komşu düğüm yazar, sonra teslim eder.
+- **Sürüm vektörleri** bir yazmanın diğerinin devamı mı yoksa eşzamanlı mı olduğunu söyler; eşzamanlılar **kardeş** olarak saklanıp birleştirilir.
+- **Okurken onarma** ve **Merkle ağaçlarıyla** arka planda karşılaştırma kopyaları aynılaştırır.
+- Silmeler **mezar taşı** ile yapılır, yoksa silinen veri geri gelir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Lidersiz bir veritabanında N, R ve W ne anlama gelir?"**
+
+"N bir verinin kaç kopyası olduğunu, W bir yazmanın başarılı sayılması için kaç kopyanın onaylaması gerektiğini, R ise bir okumanın kaç kopyadan cevap toplaması gerektiğini gösterir. R ile W'nin toplamı N'den büyükse, okunan kopyalarla yazılan kopyalar en az bir kopyada kesişir ve okumalar genellikle son yazmayı görür. Bu sayıları değiştirerek gecikme, erişilebilirlik ve tazelik arasında denge kurulur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"İki kullanıcı aynı anahtara farklı düğümler üzerinden aynı anda yazarsa lidersiz bir depo ne yapar?"**
+
+"Depo iki yazmayı da kabul eder. Her değerin yanındaki sürüm vektörü, yazmaların birbirinin devamı mı yoksa birbirinden habersiz mi olduğunu gösterir. Biri diğerini kapsıyorsa eskisi atılır; kapsamıyorsa ikisi eşzamanlıdır ve kardeş değerler olarak saklanır. Bir sonraki okumada istemci iki değeri birden alır, uygulamanın kuralına göre birleştirir ve sonucu iki sürümü de kapsayan yeni bir sürümle yazar. Basit ayarlarda depo son yazan kazanır kuralını kullanabilir; o zaman yazmalardan biri kaybolur, bu yüzden bu ayarı bilinçli seçmek gerekir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir veriyi Dynamo tarzı bir depoya koymadan önce neleri sorgularsın?"**
+
+"Önce verinin her zaman yazılabilir olmasının, kesin ve güncel okunmasından daha önemli olup olmadığını sorarım. Benzersizlik, kilit, sayaçlı stok ya da sıralamanın önemli olduğu işlemler varsa lidersiz depo yanlış seçimdir. Ardından eşzamanlı yazmaların nasıl birleştirileceğini tanımlarım: uygulama kardeşleri anlamlı biçimde birleştirebiliyor mu, yoksa birleştirilebilir bir veri yapısı mı kullanmalıyım; son yazan kazanır kabul edilebilir mi? N, R ve W'yi gecikme ve erişilebilirlik hedeflerine göre seçer, geçici devralma sırasında okumaların eski olabileceğini ürün ekibiyle konuşurum. Silmeler için mezar taşı temizleme süresini, kopyaların en uzun ayrı kalabileceği süreye göre ayarlarım. Son olarak kopyalar arası farklılık oranını, kardeş sayılarını ve onarım trafiğini izlerim."
+</Mulakat>
+
+<Gezinti ders="dynamo" />

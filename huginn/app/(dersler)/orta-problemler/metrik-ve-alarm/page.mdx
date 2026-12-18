@@ -1,0 +1,223 @@
+export const metadata = {
+  title: "7.10 Metrik ve alarm sistemi",
+  description: "Binlerce sunucudan gelen ölçümleri toplayan, saklayan, gösteren ve sorun olduğunda haber veren bir sistem tasarlamak: zaman serisi verisi, etiketler ve kardinalite patlaması, çekme ve itme ile toplama, sıkıştırma ve çözünürlük düşürme, yüzdelikleri toplamanın tuzağı, alarm kuralları ve alarm yorgunluğu, izleme sisteminin kendisinin izlenmesi.",
+};
+
+<Baslik
+  ders="metrik-ve-alarm"
+  lead="Bir sistemi ölçemiyorsan onu işletemezsin. Her sunucu her saniye onlarca sayı üretir: işlemci kullanımı, istek sayısı, gecikme, hata oranı. Bu sayıları toplayıp saklayan, grafik olarak gösteren ve bir şeyler ters gittiğinde gece üçte bir mühendisi uyandıran sistem, kendisi de ciddi bir dağıtık sistemdir. Ve diğer bütün sistemler çökerken ayakta kalması gereken tek sistemdir."
+/>
+
+<Senaryo>
+Fincan'ın ilk izleme düzeni her sunucunun ölçümlerini bir SQL tablosuna yazmaktı: `(zaman, sunucu, metrik, deger)`. 30 sunucuyla iş gördü. 400 sunucuya ulaşıldığında tablo günde 3 milyar satır büyüyordu ve "son 24 saatin istek gecikmesi" grafiği 90 saniyede açılıyordu.
+
+Asıl kötü gün bir cuma akşamı oldu. Ödeme servisi 40 dakika boyunca isteklerin %30'unu reddetti; ama kimse uyanmadı. İzleme veritabanı yük altında yazmaları geri çevirmişti, alarm kuralları hiç veri göremediği için "sorun yok" sanmıştı. Sorunu bir müşterinin sosyal medya paylaşımından öğrendiler.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Sunuculardan ve servislerden **metrikleri** topla: sayaçlar (istek sayısı), anlık değerler (bellek kullanımı), dağılımlar (gecikme).
+- Metrikler **etiketler** taşır: `istek_sayisi{servis="odeme", bolge="ist", durum="500"}`.
+- **Sorgu ve grafik:** "son 6 saatte ödeme servisinin p99 gecikmesi, bölgeye göre".
+- **Alarm:** kural sağlandığında (hata oranı 5 dakika boyunca %1'in üzerinde) doğru ekibe haber ver.
+
+**Kapsam dışı:** log arama ve dağıtık izleme (trace); kavramsal olarak [9.3](/ileri-seviye/izleme-ve-alarm/)'te.
+
+**Fonksiyonel olmayan:**
+
+- **Yazma ağırlıklı:** veri sürekli ve çok büyük hacimle gelir, sorguların çoğu son birkaç saate bakar.
+- **Alarm yolu her şeyden önce ayakta kalmalı:** izlenen sistem çökerken izleme de çökerse hiçbir şeyin anlamı kalmaz.
+- Sorgular saniyeler içinde dönmeli.
+- Eski veri daha az ayrıntıyla saklanabilir.
+
+## 2. Kabaca hesap
+
+<Hesap title="Seriler, örnekler ve depolama">
+1. **2.000** sunucu, her biri **500** farklı metrik serisi (metrik adı + etiket birleşimi) üretiyor: **1 milyon** aktif seri.
+2. Her seri **10 saniyede** bir örnek: saniyede **100.000** örnek yazımı.
+3. Ham örnek: zaman damgası (8 bayt) + değer (8 bayt) = **16 bayt**. Günde 100.000 × 86.400 × 16 bayt ≈ **138 GB**.
+4. Zaman serileri çok iyi sıkışır: zaman damgaları düzenli aralıklarla gelir, değerler yavaş değişir. Ardışık farkları saklayan sıkıştırma ile örnek başına ~**1,5 bayt**: günde **13 GB**.
+5. Saklama: ham çözünürlük **15 gün** (~200 GB); 5 dakikalık özetler **1 yıl**; 1 saatlik özetler sonrası. Toplam birkaç yüz GB. Veri hacmi korkutucu değildir; zorluk, **seri sayısı** ve sorgu hızıdır.
+</Hesap>
+
+## 3. API
+
+```
+Toplama:   GET /metrikler  (her serviste; toplayıcı düzenli olarak çeker)
+           veya  POST /yaz  [{ seri, etiketler, zaman, deger }, ...]
+
+Sorgu:     GET /sorgu?ifade=...&baslangic=...&bitis=...&adim=60s
+           ifade: oran(istek_sayisi{durum="500"}[5dk]) / oran(istek_sayisi[5dk])
+
+Alarm:     kural { ad, ifade, esik, sure: "5dk", ciddiyet, ekip }
+```
+
+## 4. Veri modeli
+
+```
+seri       seri_id ← hash(metrik adı + sıralı etiketler)
+           { metrik: "istek_sayisi", servis: "odeme", bolge: "ist", durum: "500" }
+indeks     etiket=deger → [seri_id, ...]                  (ters indeks)
+ornekler   seri_id → [(zaman, deger), (zaman, deger), ...] (zamana göre bloklar)
+```
+
+Bir sorgu iki adımda çalışır: önce **ters indeks** etiketlere uyan serileri bulur (`servis="odeme"` VE `durum="500"`), sonra bu serilerin istenen zaman aralığındaki **blokları** okunur. Bu yapı, satır satır SQL tablosundan yüzlerce kat hızlıdır: her serinin örnekleri diskte ardışık durur ve sıkıştırılmıştır.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Toplama, saklama, alarm"
+  ipucu="alarm yolu ayrı ve sade"
+  kutular={[
+    { id: "srv", ad: "Servisler", alt: "metrik uç noktası", tur: "sunucu", x: 0, y: 0.6 },
+    { id: "top", ad: "Toplayıcılar", tur: "sunucu", x: 1, y: 0.6 },
+    { id: "tsdb", ad: "Zaman serisi depo", alt: "bellek + diskte bloklar", tur: "veri", x: 2, y: 0 },
+    { id: "uzun", ad: "Uzun süreli depo", alt: "özetler", tur: "veri", x: 3, y: 0 },
+    { id: "alarm", ad: "Alarm değerlendirici", tur: "sunucu", x: 2, y: 1.3 },
+    { id: "nobet", ad: "Nöbetçi bildirimi", tur: "dis", x: 3, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "top", e: "srv", etiket: "çek" },
+    { den: "top", e: "tsdb" },
+    { den: "tsdb", e: "uzun", kesikli: true },
+    { den: "tsdb", e: "alarm" },
+    { den: "alarm", e: "nobet" },
+  ]}
+  vurgu={["alarm"]}
+  aciklama="Toplayıcılar servislerin metrik uç noktalarını düzenli olarak çeker ve zaman serisi deposuna yazar. Yeni veri bellekte toplanıp sıkıştırılmış bloklar halinde diske yazılır; eski veri özetlenerek ucuz bir uzun süreli depoya taşınır. Alarm değerlendirici kuralları her dakika çalıştırır ve sağlanan kurallar için nöbetçiye haber verir."
+/>
+
+## 6. Derinleşme
+
+### Çekmek mi, itmek mi?
+
+- **Çekme (pull):** her servis bir `/metrikler` adresi sunar; toplayıcılar bu adresleri düzenli olarak okur. Toplayıcı **kimin çökük olduğunu** doğrudan bilir: cevap gelmiyorsa servis ya da sunucu sorunludur. Hız, toplayıcının kontrolündedir; bir servis kendi metrikleriyle sistemi boğamaz. Ama toplayıcının bütün hedeflerin listesini bilmesi gerekir (service discovery, [5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)) ve kısa ömürlü işler (birkaç saniyelik bir toplu iş) çekilmeden bitebilir.
+- **İtme (push):** servisler metriklerini toplayıcıya gönderir. Kısa ömürlü işler ve güvenlik duvarının arkasındaki sistemler için uygundur. Ama bir servisin sessizleşmesi, "çöktü" ile "söyleyecek bir şeyi yok" arasındaki farkı belirsizleştirir ve hatalı bir servis toplayıcıyı veriye boğabilir; arada bir kuyruk tamponu ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)) gerekir.
+
+Çoğu sistem ikisini birlikte kullanır: uzun ömürlü servisler çekilir, kısa ömürlü işler bir ara noktaya iter.
+
+### Kardinalite patlaması
+
+Bir metriğin **seri sayısı**, etiket değerlerinin birleşim sayısıdır. `istek_sayisi{servis, bolge, durum}`: 50 servis × 3 bölge × 10 durum kodu = 1.500 seri; hiç sorun değil.
+
+Bir geliştirici bu metriğe `kullanici_id` etiketi ekler. 5 milyon kullanıcı: **7,5 milyar** seri. Ters indeks belleğe sığmaz, toplayıcılar çöker, izleme sistemi saatler içinde kullanılamaz hale gelir. Bu, metrik sistemlerinin **en yaygın** çöküş sebebidir.
+
+Kural: etiketler **sınırlı** sayıda değer almalıdır (servis, bölge, durum kodu, uç nokta adı). Kullanıcı kimliği, istek kimliği, tam adres gibi sınırsız değerler metriklere değil, **loglara** ve izlere aittir. Sistem bunu bir kurala bağlamalıdır: servis başına seri sayısı sınırı; sınırı aşan yeni seriler reddedilir ve ekibe haber verilir.
+
+<Hesap title="Bir etiketin bedeli">
+1. Ters indekste seri başına ~**1 KB** bellek (etiketler, kimlikler, bloğa işaretçiler).
+2. 1 milyon seri: **1 GB**. Rahat.
+3. Bir servise `kullanici_id` etiketi eklendi; ilk saatte 2 milyon farklı kullanıcı istek attı, her biri 20 seri yarattı: **40 milyon** yeni seri: **40 GB** indeks.
+4. Her yeni seri yeni bir blok başlatır; seri başına küçük ama sabit bir disk ve bellek maliyeti. Sorgular "bu servis" dediğinde 40 milyon seriyi tarar.
+5. Tek bir kod satırı, izleme sisteminin kapasitesini 40 kat aşar.
+</Hesap>
+
+### Sıkıştırma ve çözünürlük düşürme
+
+Yeni örnekler önce bellekte toplanır; her seri için örneğin 2 saatlik bir blok dolunca **sıkıştırılıp** değişmez bir dosya olarak diske yazılır. Çökmeye karşı gelen örnekler bir yazma günlüğüne de eklenir ([4.2](/veri-katmani/indeks-btree-lsm/)'deki LSM fikrinin aynısı).
+
+Zaman geçtikçe ayrıntıya olan ihtiyaç azalır: geçen yılın bir gününe 10 saniyelik çözünürlükle bakan neredeyse yoktur. Arka plandaki bir iş eski verileri **özetler**: 5 dakikalık pencerelerde en küçük, en büyük, toplam ve sayı. Ham veri 15 gün sonra silinir, özetler aylarca kalır.
+
+### Yüzdelikleri toplamanın tuzağı
+
+p99 gecikmesi her sunucuda hesaplanıp sonra sunucuların p99'larının **ortalaması** alınırsa, sonuç anlamsızdır: yüzdelikler toplanamaz ve ortalaması alınamaz ([1.3](/temeller/gecikme-ve-throughput/)). Bir sunucu çok yavaş ama az istek alıyorsa ortalama onu gizler; çok istek alıyorsa ortalama onu yeterince ağırlıklandırmaz.
+
+Doğru yol, sunucuların gecikmeleri **dağılım** olarak (örneğin sabit aralıklı kovalar: 0-5 ms, 5-10 ms, ... kaç istek) göndermesidir. Kovalar **toplanabilir**: bütün sunucuların kovaları toplanır ve p99 bu birleşik dağılımdan hesaplanır. Kovalar ne kadar inceyse sonuç o kadar doğru olur; bedeli daha fazla seridir.
+
+### Alarm kuralları ve alarm yorgunluğu
+
+Alarm değerlendirici kuralları düzenli olarak (her 30-60 saniyede) çalıştırır. İyi bir alarm sistemi şu sorunlarla uğraşır:
+
+- **Gürültü:** tek bir yüksek ölçüm alarm üretmemeli; kural belirli bir süre boyunca sağlanmalı ("5 dakika boyunca").
+- **Belirtiye göre alarm:** işlemci kullanımı %90 diye birini uyandırmak çoğu zaman gereksizdir; kullanıcının gördüğü belirtiler (hata oranı, gecikme) alarm üretir ([9.2](/ileri-seviye/sli-slo-sla/)). Neden belirten metrikler sorun ayıklarken kullanılır.
+- **Gruplama ve susturma:** bir veri merkezi düştüğünde 300 servisin 300 alarmı tek bir olayda birleştirilir; planlı bakımda ilgili alarmlar susturulur.
+- **Verinin yokluğu da bir sinyaldir:** senaryodaki gibi veri gelmediğinde kural "sorun yok" dememeli; "veri yok" ayrı bir alarmdır.
+
+Her alarm birini uyandırır; gereksiz alarmlar zamanla görmezden gelinir ve asıl alarm da görmezden gelinir. Buna **alarm yorgunluğu** denir; her alarmın bir eylem gerektirmesi ve gereksiz alarmların düzenli olarak temizlenmesi gerekir.
+
+### İzleme sistemini kim izler?
+
+Senaryodaki asıl hata, izleme sisteminin sessizce çökmesiydi. Önlemler:
+
+- **Alarm yolunun sadeliği:** alarm değerlendirici ve bildirim servisi, ana depodan bağımsız ve mümkün olduğunca az bağımlılıkla çalışır; grafik sorgularının yükü onları etkilemez.
+- **Ölü adam anahtarı:** izleme sistemi her dakika dışarıdaki bağımsız bir servise "hâlâ buradayım" sinyali gönderir; sinyal kesilirse dış servis alarm verir.
+- **Dış gözlem:** sistemin dışından, gerçek bir kullanıcı gibi düzenli istekler atan basit kontroller.
+- İzleme sistemi, izlediği sistemlerle **aynı arızadan etkilenmemelidir**: farklı bölgede, farklı altyapıda.
+
+## 7. Darboğazlar ve takaslar
+
+- **Seri sayısı:** depolama ve sorgu hızını belirleyen asıl etkendir; kardinalite sınırları zorunludur.
+- **Toplama ölçeği:** toplayıcılar hedefleri aralarında bölüşür (tutarlı hash, [4.6](/veri-katmani/consistent-hashing/)); depolama serilere göre bölünür. Bölgeler kendi verilerini tutar, küresel görünüm üst katmanda birleştirilir.
+- **Ağır sorgular:** bir yıllık veriyi tarayan bir grafik, alarmları yavaşlatmamalı. Sık kullanılan ifadeler önceden hesaplanıp yeni seriler olarak yazılır.
+- **Yaptığımız takaslar:** eski veride ayrıntıdan verip depolamayı küçülttük; etiketlerde özgürlükten verip sistemin ayakta kalmasını garanti ettik; alarm yolunu sade tutarak özellikten verip güvenilirlik aldık.
+
+<Takas title="Metrik toplamanın iki yolu">
+| | Çekme | İtme |
+|---|---|---|
+| Kim başlatır | Toplayıcı | Servis |
+| Çöken hedefi fark etmek | Doğal (cevap yok) | Zor (sessizlik belirsiz) |
+| Kısa ömürlü işler | Kaçırabilir | Uygun |
+| Hedef listesi | Gerekir (service discovery) | Gerekmez |
+| Aşırı yüke karşı | Hız toplayıcıda | Kuyruk ve sınır gerekir |
+| Uygun yer | Uzun ömürlü servisler | Toplu işler, uç cihazlar, ağ engelleri |
+</Takas>
+
+<Zihin title="hastane yoğun bakımı">
+Yoğun bakımda her hastaya bağlı cihazlar nabzı, tansiyonu ve oksijeni sürekli ölçer (metrikler). Hemşire masasındaki ekran her yatağı tek bakışta gösterir (grafikler); doktor bir hastanın son 24 saatine bakmak isterse dakika dakika değil, saatlik özetlere bakar (çözünürlük düşürme).
+
+Alarmlar dikkatle ayarlanır: nabız bir an yükseldi diye alarm çalarsa hemşireler zamanla alarma kulak asmaz (alarm yorgunluğu); ama nabız birkaç dakika boyunca tehlikeli bölgedeyse alarm hemen çalar. Ve en önemlisi: bir cihazın kablosu çıkarsa ekran "veri yok" der ve alarm çalar; "her şey normal" demez. Hastanenin elektriği kesildiğinde ise cihazlar kendi bataryalarıyla çalışmaya devam eder (izleme sisteminin bağımsızlığı).
+</Zihin>
+
+<Tuzak>
+**Metriklere sınırsız etiket eklemek.** Kullanıcı kimliği ya da istek kimliği gibi etiketler seri sayısını milyarlara çıkarır ve izleme sistemini çökertir. Bu bilgiler loglara aittir.
+
+**Yüzdeliklerin ortalamasını almak.** Sunucuların p99'larının ortalaması hiçbir şeyin p99'u değildir. Dağılımları kovalar halinde topla, yüzdeliği birleşik dağılımdan hesapla.
+
+**Verinin yokluğunu sağlıklı saymak.** Veri gelmiyorsa ya izlenen sistem ya da izleme sistemi bozuktur. "Veri yok" kendi başına bir alarm olmalıdır.
+
+**İzleme sistemini izlediği sistemle aynı altyapıya koymak.** Aynı arıza ikisini birden çökertir ve haber verecek kimse kalmaz.
+</Tuzak>
+
+<KendiniSina soru="Bir geliştirici, hangi ürünün sık görüntülendiğini görmek için istek metriğine 'urun_id' etiketi eklemek istiyor. Ne dersin?">
+Fincan'da yüz binlerce ürün olduğu için bu etiket seri sayısını o kadar katına çıkarır ve izleme sistemini zorlar; ayrıca her yeni ürün yeni seriler yaratır. Bu bilgi metrik değil, analitik bir sorudur. Ürün görüntülemelerini bir olay akışına yazmayı ve bir analitik depoda ya da en çok istenenler sisteminde saymayı öneririm. Metriklerde etiketleri sınırlı değerlerle tutarım; servis başına seri sınırı da bu tür hataları otomatik olarak yakalar.
+</KendiniSina>
+
+<KendiniSina soru="Neden alarmları işlemci kullanımı gibi nedenlere değil, hata oranı ve gecikme gibi belirtilere göre kurarız?">
+Kullanıcıyı etkileyen şey belirtilerdir: istekler başarısız mı, yavaş mı? Yüksek işlemci kullanımı çoğu zaman bir sorun değildir; sistem iyi çalışırken de olabilir ve birini gece uyandırmak boşa olur. Öte yandan kullanıcıları etkileyen birçok sorun, hiçbir neden metriğinde görünmeyebilir. Belirtiye göre alarm, gerçekten müdahale gereken durumları yakalar; neden metrikleri ise alarm geldikten sonra sorunu bulmak için kullanılır.
+</KendiniSina>
+
+<KendiniSina soru="İzleme sisteminin kendisi çökerse bunu nasıl fark edersin?">
+İzleme sistemi düzenli olarak bağımsız bir dış servise yaşam sinyali gönderir; sinyal belirli bir süre gelmezse dış servis nöbetçiye haber verir. Alarm kurallarında veri yokluğunu da bir alarm durumu olarak tanımlarım. Ayrıca sistemin dışından, gerçek bir kullanıcı gibi temel istekleri düzenli olarak deneyen basit kontroller çalıştırırım. Hepsini, izlenen sistemlerle aynı bölgede ve altyapıda olmayan yerlerde tutarım.
+</KendiniSina>
+
+<Ozet>
+- Metrikler **zaman serileridir**: metrik adı ve etiketler bir seriyi tanımlar, seriye düzenli aralıklarla örnekler eklenir.
+- Depolama **ters indeks + sıkıştırılmış zaman blokları**; ardışık farklarla örnek başına bir iki bayt.
+- **Çekme** çöken hedefi doğal olarak fark eder; **itme** kısa ömürlü işler için uygundur.
+- **Kardinalite patlaması** en yaygın çöküş sebebidir; etiketler sınırlı değer almalı, sınırlar zorunlu olmalı.
+- Eski veri **özetlenir**; yüzdelikler ortalamayla değil, toplanabilir **dağılım kovalarıyla** birleştirilir.
+- Alarmlar **belirtiye** göre ve süre koşuluyla kurulur; gruplama, susturma ve temizlik **alarm yorgunluğunu** önler.
+- **Veri yokluğu da bir alarmdır**; izleme sistemi bağımsız altyapıda çalışır ve dışarıdan izlenir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Metrikleri neden sıradan bir SQL tablosunda değil de bir zaman serisi veritabanında saklarız?"**
+
+"Metrikler sürekli ve çok yüksek hızla gelir; her örnek küçük bir zaman ve değer ikilisidir. Sıradan bir tabloda her örnek ayrı bir satır olur, tablo hızla milyarlarca satıra çıkar ve 'son 6 saatin grafiği' gibi sorgular yavaşlar. Zaman serisi veritabanı her serinin örneklerini diskte ardışık ve çok sıkıştırılmış bloklar halinde tutar, etiketleri bir indeksle arar ve eski veriyi özetleyerek küçültür. Hem yazma hem de zaman aralığı sorguları çok daha hızlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Birçok sunucunun p99 gecikmesini tek bir grafikte nasıl gösterirsin?"**
+
+"Her sunucunun kendi p99'unu hesaplayıp ortalamasını almam; yüzdeliklerin ortalaması anlamlı bir yüzdelik değildir. Her sunucu gecikmeleri sabit sınırlı kovalarda sayar ve bu kova sayaçlarını gönderir. Sayaçlar toplanabildiği için bütün sunucuların kovalarını toplayıp birleşik dağılımı oluşturur, p99'u bu dağılımdan hesaplarım. Kovaların inceliği doğruluğu belirler; bunu seri sayısıyla dengelerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ekiplerin gece alarmlarından şikâyet ettiğini ve gerçek sorunların kaçırıldığını duyuyorsun. Ne yaparsın?"**
+
+"Önce son birkaç haftanın alarmlarını incelerim: kaç tanesi bir eylem gerektirdi, kaç tanesi kendiliğinden geçti, hangi olaylar alarm üretmeden müşteriden öğrenildi. Eylem gerektirmeyen alarmları siler ya da mesai saatinde bakılacak bir bilet seviyesine indiririm. Nedene dayalı alarmları, kullanıcının gördüğü hata oranı ve gecikme gibi belirtilere ve hizmet hedeflerine bağlı alarmlarla değiştiririm; hatanın bütçeyi ne hızla tükettiğine bakan alarmlar hem gürültüyü azaltır hem de ciddi sorunları hızla yakalar. Aynı olayın alarmlarını gruplar, planlı işlerde susturma kurallarını otomatikleştiririm. Kaçırılan olaylar için eksik belirti metriklerini ve veri yokluğu alarmlarını eklerim. Her alarmın sahibi ve bir çalışma kılavuzu olmasını şart koşar, alarm sayısını ve eylem oranını düzenli bir ölçü olarak izlerim."
+</Mulakat>
+
+<Gezinti ders="metrik-ve-alarm" />

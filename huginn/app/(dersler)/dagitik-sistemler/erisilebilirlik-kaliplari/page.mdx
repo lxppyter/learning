@@ -1,0 +1,174 @@
+export const metadata = {
+  title: "8.3 Failover ve dokuzlar",
+  description: "Bir parça çöktüğünde yerine başkasının geçmesi: aktif-pasif ve aktif-aktif düzenler, sıcak, ılık ve soğuk yedek, trafiğin yedeğe taşınması (sanal IP ve ARP duyurusu, DNS, load balancer), RTO ve RPO, iki beyin sorunu ve eski lideri durdurmak, kademeli işlev kaybı ve failover'ı düzenli olarak prova etmek.",
+};
+
+<Baslik
+  ders="erisilebilirlik-kaliplari"
+  lead="Tek hata noktalarını yedekli hale getirmek gerektiğini 1.6'da gördük. Ama 'bir yedek koy' cümlesi bir tasarım değildir: yedek ne kadar hazır bekleyecek, çöküşü kim fark edecek, trafik yedeğe nasıl geçecek ve eski parça geri geldiğinde ne olacak? Bu ders bu soruların cevaplarını, yani failover'ın kalıplarını anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın sipariş veritabanının bir lideri ve bir yedeği vardı. Bir gece liderin ağ kartı arızalandı ve otomatik failover yedeği lider yaptı. Buraya kadar her şey yolundaydı.
+
+Ama ağ kartı 40 saniye sonra kendiliğinden düzeldi. Eski lider kendini hâlâ lider sanıyordu ve bazı uygulama sunucuları ona bağlı kalmıştı. 6 dakika boyunca **iki** veritabanı birden sipariş kabul etti. Sabah ekip, iki ayrı veritabanında birbiriyle çakışan 1.400 siparişi elle birleştirmek zorunda kaldı.
+
+Aynı ay başka bir gece ise tam tersi oldu: lider gerçekten çöktü, ama failover betiği aylardır hiç çalışmamıştı ve yedek sunucunun parolası değişmişti. Kesinti 2 saat sürdü.
+</Senaryo>
+
+## Aktif-pasif ve aktif-aktif
+
+İki temel düzen vardır:
+
+- **Aktif-pasif:** trafiği yalnızca bir parça (aktif) karşılar; diğeri (pasif) bekler ve aktif çökünce onun yerine geçer. Veritabanı liderleri, tek yazıcılı sistemler, eski tip uygulamalar bu düzendedir. Basittir; ama pasif parça çoğu zaman boşta durur ve geçiş anında kısa bir kesinti olur.
+- **Aktif-aktif:** birden çok parça trafiği aynı anda karşılar; biri çökerse diğerleri onun payını üstlenir. Durumsuz uygulama sunucuları, load balancer arkasındaki servisler, çok bölgeli okuma sistemleri bu düzendedir ([3.2](/buyume/load-balancer/)). Kaynaklar boşa durmaz ve geçiş çoğu zaman fark edilmez; ama veri yazan parçalarda iki aktif kopyanın **çakışmasını** yönetmek gerekir ([4.3](/veri-katmani/replikasyon/)).
+
+Aktif-aktifte sık yapılan bir hata vardır: iki sunucu da %70 dolulukla çalışıyorsa, biri çöktüğünde diğerine %140 yük düşer ve o da çöker. Aktif-aktif düzende her parçanın, bir eşinin kaybında **onun payını da taşıyabilecek** kadar boş kapasitesi olmalıdır.
+
+## Yedek ne kadar hazır?
+
+Pasif yedeğin hazır olma düzeyi, maliyet ile geçiş süresi arasında bir takastır:
+
+- **Sıcak yedek:** çalışır durumdadır, veriyi sürekli kopyalar, saniyeler içinde devralabilir. En pahalısıdır: ikinci bir sistemin tam maliyeti.
+- **Ilık yedek:** çalışır ama küçük boyutludur ya da verisi biraz geridedir; devralmadan önce büyütülmesi ya da yetişmesi gerekir. Dakikalar.
+- **Soğuk yedek:** yalnızca yedekler ve kurulum talimatları vardır; ihtiyaç olunca sıfırdan kurulur. Saatler. En ucuzu.
+
+Bu tercih iki ölçüyle ifade edilir:
+
+- **RTO** (recovery time objective): bir arızadan sonra hizmetin en geç ne kadar sürede geri gelmesi gerektiği.
+- **RPO** (recovery point objective): en fazla ne kadarlık verinin kaybedilebileceği. Eşzamanlı kopyalanan bir yedekte RPO sıfıra yakındır; gece alınan bir yedekte bir gündür.
+
+<Hesap title="Yedeğin bedeli ve kesintinin bedeli">
+1. Fincan'ın sipariş sistemi saatte ortalama **120.000 TL** ciro işliyor.
+2. **Soğuk yedek:** yılda ~**20.000 TL** depolama maliyeti; RTO **4 saat**, RPO **24 saat**. Yılda bir büyük arızada 4 saatlik kesinti **480.000 TL** ciro kaybı, bir günlük veri kaybı ise ölçülemeyecek kadar pahalı.
+3. **Ilık yedek:** yılda ~**150.000 TL**; RTO **20 dakika**, RPO **birkaç saniye**. Bir arızada ~40.000 TL kayıp.
+4. **Sıcak yedek, otomatik failover:** yılda ~**400.000 TL**; RTO **30 saniye**, RPO **0**. Bir arızada neredeyse kayıp yok.
+5. Karar, yılda beklenen arıza sayısı ile bu rakamların çarpımıdır. Sipariş sistemi için sıcak yedek kendini öder; aylık rapor sistemi için soğuk yedek yeterlidir.
+</Hesap>
+
+## Trafik yedeğe nasıl geçer?
+
+Yedek hazır olsa bile istemcilerin artık ona gitmesi gerekir. Üç yaygın yol vardır:
+
+### Sanal IP ve ARP duyurusu
+
+Aktif ve pasif sunucu aynı yerel ağdadır ve istemciler bir **sanal IP** adresine bağlanır. Bu adres o an aktif olan sunucuya aittir. Aktif çöktüğünde pasif sunucu adresi kendine alır ve ağa "bu IP adresi artık bu MAC adresinde" diye bir **ARP duyurusu** yapar ([2.1](/ag-ve-api/osi-ve-ip/)). Ağdaki cihazlar hafızalarındaki eşleşmeyi günceller ve paketler birkaç saniye içinde yedeğe akmaya başlar. İstemciler hiçbir şey değiştirmez; açık bağlantılar kopar ve yeniden kurulur.
+
+Bu yöntem hızlıdır ama yalnızca **aynı yerel ağ** içinde çalışır; farklı veri merkezleri arasında kullanılamaz.
+
+### DNS'i değiştirmek
+
+İstemciler bir alan adına bağlanır; failover sırasında DNS kaydı yedeğin adresini gösterecek şekilde değiştirilir ([2.2](/ag-ve-api/dns/)). Bölgeler arası failover için yaygındır. Zayıf yanı **önbelleklerdir**: istemciler ve ara DNS sunucuları eski adresi TTL süresince, bazen ondan da uzun tutar. TTL'i kısa tutmak (30-60 saniye) geçişi hızlandırır ama DNS sorgu sayısını artırır.
+
+### Load balancer ve sağlık kontrolleri
+
+Aktif-aktif düzenlerde load balancer her sunucuya düzenli sağlık kontrolü gönderir; cevap vermeyen sunucuyu havuzdan çıkarır, düzelince geri alır ([3.2](/buyume/load-balancer/)). Geçiş saniyelerle ölçülür ve istemci tarafında bir şey değişmez. Load balancer'ın kendisi de bir tek hata noktası olmasın diye, o da sanal IP ile aktif-pasif ya da anycast ile çoklu çalışır.
+
+<Diyagram
+  baslik="Sanal IP ile [failover]"
+  ipucu="adres yedeğe geçer, istemci bir şey değiştirmez"
+  kutular={[
+    { id: "ist", ad: "Uygulama sunucuları", alt: "sanal IP'ye bağlı", tur: "istemci", x: 0, y: 0.7 },
+    { id: "vip", ad: "Sanal IP", alt: "10.0.0.50", tur: "dis", x: 1, y: 0.7 },
+    { id: "akt", ad: "Eski lider", alt: "çöktü", tur: "veri", x: 2, y: 0 },
+    { id: "yed", ad: "Yedek", alt: "yeni lider", tur: "veri", x: 2, y: 1.4 },
+    { id: "goz", ad: "Gözlemciler", alt: "çoğunluk kararı", tur: "sunucu", x: 3, y: 0.7 },
+  ]}
+  oklar={[
+    { den: "ist", e: "vip" },
+    { den: "vip", e: "akt", kesikli: true },
+    { den: "vip", e: "yed", etiket: "ARP" },
+    { den: "goz", e: "akt", etiket: "durdur", kesikli: true },
+    { den: "goz", e: "yed", etiket: "terfi" },
+  ]}
+  vurgu={["yed"]}
+  aciklama="Gözlemciler liderin çöktüğüne çoğunlukla karar verir, eski lideri kesin olarak durdurur ve yedeği terfi ettirir. Yedek sanal IP adresini üstlenip ARP duyurusu yapar; uygulama sunucuları aynı adrese bağlanmaya devam eder ama paketler artık yedeğe gider."
+/>
+
+## İki beyin sorunu
+
+Senaryodaki asıl felaket, **iki beyin** (split brain) durumudur: iki parça da kendini aktif sanır ve ikisi de yazma kabul eder. Sebebi çoğu zaman şudur: eski aktif ölmemiştir, yalnızca bir süre **ulaşılamaz** olmuştur. Dağıtık bir sistemde "çöktü" ile "çok yavaş" ya da "ağı koptu" birbirinden ayırt edilemez ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+Önlemler:
+
+- **Çoğunlukla karar:** failover kararını tek bir sağlık kontrolü değil, birden çok gözlemcinin çoğunluğu verir. Yalnızca çoğunluğu gören taraf yeni lider seçebilir ([8.7](/dagitik-sistemler/raft/)).
+- **Eski lideri durdurmak (fencing):** yeni lider göreve başlamadan önce eski lider kesin olarak devre dışı bırakılır: gücü kesilir, ağ portu kapatılır ya da paylaşılan diske erişimi engellenir. Bu kaba ama etkili yönteme "diğer düğümü vur" denir.
+- **Dönem numaraları:** her liderlik dönemine artan bir numara verilir. Depolama katmanı, gördüğü en büyük numaradan küçük numarayla gelen yazmaları reddeder. Eski lider geri gelse bile yazmaları kabul edilmez ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+- **Kendi kendini durdurmak:** lider, çoğunlukla iletişimini belirli bir süre kaybettiğinde yazma kabul etmeyi kendiliğinden bırakır.
+
+## Geri dönüş ve kademeli işlev kaybı
+
+Failover işin yarısıdır. Eski aktif düzeldiğinde ne olacak? Otomatik olarak geri dönmek cazip görünür ama ikinci bir kesinti ve ikinci bir risk demektir. Çoğu sistemde eski parça **yeni yedek** olarak eklenir; geri dönüş, gerekiyorsa, planlı ve sakin bir zamanda yapılır.
+
+Bazen bir parçanın yedeği yoktur ya da yedeği de çökmüştür. O zaman bütün sistemi düşürmek yerine o parçaya bağlı **işlevi kapatmak** gerekir: öneri servisi çöktüyse ana sayfa önerisiz açılır; puan servisi çöktüyse siparişler puansız alınır ve puanlar sonra eklenir. Buna **kademeli işlev kaybı** denir ve her bağımlılık için "bu çökerse ne gösteririz?" sorusunun önceden cevaplanmasını ister ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+
+## Hiç denenmemiş failover çalışmaz
+
+Senaryodaki ikinci kesinti, en sık görülen failover arızasıdır: yedek yol, yalnızca gerçek bir arızada çalışır ve o gün geldiğinde aylardır kimsenin dokunmadığı bir betik, değişmiş bir parola ya da yetersiz bir kapasite ortaya çıkar. Çözüm, failover'ı **düzenli olarak bilerek tetiklemektir**: her ay planlı bir zamanda aktif parçayı kapatmak, bölgeyi trafiğin dışına almak ve sistemin beklendiği gibi davrandığını ölçmek. Bazı ekipler bunu üretimde rastgele ve otomatik olarak yapar; sistem, her gün küçük arızalarla yaşamaya alıştırılır.
+
+<Takas title="Failover düzenleri">
+| | Aktif-pasif, sıcak yedek | Aktif-pasif, soğuk yedek | Aktif-aktif |
+|---|---|---|---|
+| Maliyet | Yüksek (ikinci sistem boşta) | Düşük | Orta (boş kapasite payı) |
+| Geçiş süresi | Saniyeler | Saatler | Çoğu zaman fark edilmez |
+| Veri kaybı | Eşzamanlıysa yok | Son yedekten sonrası | Kopyalama yöntemine bağlı |
+| Zorluk | İki beyin, eski lideri durdurmak | Kurulumun gerçekten çalışması | Yazma çakışmaları, kapasite payı |
+| Uygun yer | Tek yazıcılı veritabanları | Az kritik sistemler, arşiv | Durumsuz servisler, okuma ağırlıklı sistemler |
+</Takas>
+
+<Zihin title="pilot ve yardımcı pilot">
+Bir uçakta iki pilot vardır. Biri uçağı kullanır (aktif), diğeri her şeyi izler ve her an devralmaya hazırdır (sıcak yedek). Uçağı devretmenin açık bir kuralı vardır: "kontrol sende" denir, "kontrol bende" diye cevap verilir. İki pilotun aynı anda kumandayı çevirmesi (iki beyin) en tehlikeli durumdur; bu yüzden devir kuralı kesin ve tek yönlüdür.
+
+Pilotlar her yıl simülatörde motor arızası, kabin basıncı kaybı gibi durumları prova eder; gerçek gün geldiğinde ilk kez denemezler (failover provası). Ve bir sistem arızalanırsa uçak düşmez; otomatik pilot kapanır, pilotlar elle uçar (kademeli işlev kaybı).
+</Zihin>
+
+<Tuzak>
+**Eski lideri durdurmadan yenisini seçmek.** Ölü sanılan lider yalnızca ulaşılamaz durumdaysa geri döndüğünde iki lider olur ve veri çatallanır. Yeni lider göreve başlamadan eski lideri kesin olarak durdur ya da dönem numaralarıyla yazmalarını reddet.
+
+**Aktif-aktifte kapasite payı bırakmamak.** Her parça neredeyse tam doluysa, birinin kaybı diğerlerini de devirir. Her parça bir eşinin payını taşıyabilmelidir.
+
+**Failover'ı hiç denememek.** Yedek yol, kullanılmadığı sürece sessizce bozulur. Düzenli ve planlı provalar yap.
+
+**DNS TTL'ini hesaba katmamak.** DNS ile failover yapılıyorsa, uzun TTL'ler istemcilerin saatlerce eski adrese gitmesine yol açabilir.
+</Tuzak>
+
+<KendiniSina soru="İki uygulama sunucusu aktif-aktif çalışıyor ve her biri tepe saatte %75 dolu. Bir sunucu çökerse ne olur, ne önerirsin?">
+Çöken sunucunun yükü diğerine geçer ve o sunucu kapasitesinin %150'sini taşımaya çalışır; büyük ihtimalle o da çöker ve sistem tamamen düşer. Her sunucunun tepe saatte en fazla %50 civarında çalışmasını sağlayacak kadar sunucu eklerim; daha genel olarak, N sunucudan biri giderse kalan N−1 sunucunun toplam yükü taşıyabileceği şekilde boyutlandırırım. Ayrıca aşırı yük durumunda sunucuların bir kısım isteği hızlıca reddetmesini sağlarım ki tamamen çökmesinler.
+</KendiniSina>
+
+<KendiniSina soru="Neden 'lider 5 saniyedir cevap vermiyor, yedeği lider yap' kuralı tek başına tehlikelidir?">
+Çünkü cevap vermemek ölmek demek değildir: lider aşırı yüklü olabilir, uzun bir bellek temizliğinde duraklamış olabilir ya da yalnızca gözlemciyle arasındaki ağ kopmuş olabilir. Yedek lider yapıldıktan sonra eski lider kendine gelirse iki lider olur. Bu yüzden kararı birden çok gözlemcinin çoğunluğuna bırakırım, yeni lider göreve başlamadan önce eski lideri kesin olarak durdururum ve depolama katmanında dönem numarası kontrolüyle eski liderin yazmalarını reddederim.
+</KendiniSina>
+
+<KendiniSina soru="Bir kuruluş, RPO'su sıfır ve RTO'su 30 saniye olan bir sistemi gece alınan yedeklerle korumak istiyor. Ne dersin?">
+Gece alınan yedek, RPO'yu bir güne kadar çıkarır: son yedekten sonraki bütün veriler kaybolabilir. Yedekten geri yükleme de saatler sürer, yani RTO hedefi de tutmaz. RPO sıfır için en az bir eşzamanlı kopya, RTO 30 saniye için sıcak bir yedek ve otomatik failover gerekir. Gece yedekleri yine gereklidir, ama bambaşka bir sorun için: yanlışlıkla silinen ya da bozulan verilerin geri getirilmesi için; çünkü kopyalar bu hataları da anında kopyalar.
+</KendiniSina>
+
+<Ozet>
+- **Aktif-pasif** basittir ama geçişte kısa kesinti ve boşta bekleyen kaynak demektir; **aktif-aktif** kaynakları kullanır ama kapasite payı ve çakışma yönetimi ister.
+- Yedeğin hazırlığı (**sıcak, ılık, soğuk**) maliyet ile **RTO** ve **RPO** arasında bir takastır.
+- Trafik yedeğe **sanal IP ve ARP duyurusu** (yerel ağ), **DNS** (bölgeler arası, TTL'e dikkat) ya da **load balancer sağlık kontrolleri** ile geçer.
+- **İki beyin** en tehlikeli failover hatasıdır: çoğunluk kararı, eski lideri durdurmak ve dönem numaraları.
+- Yedeği olmayan parçalar için **kademeli işlev kaybı** tasarlanır.
+- Failover **düzenli olarak prova edilmezse** gerçek gün çalışmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Aktif-pasif ve aktif-aktif yedekleme arasındaki fark nedir?"**
+
+"Aktif-pasifte trafiği yalnızca bir sunucu karşılar, diğeri bekler ve birincisi çökünce onun yerine geçer; basittir ama yedek boşta durur ve geçiş sırasında kısa bir kesinti olur. Aktif-aktifte bütün sunucular trafiği aynı anda karşılar ve biri çökünce diğerleri onun payını üstlenir; kaynaklar boşa gitmez ama her sunucunun bir eşinin yükünü de taşıyabilecek boş kapasitesi olmalı ve veri yazılıyorsa çakışmaların yönetilmesi gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir veritabanı lideri çöktüğünde trafiği yedeğe nasıl taşırsın?"**
+
+"Önce liderin çöktüğüne birden çok gözlemcinin çoğunluğuyla karar veririm. Eski lideri kesin olarak durdurur, en güncel yedeği lider yaparım. Trafiği taşımak için aynı ağdaysam sanal IP kullanırım: yeni lider adresi üstlenir ve ARP duyurusu yapar, istemciler aynı adrese bağlanmaya devam eder. Farklı veri merkezleri arasındaysam DNS kaydını kısa TTL ile değiştiririm ya da istemcilerin lideri bir yapılandırma servisinden öğrenmesini sağlarım. Depolama tarafında dönem numarasıyla eski liderden gelebilecek yazmaları reddederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemin gerçekten yüksek erişilebilir olduğundan nasıl emin olursun?"**
+
+"Kâğıt üzerindeki yedeklere değil, ölçülmüş davranışa güvenirim. Her bileşen için RTO ve RPO hedeflerini iş etkisinden türetir, yedek düzeyini buna göre seçerim. Tek hata noktalarını bağımlılık haritası çıkararak ararım; buna DNS, sertifikalar, yapılandırma servisleri ve dağıtım araçları da dahildir. Failover'ı düzenli, planlı provalarla ve olgunlaştıkça üretimde otomatik arıza enjeksiyonuyla denerim; her provada geçiş süresini ve veri kaybını ölçerim. İki beyin riskine karşı çoğunluk kararı, eski lideri durdurma ve dönem numaralarını birlikte kullanırım. Kapasiteyi bir bileşenin, hatta bir bölgenin kaybını taşıyacak şekilde planlarım ve her bağımlılığın kaybında hangi işlevin kapanacağını önceden tasarlarım."
+</Mulakat>
+
+<Gezinti ders="erisilebilirlik-kaliplari" />

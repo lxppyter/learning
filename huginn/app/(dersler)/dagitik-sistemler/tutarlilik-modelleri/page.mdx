@@ -1,0 +1,159 @@
+export const metadata = {
+  title: "8.2 Tutarlılık modelleri ve linearizability",
+  description: "Kopyalar arasında 'güncel' ne demek: doğrusallaştırılabilirlik, sıralı tutarlılık, nedensel tutarlılık, kendi yazdığını görme, tekdüze okuma ve nihai tutarlılık; her birinin kullanıcıya ne vaat ettiği, ne kadar pahalı olduğu ve çakışan yazmaları birleştirmenin yolları.",
+};
+
+<Baslik
+  ders="tutarlilik-modelleri"
+  lead="CAP'te tutarlılığı ya hep ya hiç gibi konuştuk. Gerçekte 'tutarlı' ile 'tutarsız' arasında birçok basamak var ve her basamak kullanıcıya farklı bir söz verir: her zaman en son değeri görmek, kendi yazdığını görmek, zamanda geri gitmemek, bir cevabı sorusundan önce görmemek. Bu ders o basamakları ve her birinin bedelini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın yorum sisteminde kopyalardan okuma açıldıktan sonra destek ekibine üç farklı şikâyet geldi:
+
+1. Bir müşteri yorumunu yazdı, sayfa yenilendi ve yorumu **yoktu**.
+2. Bir başka müşteri sayfayı iki kez yeniledi: ilkinde 12 yorum gördü, ikincisinde **10**. Yorumlar silinmemişti.
+3. Bir kahveci bir yoruma "teşekkürler, yine bekleriz" diye cevap yazmıştı. Bazı müşteriler kahvecinin cevabını gördü ama **cevap verilen yorumu** göremedi: "teşekkürler ne için?"
+
+Üç şikâyetin sebebi aynıydı: kopyalar birkaç saniye geriden geliyordu. Ama üçünün çözümü farklıydı; çünkü her biri farklı bir tutarlılık sözünün çiğnenmesiydi.
+</Senaryo>
+
+## Güçlüden zayıfa bir merdiven
+
+Tutarlılık modelleri, sistemin okumalar hakkında verdiği **sözlerdir**. Söz ne kadar güçlüyse uygulama geliştirmek o kadar kolay, sistemi çalıştırmak o kadar pahalıdır.
+
+<Diyagram
+  baslik="Tutarlılık merdiveni"
+  ipucu="yukarı çıktıkça daha güçlü söz, daha çok koordinasyon"
+  kutular={[
+    { id: "lin", ad: "Tek kopya gibi", alt: "doğrusal (linearizable)", tur: "veri", x: 1.5, y: 0 },
+    { id: "sira", ad: "Sıralı", alt: "herkes aynı sırada", tur: "veri", x: 1.5, y: 1 },
+    { id: "ned", ad: "Nedensel", alt: "sebep sonuçtan önce", tur: "veri", x: 1.5, y: 2 },
+    { id: "otr", ad: "Oturum garantileri", alt: "kendi yazdığını gör", tur: "cache", x: 0, y: 2 },
+    { id: "nih", ad: "Nihai", alt: "eninde sonunda", tur: "cache", x: 1.5, y: 3 },
+  ]}
+  oklar={[
+    { den: "nih", e: "ned" },
+    { den: "ned", e: "sira" },
+    { den: "sira", e: "lin" },
+    { den: "nih", e: "otr", kesikli: true },
+  ]}
+  vurgu={["ned"]}
+  aciklama="Her basamak altındakinin bütün sözlerini verir ve bir söz daha ekler. Nihai tutarlılık yalnızca kopyaların eninde sonunda aynılaşacağını söyler; doğrusallaştırılabilirlik ise sistemin tek bir kopya gibi davranmasını vaat eder. Oturum garantileri, nihai tutarlılığın üzerine tek bir kullanıcının deneyimini düzelten ucuz eklemelerdir."
+/>
+
+## Doğrusallaştırılabilirlik (linearizability)
+
+En güçlü söz: sistem, **tek bir kopya varmış gibi** davranır. Bir yazma tamamlandığı anda, ondan sonra başlayan her okuma, hangi kopyaya giderse gitsin, o değeri ya da daha yenisini görür. Zamanın bir anında "artık yeni değer geçerli" denen tek bir nokta vardır.
+
+Gerektiği yerler: tek bir lider seçmek, kilitler, "bu kullanıcı adı alındı mı?", bir stoktan son birimi satmak. Bu sorularda iki kopyanın farklı cevap vermesi doğrudan bir hatadır.
+
+Bedeli: her yazma ve çoğu zaman her okuma bir çoğunlukla koordine edilmelidir ([8.7](/dagitik-sistemler/raft/)). Bölünmede azınlık tarafı cevap veremez ([8.1](/dagitik-sistemler/cap/)); normalde de her işlem en az bir ağ gidiş dönüşü öder.
+
+## Sıralı tutarlılık
+
+Biraz daha zayıf: bütün işlemler **herkesin gördüğü tek bir sırayla** dizilir ve her istemcinin kendi işlemleri bu sırada kendi yaptığı sırayla yer alır. Ama bu sıra gerçek zamanla örtüşmek zorunda değildir: bir okuma, saniyeler önce tamamlanmış bir yazmayı henüz görmeyebilir; yeter ki herkes olayları aynı sırada görsün.
+
+## Nedensel tutarlılık
+
+Yalnızca **birbiriyle ilişkili** işlemlerin sırası korunur. Bir işlem diğerini görmüş, ona dayanarak yapılmışsa ("cevap", sorusunu görmüştür) herkes onları bu sırayla görür. İlişkisiz işlemler (iki farklı kahvecinin iki farklı yorumu) farklı kopyalarda farklı sırayla görünebilir.
+
+Senaryodaki üçüncü şikâyet tam olarak budur: kahvecinin cevabı, sorusundan önce bir kopyaya ulaştı. Nedensel tutarlılık bunu yasaklar, ama tek bir küresel sıra istemediği için doğrusallaştırılabilirlikten çok daha ucuzdur; bölünmede bile sağlanabilir.
+
+Nasıl uygulanır? Her yazma, hangi yazmaları gördükten sonra yapıldığını bir **bağımlılık bilgisi** olarak taşır (örneğin sürüm vektörü: hangi kopyadan kaçıncı yazmaya kadar gördüm). Bir kopya bir yazmayı, bağımlı olduğu yazmalar kendisine ulaşmadan **göstermez**; bekletir.
+
+## Oturum garantileri: tek kullanıcının deneyimi
+
+Çoğu şikâyet, aslında bir kullanıcının **kendi** deneyimindeki tutarsızlıktır. Bunlar, sistemin geri kalanını nihai tutarlı bırakarak ucuzca düzeltilebilir:
+
+- **Kendi yazdığını görme (read-your-writes):** kullanıcı bir şey yazdıktan sonra kendi okumalarında onu her zaman görür. Senaryodaki birinci şikâyetin çözümüdür. Uygulama yolları: kullanıcının yazdıktan sonraki birkaç saniye boyunca liderden okuması; ya da son yazmasının sürüm numarasını (çerezde) taşıması ve yalnızca o sürüme ulaşmış bir kopyadan okuması ([4.3](/veri-katmani/replikasyon/)).
+- **Tekdüze okuma (monotonic reads):** bir kullanıcı bir değeri gördükten sonra daha eskisini görmez; zamanda geri gitmez. İkinci şikâyetin çözümüdür. En basit yolu, bir kullanıcının okumalarını hep **aynı kopyaya** yönlendirmektir (kullanıcı kimliğinin hash'iyle).
+- **Tekdüze yazma:** bir kullanıcının yazmaları her yerde yaptığı sırayla uygulanır.
+- **Okumayı izleyen yazma:** kullanıcı bir şeyi okuyup ona dayanarak yazarsa (cevap verirse), yazması okuduğu şeyden önce kimseye görünmez. Bu, nedensel tutarlılığın tek kullanıcılık halidir.
+
+## Nihai tutarlılık
+
+En zayıf söz: yeni yazma gelmezse, kopyalar **eninde sonunda** aynı değere ulaşır. Ne zaman? Söylenmez. Arada ne görüleceği? Söylenmez. Senaryodaki üç şikâyet de nihai tutarlı bir sistemde "doğru davranıştır".
+
+Nihai tutarlılık kullanışsız değildir; bir sayaç, bir beğeni listesi, bir ürün açıklaması için çoğu zaman yeterlidir. Ama "eninde sonunda aynılaşmak" için kopyaların **çakışan yazmalar** konusunda anlaşması gerekir.
+
+### Çakışmaları birleştirmek
+
+İki kopya aynı anahtara aynı anda farklı değer yazarsa:
+
+- **Son yazan kazanır (LWW):** her yazmaya bir zaman damgası eklenir, en büyüğü kalır. Basittir ama diğer yazma **sessizce kaybolur**; saatler arasındaki farklar yüzünden "son" yazan aslında önce yazmış da olabilir ([8.5](/dagitik-sistemler/dynamo/)).
+- **Kardeş değerleri saklamak:** sistem çakışan iki değeri de saklar ve okuyan uygulamaya ikisini birden verir; uygulama birleştirir (örneğin iki sepeti birleştirmek).
+- **Birleştirilebilir veri yapıları (CRDT):** yapı, aynı işlemler hangi sırayla gelirse gelsin aynı sonuca ulaşacak şekilde tasarlanır. Örneğin her kopyanın kendi sayacını tuttuğu ve toplamın hepsinin toplamı olduğu bir sayaç; ya da eklemelerin ve silmelerin ayrı kümelerde tutulduğu bir küme. Çakışma hiç doğmaz.
+
+<Hesap title="Kopyalar ne kadar geride?">
+1. Lider bir yazmayı alır ve **eşzamansız** olarak üç takipçiye gönderir.
+2. Aynı veri merkezinde normal kopyalama gecikmesi **1-10 ms**; ağır yük altında ya da büyük bir işlem sonrası **saniyeler**; bir takipçi yeniden başladıysa **dakikalar**.
+3. Kullanıcı yorumunu yazar ve sayfa **200 ms** sonra yenilenir. Kopyaların çoğu bu sürede yetişmiştir; ama yükün yoğun olduğu saatte bir kopya 2 saniye gerideyse ve okuma ona düşerse yorum görünmez.
+4. Üç kopyadan biri gerideyse ve okumalar rastgele dağıtılıyorsa, yazdıktan sonraki ilk okumaların **üçte biri** riskli: günde 100.000 yorumda binlerce "yorumum kayboldu" anı.
+5. "Yazdıktan sonra 5 saniye boyunca liderden oku" kuralı bu okumaların tamamını çözer ve liderin yükünü yalnızca kullanıcı başına birkaç okuma artırır.
+</Hesap>
+
+<Takas title="Hangi söz, hangi bedel?">
+| Model | Kullanıcıya sözü | Bedeli | Örnek kullanım |
+|---|---|---|---|
+| Doğrusallaştırılabilir | Her zaman en son değer | Her işlemde çoğunluk; bölünmede durur | Kilit, lider, son stok, kullanıcı adı |
+| Sıralı | Herkes aynı sırayı görür | Küresel sıra; yine koordinasyon | Paylaşılan günlükler |
+| Nedensel | Sebep sonuçtan önce görünür | Bağımlılık bilgisi taşımak | Yorum ve cevaplar, sohbet |
+| Oturum garantileri | Kullanıcı kendi deneyiminde tutarlılık görür | Yönlendirme ve sürüm takibi | Profil, ayarlar, yorumlar |
+| Nihai | Eninde sonunda aynılaşır | Çakışma birleştirme | Sayaçlar, beğeniler, önbellekler |
+</Takas>
+
+<Zihin title="ailenin mesaj grubu">
+Bir ailenin mesaj grubunu düşün. Annen "akşam yemeği 8'de" yazıyor, sonra kardeşin "tamam, ekmek alırım" diye cevap veriyor.
+
+**Nihai tutarlılık:** mesajlar herkesin telefonuna eninde sonunda ulaşır, ama sıra karışabilir; babanın telefonunda "tamam, ekmek alırım" önce görünebilir ve "ne için?" diye sorar. **Nedensel tutarlılık:** bir cevap, cevapladığı mesajdan önce asla görünmez; ama ilgisiz iki mesajın (teyzenin tatil fotoğrafı ve dedenin doğum günü kutlaması) sırası telefonlarda farklı olabilir. **Kendi yazdığını görme:** sen bir mesaj gönderdiğinde en azından kendi telefonunda onu hemen görürsün. **Doğrusallaştırılabilirlik:** grup, herkesin aynı anda aynı tahtaya baktığı bir salon gibidir; tahtaya yazılan her şey yazıldığı anda herkes için oradadır.
+</Zihin>
+
+<Tuzak>
+**Tutarlılığı tek bir ayar sanmak.** "Veritabanımız tutarlı" ifadesi hangi sözü kastettiğini söylemez. Her okuma için hangi garantinin gerektiğini açıkça belirle.
+
+**Kopyalardan okumayı açıp oturum garantilerini unutmak.** Okuma yükünü kopyalara dağıtmak, kendi yazdığını görmeme ve zamanda geri gitme sorunlarını hemen doğurur. Bunlar ucuz çözümleri olan, ama tasarlanmadıkça kendiliğinden çözülmeyen sorunlardır.
+
+**Son yazan kazanır kuralını farkında olmadan kullanmak.** Birçok veritabanı çakışmalarda varsayılan olarak bunu yapar ve yazmalar sessizce kaybolur. Kaybolmaması gereken veriler için kardeş değerler ya da birleştirilebilir yapılar kullan.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcı profil fotoğrafını değiştiriyor, sayfa yenileniyor ve eski fotoğrafı görüyor. Hangi garanti çiğnendi ve nasıl düzeltirsin?">
+Kendi yazdığını görme garantisi çiğnendi: kullanıcı kendi yazmasından sonra, henüz o yazmayı almamış bir kopyadan okudu. Kullanıcı bir değişiklik yaptıktan sonraki birkaç saniye boyunca profil okumalarını liderden yaparım; ya da yazmanın sürüm numarasını kullanıcının oturumunda saklar, okumayı yalnızca o sürüme ulaşmış bir kopyaya yönlendiririm. Diğer kullanıcıların eski fotoğrafı birkaç saniye daha görmesi genellikle sorun değildir.
+</KendiniSina>
+
+<KendiniSina soru="Neden nedensel tutarlılık bölünmede bile sağlanabilir ama doğrusallaştırılabilirlik sağlanamaz?">
+Doğrusallaştırılabilirlik, bütün kopyaların her işlem için tek bir 'şimdi' üzerinde anlaşmasını ister; bunun için çoğunlukla iletişim gerekir ve bölünmede azınlık tarafı bunu yapamaz. Nedensel tutarlılık ise yalnızca bir kopyanın, gösterdiği bir yazmanın bağımlı olduğu yazmaları da göstermesini ister. Bir kopya, bağımlılıklarını taşıyan yazmaları kendi tarafında görür ve bağımlılıkları eksik olanları bekletir; diğer taraftan haber almadan da bu kuralı uygulayabilir. Bu yüzden her iki taraf da cevap vermeye devam edebilir.
+</KendiniSina>
+
+<KendiniSina soru="İki kopyada aynı anda bir ürünün beğeni sayısı artırılıyor: biri 10'u 11 yapıyor, diğeri 10'u 11 yapıyor. Son yazan kazanırsa sonuç ne olur, nasıl düzeltirsin?">
+Sonuç 11 olur; oysa iki beğeni gelmişti ve doğru değer 12'dir. Bir beğeni sessizce kaybolmuştur. Bunu düzeltmek için sayacı bir değer olarak değil, artış işlemleri olarak tutarım: her kopya kendi artışlarını ayrı bir sayaçta tutar ve toplam değer bütün kopyaların sayaçlarının toplamıdır. İki kopya birleştiğinde her kopya için en büyük değer alınır. Bu birleştirilebilir sayaç, işlemler hangi sırayla gelirse gelsin doğru sonucu verir.
+</KendiniSina>
+
+<Ozet>
+- Tutarlılık modelleri, sistemin okumalar hakkındaki **sözleridir**; güçlü söz kolay uygulama ama pahalı sistem demektir.
+- **Doğrusallaştırılabilir**: tek kopya gibi; kilitler, liderlik, son stok için. Bölünmede ve gecikmede pahalı.
+- **Sıralı**: herkes aynı sırayı görür ama gerçek zamandan geride olabilir.
+- **Nedensel**: sebep sonuçtan önce görünür; bölünmede bile sağlanabilir.
+- **Oturum garantileri** (kendi yazdığını görme, tekdüze okuma) kullanıcı şikâyetlerinin çoğunu ucuzca çözer.
+- **Nihai**: eninde sonunda aynılaşır; çakışmalar **son yazan kazanır**, **kardeş değerler** ya da **CRDT** ile birleştirilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Nihai tutarlılık ne demektir?"**
+
+"Verinin birden çok kopyası olduğunda, bir yazma bütün kopyalara aynı anda ulaşmaz. Nihai tutarlılık, yeni yazma gelmediği sürece bütün kopyaların eninde sonunda aynı değere ulaşacağını söyler; ama bu süre içinde farklı kopyalardan okuyan kullanıcılar farklı, eski değerler görebilir. Beğeni sayıları, ürün açıklamaları gibi kısa süreli farkların sorun olmadığı veriler için uygundur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Okumaları kopyalara dağıttık ve kullanıcılar tutarsızlıklardan şikâyet ediyor. Neler yaparsın?"**
+
+"Şikâyetleri hangi garantinin çiğnendiğine göre ayırırım. Kullanıcı kendi yazdığını görmüyorsa, yazmadan sonra kısa bir süre liderden okur ya da son yazma sürümünü oturumda taşıyıp yalnızca o sürüme ulaşmış kopyalardan okurum. Kullanıcı yenilemede daha eski veri görüyorsa, okumalarını kullanıcı kimliğine göre hep aynı kopyaya yönlendiririm. Bir cevap sorusundan önce görünüyorsa, cevabı sorusuyla aynı kopyadan okurum ya da bağımlılık bilgisi taşırım. Bütün bunlar için kopya gecikmesini ölçer ve alarm koyarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemde hangi verilerin hangi tutarlılık modeline ihtiyaç duyduğuna nasıl karar verirsin?"**
+
+"Her veri için iki soru sorarım: iki kullanıcı aynı anda farklı değer görürse ne olur, ve bir yazma kaybolursa ne olur? Kimlik, kilit, liderlik, para ve son birim stok gibi verilerde farklı değer doğrudan bir hatadır; doğrusallaştırılabilir okuma ve yazmalar kullanırım ve gecikme bedelini kabul ederim. Sohbet, yorum ve cevaplar gibi birbirine dayanan verilerde nedensel sırayı korurum. Kullanıcıya ait ayar ve içeriklerde oturum garantileri yeterlidir. Sayaçlar, listeler ve sepetler gibi verilerde nihai tutarlılık ve birleştirilebilir yapılar kullanırım. Bu kararları belgeler, kopya gecikmesini ve çakışma sayılarını ölçer, uygulama geliştiricilerine hangi okumanın hangi sözü verdiğini açık bir API ile sunarım."
+</Mulakat>
+
+<Gezinti ders="tutarlilik-modelleri" />

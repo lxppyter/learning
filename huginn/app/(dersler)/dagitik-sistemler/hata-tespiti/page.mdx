@@ -1,0 +1,173 @@
+export const metadata = {
+  title: "8.4 Heartbeat, gossip ve üyelik",
+  description: "Bir düğümün çöktüğünü nasıl anlarız: kalp atışları ve zaman aşımları, 'çöktü' ile 'yavaş' arasındaki ayırt edilemezlik, zaman aşımı seçiminin takası, şüphe düzeyi veren dedektörler, dedikodu (gossip) ile üyelik bilgisi yaymak, dolaylı yoklama, süreç duraklamaları ve kısmen bozuk düğümler.",
+};
+
+<Baslik
+  ders="hata-tespiti"
+  lead="Failover, kopyalar, lider seçimi: dağıtık sistemlerdeki neredeyse her mekanizma tek bir sorunun cevabına dayanır: 'şu düğüm çalışıyor mu?' Bu sorunun kesin bir cevabı yoktur. Bir düğümden haber alamamak, onun öldüğü anlamına gelmez; yalnızca haber alamadığın anlamına gelir. Bu ders, bu belirsizlikle yaşayan hata dedektörlerini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın 60 düğümlü cache kümesinde her düğüm, diğerlerini saniyede bir yokluyor ve 2 saniye cevap alamadığı düğümü "ölü" ilan ediyordu ([7.9](/orta-problemler/dagitik-cache/)). Ölü ilan edilen düğümün anahtarları diğerlerine dağıtılıyordu.
+
+Bir cuma akşamı yoğunluk arttı ve bazı düğümlerin bellek temizliği 3 saniye sürmeye başladı. Bu düğümler ölü ilan edildi, anahtarları başka düğümlere taşındı; taşınma yükü o düğümleri de yavaşlattı, onlar da ölü ilan edildi. 10 dakika içinde kümede "canlı" sayılan 9 düğüm kalmıştı. Oysa hiçbir düğüm çökmemişti.
+
+Ekip zaman aşımını 30 saniyeye çıkardı. Bir ay sonra bir düğüm gerçekten çöktü; ama küme bunu 30 saniye boyunca fark etmedi ve o düğüme giden bütün istekler zaman aşımına uğradı.
+</Senaryo>
+
+## Çöktü mü, yavaş mı?
+
+Bir düğüme bir istek gönderdin ve cevap gelmedi. Olası sebepler:
+
+1. İstek yolda kayboldu.
+2. Düğüm çöktü.
+3. Düğüm çalışıyor ama çok yavaş (aşırı yük, uzun bir bellek temizliği, disk beklemesi).
+4. Düğüm isteği işledi ama cevap yolda kayboldu.
+5. Ağ, ikiniz arasında koptu; düğüm başkalarıyla konuşmaya devam ediyor.
+
+Dışarıdan bakan biri için bu beş durum **birbirinden ayırt edilemez**: hepsinde aynı şeyi görürsün, yani sessizliği. Dağıtık sistemlerde hata tespitinin temel gerçeği budur: **kesin** bir hata dedektörü yapılamaz. Yapılabilecek olan, belirli bir süre sessizlikten sonra **şüphelenmek** ve bu şüpheye göre davranmaktır.
+
+## Kalp atışları ve zaman aşımı
+
+En yaygın yöntem **kalp atışıdır** (heartbeat): her düğüm düzenli aralıklarla (örneğin saniyede bir) "buradayım" mesajı gönderir ya da düzenli olarak yoklanır. Belirli bir süre (zaman aşımı) kalp atışı gelmezse düğümden şüphelenilir.
+
+Bütün zorluk zaman aşımının seçimindedir:
+
+- **Kısa zaman aşımı:** gerçek çöküşler hızla fark edilir; ama geçici yavaşlıklar da çöküş sanılır. Senaryodaki gibi yanlış alarmlar gereksiz failover'lara, veri taşımalarına ve zincirleme çöküşlere yol açar.
+- **Uzun zaman aşımı:** yanlış alarm azdır; ama gerçek bir çöküşte sistem uzun süre ölü bir düğüme istek göndermeye devam eder.
+
+<Hesap title="Zaman aşımını hesaplamak">
+1. İki düğüm arasında normal gidiş dönüş süresi **0,5 ms**; ama yük altında p99 **20 ms**, p99,99 **400 ms** ([1.3](/temeller/gecikme-ve-throughput/)).
+2. Düğümlerde bellek temizliği duraklamaları normalde **50 ms**, nadiren **2-3 saniye**.
+3. Kalp atışı saniyede bir gönderiliyor. Zaman aşımı **2 saniye** ise, 3 saniyelik bir duraklama düğümü ölü ilan ettirir: yanlış alarm.
+4. Zaman aşımı en kötü normal duraklamanın üzerinde, örneğin **5 saniye** seçilirse yanlış alarmlar neredeyse biter; gerçek bir çöküş ortalama ~5,5 saniyede fark edilir.
+5. Bu 5 saniye boyunca o düğüme giden istekler başarısız olur. Bunu azaltmanın yolu zaman aşımını kısaltmak değil, istemcilerin bir düğümde başarısız olan isteği hemen bir **kopyaya** yönlendirmesidir: hata tespiti yavaş, istek düzeyinde kurtarma hızlı.
+</Hesap>
+
+## Şüphe düzeyi veren dedektörler
+
+Sabit bir zaman aşımı, ağın ve düğümlerin değişen koşullarını hesaba katmaz. Daha iyi bir yöntem (phi accrual dedektörü gibi), kalp atışlarının **geçmişine** bakmaktır: her düğüm için kalp atışlarının gelme aralıklarının ortalaması ve dağılımı tutulur. Son kalp atışından bu yana geçen süre, bu dağılıma göre ne kadar **olağandışıysa**, şüphe düzeyi o kadar yüksektir.
+
+Bu dedektörler "ölü" ya da "canlı" demek yerine sürekli bir **şüphe değeri** verir. Sistemin farklı parçaları farklı eşikler kullanabilir: istek yönlendirme düşük bir şüphede düğümü geçici olarak atlar; veri taşıma gibi pahalı bir işlem ise çok yüksek bir şüphe bekler. Ağın yavaş olduğu dönemlerde aralıklar uzadığı için dedektör kendiliğinden daha sabırlı olur.
+
+## Dedikodu ile üyelik
+
+Her düğümün diğer bütün düğümleri yoklaması, N düğüm için N² mesaj demektir: 1.000 düğümde saniyede bir milyon yoklama. Büyük kümelerde bunun yerine **dedikodu** (gossip) kullanılır:
+
+- Her düğüm düzenli aralıklarla **rastgele birkaç** düğüme kendi bildiği üyelik listesini (kim canlı, kim şüpheli, kalp atışı sayaçları) gönderir.
+- Alan düğüm, gelen listeyi kendi listesiyle birleştirir: hangi düğüm için daha yeni bilgi varsa onu alır.
+- Bilgi, bir söylentinin kalabalıkta yayılması gibi yayılır; her turda bilen düğüm sayısı kabaca iki katına çıkar.
+
+<Hesap title="Dedikodu ne hızla yayılır?">
+1. **1.000** düğüm; her düğüm saniyede bir, rastgele **3** düğüme bilgi gönderiyor.
+2. Bir düğümün çöktüğünü ilk fark eden 1 düğüm var. Her turda bilenlerin her biri 3 kişiye anlatır: kabaca 1 → 4 → 16 → 64 → 256 → 1.000.
+3. log₄(1.000) ≈ **5** tur: yaklaşık **5 saniyede** bütün küme haberdar olur.
+4. Mesaj sayısı: saniyede 1.000 × 3 = **3.000** mesaj; her düğüm saniyede 3 mesaj gönderir ve ortalama 3 mesaj alır. Herkesin herkesi yoklamasındaki bir milyon mesajla karşılaştır.
+5. Bedel: bilgi anında değil, birkaç turda yayılır; düğümler kısa süre farklı listelere sahip olabilir.
+</Hesap>
+
+### Dolaylı yoklama
+
+Bir düğüm başka bir düğüme ulaşamadığında, sorun karşı düğümde değil **kendi ağ bağlantısında** olabilir. Yanlış alarmı azaltmak için dolaylı yoklama yapılır: A, B'ye ulaşamazsa birkaç başka düğümden "sen B'ye ulaşabiliyor musun?" diye ister. Biri ulaşabiliyorsa B canlıdır; sorun A ile B arasındaki yoldadır. Ancak hiçbiri ulaşamazsa B şüpheli ilan edilir ve bu şüphe dedikodu ile yayılır. Şüpheli düğüm, kendisi hakkındaki söylentiyi duyarsa "ben buradayım" diye itiraz edebilir.
+
+<Diyagram
+  baslik="Dolaylı yoklama"
+  ipucu="ulaşamayan ben miyim, o mu?"
+  kutular={[
+    { id: "a", ad: "Düğüm A", alt: "B'ye ulaşamıyor", tur: "sunucu", x: 0, y: 0.7 },
+    { id: "c", ad: "Düğüm C", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "d", ad: "Düğüm D", tur: "sunucu", x: 1.5, y: 1.4 },
+    { id: "b", ad: "Düğüm B", alt: "canlı mı?", tur: "sunucu", x: 3, y: 0.7 },
+  ]}
+  oklar={[
+    { den: "a", e: "b", etiket: "cevap yok", kesikli: true },
+    { den: "a", e: "c", etiket: "sen dene" },
+    { den: "a", e: "d", etiket: "sen dene" },
+    { den: "c", e: "b", etiket: "yokla" },
+    { den: "d", e: "b", etiket: "yokla" },
+  ]}
+  vurgu={["b"]}
+  aciklama="A, B'den cevap alamayınca hemen 'B öldü' demez; C ve D'den B'yi yoklamalarını ister. C ya da D'den biri B'ye ulaşırsa sorun A'nın bağlantısındadır ve B canlı sayılır. Hiçbiri ulaşamazsa B şüpheli ilan edilir ve bu bilgi dedikodu ile kümeye yayılır."
+/>
+
+## Duraklayan süreçler ve kira süreleri
+
+Hata tespitinin bir de ters yönü vardır: düğüm **kendisinin** hâlâ geçerli olduğunu sanabilir. Bir lider, liderliğini 10 saniyelik bir **kira** (lease) ile alır ve kira bitmeden yenilemesi gerekir. Lider kirayı yenilemeden hemen önce 15 saniyelik bir bellek temizliğine girerse, uyandığında kira çoktan bitmiş ve başka biri lider olmuştur; ama o bunu bilmez ve lider gibi davranmaya devam eder.
+
+Bir süreç, iki satır kod arasında **istediği kadar** duraklayabilir: bellek temizliği, işletim sisteminin süreci askıya alması, sanal makinenin taşınması, diskten sayfa okumak. Bu yüzden:
+
+- Kira süresi kontrol edilirken saat farkları ve duraklamalar için **güvenlik payı** bırakılır.
+- Asıl güvence depolama tarafındadır: her lidere artan bir **dönem numarası** verilir ve depolama eski numaralı yazmaları reddeder ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/), [8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)).
+
+## Kısmen bozuk düğümler
+
+En zor arızalar, düğümün **tamamen** çökmediği arızalardır: kalp atışlarına cevap verir ama gerçek istekleri çok yavaş işler; diski bozulmuştur ama ağı çalışır; bazı istemcilere ulaşır, bazılarına ulaşmaz. Bu tür **gri arızalar** kalp atışı dedektörlerinden kaçar, çünkü kalp atışı gerçek işi ölçmez.
+
+Bunları yakalamanın yolu, sağlığı **gerçek işin sonuçlarına** göre ölçmektir: düğümün işlediği isteklerin hata oranı ve gecikmesi diğer düğümlerden belirgin şekilde kötüyse, kalp atışı ne derse desin düğüm trafikten çıkarılır. Kalp atışı "süreç yaşıyor" der; istek ölçümleri "süreç iş yapıyor" der.
+
+<Takas title="Hata tespitinde seçimler">
+| | Kısa sabit zaman aşımı | Uzun sabit zaman aşımı | Şüphe düzeyi veren dedektör |
+|---|---|---|---|
+| Gerçek çöküşü fark etme | Hızlı | Yavaş | Koşullara göre uyarlanır |
+| Yanlış alarm | Sık | Seyrek | Ağ ve yük değişimlerine dayanıklı |
+| Ayar | Basit | Basit | Geçmiş tutmak, eşik seçmek |
+| Uygun yer | İstek düzeyinde yeniden deneme | Pahalı işlemler (veri taşıma, failover) | Büyük ve değişken kümeler |
+</Takas>
+
+<Zihin title="dağdaki tırmanıcılar ve telsiz">
+Bir dağda birkaç tırmanıcı ekibi var ve her saat başı telsizle kampa "iyiyiz" diyorlar (kalp atışı). Bir ekipten haber gelmezse ne olmuştur? Kaza mı geçirdiler, telsizin pili mi bitti, bir kayanın arkasında sinyal mi kesildi, yoksa sadece aramayı mı unuttular? Kamp bunu bilemez.
+
+İyi bir kamp şefi bir kaçırılan çağrıda kurtarma helikopteri kaldırmaz (yanlış alarm); ama altı saat de beklemez (uzun zaman aşımı). Önce yakındaki başka bir ekipten o ekibi görmelerini ister (dolaylı yoklama). Kötü havada çağrıların gecikebileceğini bilir ve sabrını buna göre ayarlar (şüphe düzeyi). Haber de kamptan kampa telsizle zincirleme yayılır (dedikodu).
+</Zihin>
+
+<Tuzak>
+**Cevap gelmemesini ölüm saymak.** Sessizlik; çöküş, yavaşlık ya da ağ kopması olabilir. Hata dedektörleri yalnızca şüphe üretir; bu şüpheye dayanan her işlem, düğümün aslında yaşıyor olabileceğini hesaba katmalıdır.
+
+**Zaman aşımını normal duraklamalardan kısa seçmek.** Bellek temizliği ve yük altındaki gecikmeler, zaman aşımından uzunsa sağlam düğümler ölü ilan edilir ve zincirleme taşıma yükü sistemi çökertebilir.
+
+**Kalp atışını sağlıkla karıştırmak.** Bir düğümün kalp atışına cevap vermesi, gerçek istekleri doğru ve hızlı işlediği anlamına gelmez. Sağlığı gerçek işin hata oranı ve gecikmesiyle de ölç.
+
+**Kiraya, saatin ve sürecin doğru çalıştığını varsayarak güvenmek.** Süreç kira kontrolüyle yazma arasında duraklayabilir. Depolamada dönem numarasıyla eski yazmaları reddet.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki zincirleme çöküşü tekrar yaşamamak için hata tespitini nasıl değiştirirsin?">
+Zaman aşımını en uzun normal duraklamanın rahatça üzerinde seçerim ya da kalp atışı geçmişine göre şüphe düzeyi veren bir dedektör kullanırım. Pahalı işlemler için, örneğin anahtarları başka düğümlere taşımak için, yüksek bir şüphe eşiği ve ek bir bekleme süresi koyarım; istek yönlendirmede ise şüpheli düğümü geçici olarak atlayıp kopyaya gitmek gibi ucuz tepkiler veririm. Aynı anda çok sayıda düğümün ölü ilan edilmesini olağandışı bir durum olarak görür, belirli bir oranın üzerinde otomatik taşımayı durdurup insan onayı isterim. Bir düğümü ölü ilan etmeden önce dolaylı yoklamayla başka düğümlerin de ona ulaşamadığını doğrularım.
+</KendiniSina>
+
+<KendiniSina soru="Neden dağıtık sistemlerde kesin bir hata dedektörü yapılamaz?">
+Çünkü bir düğümden haber alamamanın birçok sebebi vardır: düğüm çökmüş olabilir, yavaşlamış olabilir, mesaj ya da cevap kaybolmuş olabilir ya da yalnızca iki düğüm arasındaki ağ kopmuş olabilir. Ağdaki gecikmelerin ve süreç duraklamalarının bir üst sınırı olmadığı için, ne kadar beklersen bekle, bir sonraki anda cevabın gelmeyeceğinden emin olamazsın. Bu yüzden dedektörler yalnızca belirli bir süre sessizlikten sonra şüphelenir ve sistemler yanlış şüphelere karşı güvenli olacak şekilde tasarlanır.
+</KendiniSina>
+
+<KendiniSina soru="Bir düğüm kalp atışlarına düzenli cevap veriyor ama ona giden isteklerin %40'ı zaman aşımına uğruyor. Bunu nasıl fark eder ve ne yaparsın?">
+Bu bir gri arızadır: süreç yaşıyor ama işini yapamıyor; belki diski bozulmuş ya da bir kaynağı tükenmiş. Kalp atışı bunu göremez. Her düğüm için gerçek isteklerin hata oranını ve gecikmesini ölçer, düğümü diğerleriyle karşılaştırırım. Bir düğüm belirgin şekilde kötüyse, kalp atışından bağımsız olarak onu trafikten çıkarır ya da ona daha az istek gönderirim. İstemcilerde de başarısız ya da yavaş istekleri hızla başka bir kopyaya yönlendiririm. Ardından düğümü inceleme için işaretlerim.
+</KendiniSina>
+
+<Ozet>
+- Bir düğümden haber alamamak **ölüm demek değildir**; çöküş, yavaşlık ve ağ kopması dışarıdan ayırt edilemez.
+- **Kalp atışı ve zaman aşımı**: kısa zaman aşımı yanlış alarm, uzun zaman aşımı geç tespit demektir.
+- **Şüphe düzeyi veren dedektörler** kalp atışı geçmişine göre uyarlanır; farklı işlemler farklı eşikler kullanır.
+- **Dedikodu** üyelik bilgisini az mesajla, birkaç turda bütün kümeye yayar; **dolaylı yoklama** yanlış alarmları azaltır.
+- Süreçler istediği kadar **duraklayabilir**; kiralara güvenme, **dönem numaralarıyla** eski liderleri reddet.
+- **Gri arızaları** yakalamak için sağlık, gerçek işin hata oranı ve gecikmesiyle ölçülür.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir sistem, bir sunucunun çöktüğünü nasıl anlar?"**
+
+"Genellikle kalp atışlarıyla: her sunucu düzenli aralıklarla 'buradayım' mesajı gönderir ya da düzenli olarak yoklanır. Belirli bir süre mesaj gelmezse sunucudan şüphelenilir ve çökmüş sayılır. Ama bu bir tahmindir; sunucu sadece yavaşlamış ya da aradaki ağ kopmuş olabilir. Bu yüzden zaman aşımı çok kısa seçilmemeli ve sunucu çökmüş sayıldıktan sonra yapılan işlemler, sunucunun aslında yaşıyor olabileceği düşünülerek tasarlanmalıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bin düğümlü bir kümede hangi düğümlerin canlı olduğunu herkes nasıl bilir?"**
+
+"Herkesin herkesi yoklaması mesaj sayısını düğüm sayısının karesine çıkarır. Bunun yerine dedikodu protokolü kullanırım: her düğüm düzenli aralıklarla rastgele birkaç düğüme kendi üyelik listesini ve kalp atışı sayaçlarını gönderir, alan düğüm daha yeni bilgileri birleştirir. Bilgi birkaç turda bütün kümeye yayılır. Yanlış alarmları azaltmak için bir düğüme ulaşamayan düğüm, başka düğümlerden dolaylı yoklama ister; şüpheli ilan edilen düğüm de söylentiyi duyunca itiraz edebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Hata tespitinden kaynaklanan sorunları sistem tasarımında nasıl sınırlarsın?"**
+
+"Hata dedektörlerinin yanılacağını varsayarım ve her tepkinin maliyetini şüpheye göre kademelendiririm: istek düzeyinde hızlı yeniden deneme ve kopyaya yönlendirme düşük şüpheyle, veri taşıma ve failover ise yüksek şüphe, ek doğrulama ve çoğunluk kararıyla yapılır. Toplu ölü ilanlarını olağandışı sayar, belirli bir oranın üzerinde otomatik tepkileri durdururum ki zincirleme çöküş olmasın. Liderlik ve kilitlerde kiraya değil, depolamadaki dönem numarası kontrolüne güvenirim. Sağlığı yalnızca kalp atışıyla değil, gerçek isteklerin hata ve gecikme ölçüleriyle de değerlendiririm. Zaman aşımlarını ölçülmüş gecikme dağılımlarından ve duraklama sürelerinden türetir, bu değerleri düzenli olarak gözden geçiririm."
+</Mulakat>
+
+<Gezinti ders="hata-tespiti" />

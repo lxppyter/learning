@@ -1,0 +1,155 @@
+export const metadata = {
+  title: "8.10 Chain replication",
+  description: "Kopyaları bir zincir gibi dizmek: yazmaların baştan girip kuyruğa kadar akması, okumaların kuyruktan yapılması, güçlü tutarlılığın nasıl kendiliğinden ortaya çıktığı, düğüm çöktüğünde zincirin onarılması, zinciri dışarıdaki bir yapılandırma servisinin yönetmesi ve okumaları bütün kopyalara yaymak (CRAQ).",
+};
+
+<Baslik
+  ders="chain-replication"
+  lead="Raft gibi çoğunluk tabanlı kopyalamada her yazma, liderin bütün takipçilerle ayrı ayrı konuşmasını gerektirir ve okumalar için liderin hâlâ lider olduğunu doğrulamak gerekir. Chain replication aynı güçlü tutarlılığa çok farklı ve şaşırtıcı derecede basit bir yoldan ulaşır: kopyaları bir sıraya dizer ve yazmaları elden ele geçirir."
+/>
+
+<Senaryo>
+Fincan'ın ürün fotoğraflarının üst verileri (hangi fotoğraf hangi kahveciye ait, hangi sürüm geçerli) üç kopyalı bir depoda tutuluyordu. Lider tabanlı yapıda bütün yazmalar ve doğrusal okumalar liderden geçiyordu; liderin ağ bağlantısı doluydu, iki takipçinin bağlantısı ise neredeyse boştu.
+
+Bir mühendis bir öneriyle geldi: "Lider her yazmayı iki takipçiye ayrı ayrı göndereceğine, birinciye göndersin, birinci ikinciye göndersin. Okumaları da sondakinden yapalım. Liderin yükü yarıya iner, okumalar da hiçbir doğrulama gerektirmeden güncel olur." Ekip önce şüpheyle baktı: bu kadar basit bir şey nasıl güçlü tutarlılık verebilirdi?
+</Senaryo>
+
+## Zincir
+
+N kopya bir sıraya dizilir: **baş** (head), ara düğümler ve **kuyruk** (tail).
+
+- **Yazmalar** her zaman **başa** gelir. Baş yazmayı uygular ve bir sonraki düğüme iletir; o da uygular ve iletir. Yazma **kuyruğa** ulaştığında kesinleşmiş sayılır; kuyruk istemciye "tamam" der.
+- **Okumalar** her zaman **kuyruktan** yapılır.
+
+<Diyagram
+  baslik="Zincir boyunca yazma ve okuma"
+  ipucu="yazma baştan girer, okuma kuyruktan yapılır"
+  kutular={[
+    { id: "yaz", ad: "Yazan istemci", tur: "istemci", x: 0, y: 0 },
+    { id: "bas", ad: "Baş", alt: "düğüm 1", tur: "veri", x: 0, y: 1.2 },
+    { id: "ara", ad: "Ara düğüm", alt: "düğüm 2", tur: "veri", x: 1, y: 1.2 },
+    { id: "kuy", ad: "Kuyruk", alt: "düğüm 3", tur: "veri", x: 2, y: 1.2 },
+    { id: "oku", ad: "Okuyan istemci", tur: "istemci", x: 3, y: 1.2 },
+    { id: "yon", ad: "Yapılandırma", alt: "zincirin sırası", tur: "sunucu", x: 1, y: 2.5 },
+  ]}
+  oklar={[
+    { den: "yaz", e: "bas", etiket: "yaz" },
+    { den: "bas", e: "ara" },
+    { den: "ara", e: "kuy" },
+    { den: "kuy", e: "yaz", etiket: "tamam", kesikli: true },
+    { den: "oku", e: "kuy", etiket: "oku", cift: true },
+    { den: "yon", e: "bas", kesikli: true },
+  ]}
+  vurgu={["kuy"]}
+  aciklama="Yazma başa girer ve her düğüm onu uygulayıp sıradakine iletir. Kuyruğa ulaşan yazma kesinleşmiştir ve kuyruk istemciye onay verir. Okumalar kuyruktan yapılır; kuyrukta görünen her yazma zincirin bütün düğümlerinde vardır. Zincirin sırasını dışarıdaki bir yapılandırma servisi tutar."
+/>
+
+## Güçlü tutarlılık nereden geliyor?
+
+Kuyruk, bir yazmayı yalnızca zincirdeki **bütün** düğümler onu uyguladıktan sonra görür. Bu yüzden:
+
+- Kuyruktan okunan her değer, **bütün** kopyalarda vardır; hiçbir düğüm çökmesi onu kaybettiremez.
+- Kuyruğun gördüğü yazmalar, kesinleşmiş yazmaların ta kendisidir. Okumalar yalnızca kuyruktan yapıldığı için, bir istemci bir yazmayı gördükten sonra başka bir istemci daha eskisini göremez.
+
+Sonuç **doğrusallaştırılabilirliktir** ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)), hem de okuma sırasında hiçbir koordinasyon gerektirmeden: kuyruk kendi bildiğini söyler ve bu her zaman doğrudur. Raft'ta liderin okumadan önce çoğunluğa sorması gerekirdi ([8.7](/dagitik-sistemler/raft/)).
+
+## Yük nasıl dağılıyor?
+
+<Hesap title="Lider tabanlı ve zincir: ağ yükü">
+1. 3 kopya; saniyede **1.000** yazma, her biri **10 KB**; saniyede **20.000** okuma, her biri 10 KB.
+2. **Lider tabanlı:** lider her yazmayı 2 takipçiye gönderir: çıkışta 1.000 × 2 × 10 KB = **20 MB/s**. Doğrusal okumaların hepsi liderden: **200 MB/s**. Liderin çıkış trafiği ~**220 MB/s**; takipçiler boşta.
+3. **Zincir:** baş yazmayı yalnızca bir düğüme gönderir: **10 MB/s**. Ara düğüm de **10 MB/s**. Okumaların hepsi kuyruktan: **200 MB/s**.
+4. Yazma yükü düğümlere eşit dağılır; ama okuma yükü **kuyruğa** yığılır. Zincir, yazma ağırlıklı yükte parlar; okuma ağırlıklı yükte kuyruk darboğaz olur (aşağıda CRAQ).
+5. Gecikme: lider tabanlıda yazma, en hızlı çoğunluk kadar sürer (paralel). Zincirde **bütün** düğümler sırayla geçilir: 3 düğüm × 0,5 ms = **1,5 ms**; zincir uzadıkça ve bir düğüm yavaşladıkça yazmalar da yavaşlar.
+</Hesap>
+
+Zincirin başka bir bedeli de budur: çoğunluk tabanlı sistemler yavaş bir takipçiyi bekleme olmadan atlayabilir; zincirde ise **her** düğüm yazmanın yolundadır ve en yavaş düğüm bütün yazmaları yavaşlatır.
+
+## Düğüm çöktüğünde
+
+Zincir kendi başına lider seçmez. Zincirin sırası ve hangi düğümlerin zincirde olduğu, dışarıdaki bir **yapılandırma servisinde** tutulur; bu servis kendi içinde consensus kullanır ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)). Yapılandırma servisi düğümleri izler ve çöken düğümü zincirden çıkarır:
+
+- **Baş çökerse:** ikinci düğüm yeni baş olur. Başın uyguladığı ama iletemediği yazmalar kaybolur; ama bunlar hiç kesinleşmemiş, istemciye onay verilmemişti. İstemci zaman aşımına uğrar ve yeniden dener.
+- **Kuyruk çökerse:** sondan bir önceki düğüm yeni kuyruk olur. Onun gördüğü her yazma kuyruğun gördüğünden **fazla ya da eşit**tir; o yazmalar artık kesinleşmiş sayılır ve onaylanır.
+- **Ara düğüm çökerse:** önceki düğüm doğrudan sonrakine bağlanır. Önceki düğüm, sonrakinin henüz görmediği yazmaları ona yeniden gönderir; bunun için her düğüm, kuyruğun onayladığını henüz duymadığı yazmaları bir listede tutar.
+
+Yeni bir düğüm zincirin **sonuna** eklenir: önce mevcut kuyruktan bütün veriyi kopyalar, yetişince yeni kuyruk olur.
+
+Bu tasarımda **iş bölümü** önemlidir: veri yolu (zincir) basit ve hızlıdır, karar verme (kim zincirde, hangi sırada) ise ayrı ve küçük bir consensus servisine bırakılmıştır. Böylece zincir yalnızca f + 1 düğümle f arızaya dayanır; çoğunluk tabanlı bir sistemin 2f + 1 düğüme ihtiyacı vardı ([8.6](/dagitik-sistemler/paxos/)). Bedeli, yapılandırma servisinin ayrıca işletilmesi ve arıza anında zincir onarılana kadar yazmaların durmasıdır.
+
+## CRAQ: okumaları bütün kopyalara yaymak
+
+Kuyruğun okuma darboğazını çözmek için **CRAQ** (chain replication with apportioned queries) okumaların **herhangi bir** düğümden yapılmasına izin verir:
+
+1. Her düğüm, her anahtarın birden fazla sürümünü tutabilir ve her sürümü **temiz** ya da **kirli** olarak işaretler.
+2. Bir yazma bir düğümden geçerken yeni sürüm **kirli** olarak eklenir.
+3. Yazma kuyruğa ulaşıp kesinleşince, onay zincirde geriye doğru akar ve her düğüm o sürümü **temiz** yapar, eskilerini atar.
+4. Bir düğüme okuma geldiğinde, anahtarın en son sürümü **temizse** onu doğrudan döner. **Kirliyse**, kuyruğa yalnızca "bu anahtarın kesinleşmiş sürüm numarası ne?" diye sorar ve o sürümü döner.
+
+Anahtarların çoğu çoğu zaman temizdir; okumalar bütün düğümlere dağılır ve doğrusallaştırılabilirlik korunur. Yalnızca o an yazılmakta olan anahtarlar kuyruğa kısa bir soru gerektirir.
+
+<Takas title="Çoğunluk tabanlı kopyalama ve zincir">
+| | Çoğunluk tabanlı (Raft) | Chain replication | CRAQ |
+|---|---|---|---|
+| f arıza için düğüm | 2f + 1 | f + 1 (ayrı yapılandırma servisiyle) | f + 1 |
+| Yazma gecikmesi | En hızlı çoğunluk kadar | Bütün zincir boyunca sıralı | Bütün zincir boyunca |
+| Yavaş bir düğüm | Atlanabilir | Bütün yazmaları yavaşlatır | Bütün yazmaları yavaşlatır |
+| Doğrusal okuma | Liderden, doğrulamayla | Kuyruktan, doğrulamasız | Her düğümden; kirliyse kuyruğa sor |
+| Okuma yükü | Liderde | Kuyrukta | Bütün düğümlerde |
+| Lider seçimi | İçinde | Dış yapılandırma servisi | Dış yapılandırma servisi |
+</Takas>
+
+<Zihin title="kova zinciri">
+Bir yangında köylüler sıraya dizilir ve su kovalarını elden ele geçirir. Kovayı yalnızca sıranın başındaki kişi doldurur (baş), yalnızca sondaki kişi ateşe döker (kuyruk). Ateşe dökülen her kova, sıradaki herkesin elinden geçmiştir.
+
+Birisi "kaç kova döküldü?" diye sorarsa, cevabı sondaki kişi verir; o saydığı her kovanın herkesten geçtiğini bilir ve yanılmaz. Sıradakilerden biri yorulup çıkarsa, önündeki ve arkasındaki kişi birbirine yaklaşır ve elindeki kovaları kaçırmadan devam eder. Kimin nerede durduğuna ise köyün muhtarı karar verir (yapılandırma servisi); sıradakiler bu konuda tartışmaz.
+</Zihin>
+
+<Tuzak>
+**Zincirin sırasını düğümlerin kendi aralarında belirlemesine izin vermek.** İki düğüm aynı anda kendini baş ya da kuyruk sanırsa tutarlılık bozulur. Zincirin yapılandırması consensus tabanlı ayrı bir servisten gelmeli.
+
+**Zinciri uzatmak.** Her ek düğüm yazma gecikmesine bir adım ekler ve bir yavaş düğüm bütün yazmaları yavaşlatır. Zincirler kısa tutulur (genellikle 3).
+
+**Okumaları kuyruk dışındaki düğümlerden doğrudan yapmak.** Ara düğümler henüz kesinleşmemiş yazmaları görmüştür; bu yazmalar baş çökerse kaybolabilir. Kuyruk dışından okumak için CRAQ'taki gibi temiz ve kirli sürüm ayrımı gerekir.
+</Tuzak>
+
+<KendiniSina soru="Neden kuyruktan okunan bir değer hiçbir zaman kaybolmaz?">
+Bir yazma kuyruğa ancak zincirdeki bütün düğümlerden geçtikten sonra ulaşır. Kuyruk bir değeri gördüğünde, o değer zincirin her düğümünde uygulanmıştır. Herhangi bir düğüm çökse bile diğerlerinde bu değer vardır ve zincir onarıldığında korunur. Bu yüzden kuyruğun gördüğü değer kesinleşmiş bir değerdir ve okuyan istemciye güvenle gösterilebilir.
+</KendiniSina>
+
+<KendiniSina soru="Baş düğüm bir yazmayı uygulayıp sıradakine iletemeden çöktü. İstemci ne görür, veri tutarlı kalır mı?">
+Yazma yalnızca başta vardı ve kuyruğa ulaşmadığı için kesinleşmemişti; istemci onay almadı ve zaman aşımına uğrar. Yapılandırma servisi başı zincirden çıkarır ve ikinci düğüm yeni baş olur; çöken baştaki yazma kaybolur. Veri tutarlı kalır, çünkü hiçbir okuma bu yazmayı görmemişti; okumalar yalnızca kuyruktan yapılır. İstemci isteğini yeniden gönderir; yazmanın tekrar edilebilir olması, iki kez uygulanmasını önler.
+</KendiniSina>
+
+<KendiniSina soru="Okuma ağırlıklı bir iş yükünde chain replication'ı neden olduğu gibi kullanmazsın, neyi değiştirirsin?">
+Bütün okumalar kuyruktan yapıldığı için kuyruk darboğaz olur; diğer düğümler okuma için boşta kalır. CRAQ'a geçerim: her düğüm anahtarların sürümlerini temiz ya da kirli olarak işaretler; okumalar herhangi bir düğümden yapılır ve en son sürüm temizse doğrudan döner. Kirliyse düğüm kuyruğa yalnızca kesinleşmiş sürüm numarasını sorar. Böylece okumalar bütün düğümlere yayılır ve doğrusallaştırılabilirlik korunur; yoğun yazılan anahtarlar için kuyruğa küçük sorular gider.
+</KendiniSina>
+
+<Ozet>
+- Kopyalar bir **zincir** olarak dizilir: yazmalar **baştan** girer, düğümden düğüme akar, **kuyrukta** kesinleşir.
+- Okumalar **kuyruktan** yapılır; kuyruğun gördüğü her değer bütün kopyalardadır: doğrulama gerektirmeyen **doğrusallaştırılabilirlik**.
+- Yazma yükü düğümlere eşit dağılır; ama yazma gecikmesi bütün zincir boyuncadır ve **yavaş bir düğüm** herkesi yavaşlatır.
+- Zincirin yapılandırması **dışarıdaki bir consensus servisinde** tutulur; böylece **f + 1** düğüm f arızaya dayanır.
+- Çöken baş, ara ya da kuyruk düğüm zincirden çıkarılır; yeni düğümler **sona** eklenir.
+- **CRAQ** temiz ve kirli sürümlerle okumaları bütün düğümlere yayar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Chain replication nasıl çalışır?"**
+
+"Verinin kopyaları bir sıraya dizilir. Yazmalar ilk düğüme, yani başa gelir; her düğüm yazmayı uygular ve bir sonrakine iletir. Yazma son düğüme, yani kuyruğa ulaşınca kesinleşmiş sayılır ve istemciye onay verilir. Okumalar kuyruktan yapılır. Kuyruğun gördüğü her yazma bütün düğümlerden geçtiği için okumalar her zaman güncel ve tutarlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Chain replication'ı Raft gibi çoğunluk tabanlı bir kopyalamayla karşılaştırır mısın?"**
+
+"Zincirde yazma yükü düğümlere eşit dağılır ve kuyruktan okuma, hiçbir ek doğrulama olmadan doğrusaldır; f arızaya dayanmak için f + 1 düğüm yeter. Ama yazma bütün zinciri sırayla dolaşır, bu yüzden gecikme zincir uzunluğuyla artar ve tek bir yavaş düğüm bütün yazmaları yavaşlatır. Raft'ta yazma en hızlı çoğunluk kadar sürer ve yavaş bir takipçi atlanabilir, ama 2f + 1 düğüm gerekir ve doğrusal okumalar liderin doğrulamasını ister. Ayrıca zincir, kendi lider seçimini yapmaz; yapılandırmasını dışarıdaki bir consensus servisinden alır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Chain replication ile büyük ölçekli bir nesne deposu tasarlarken neleri dikkate alırsın?"**
+
+"Anahtar alanını birçok küçük zincire bölerim; her zincir farklı düğüm üçlülerinden oluşur ve bir düğüm birçok zincirde farklı rollerde bulunur. Böylece baş ve kuyruk yükleri düğümlere dağılır. Zincirlerin yapılandırmasını küçük bir consensus servisinde tutar, düğüm arızalarında zinciri hızla onarırım; onarım sırasında yazmaların duracağını bilerek arıza tespitini hızlı ama yanlış alarma dayanıklı yaparım. Okuma ağırlıklı yük için CRAQ benzeri temiz ve kirli sürümler kullanırım. Yavaş düğümlerin bütün zinciri yavaşlattığını bildiğim için düğüm gecikmelerini izler, sürekli yavaş olanları zincirden çıkarırım. Yeni düğümleri kuyruğa ekleyip arka planda yetiştiririm ve bu kopyalamanın üretim trafiğini boğmaması için hızını sınırlarım."
+</Mulakat>
+
+<Gezinti ders="chain-replication" />

@@ -1,0 +1,237 @@
+export const metadata = {
+  title: "7.6 Video platformu",
+  description: "Video yüklemek, işlemek ve izletmek: kaldığı yerden devam eden yüklemeler, videoyu parçalara bölüp paralel olarak farklı çözünürlüklere çevirmek, parçalı yayın ve bağlantı hızına uyan kalite, CDN'in ve bant genişliğinin maliyeti; canlı yayında gecikme takası ve kalabalık görüntülü görüşmelerde görüntünün sunucuda toplanması.",
+};
+
+<Baslik
+  ders="video-platformu"
+  lead="Video, internetteki trafiğin en büyük kısmıdır ve bir video platformunun neredeyse bütün zorluğu bu büyüklükten gelir: yüklenen her dakika saatlerce işlemci ister, izlenen her dakika megabaytlarca bant genişliği. Bu ders bir videonun yüklenmesinden izleyicinin ekranına varışına kadarki yolu, sonra da canlı yayını ve kalabalık görüntülü görüşmeleri tasarlıyor."
+/>
+
+<Senaryo>
+Fincan, baristaların tarif ve latte art videolarını paylaşabildiği "Fincan TV"yi açtı. İlk sürümde videolar olduğu gibi, çekildikleri 4K çözünürlükte ve tek bir dosya olarak saklanıyor, izleyiciye de aynen gönderiliyordu.
+
+Şikâyetler ilk günden başladı. Mobil veriyle izleyenler videonun başlaması için 40 saniye bekliyordu; metroya giren biri videonun donduğunu görüyordu. 2 GB'lık bir videoyu zayıf bir kafe Wi-Fi'ından yükleyen bir barista, yüzde 90'da bağlantısı kopunca baştan başlamak zorunda kaldı. Ay sonunda gelen bant genişliği faturası ise bütün Fincan altyapısının toplamından büyüktü.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Kahveciler ve baristalar video yükler (en fazla 2 GB, 20 dakika).
+- İzleyiciler videoları telefonda, tablette ve tarayıcıda izler; video **hızlı başlar** ve bağlantı hızına göre kaliteyi **kendiliğinden** ayarlar.
+- Kahveciler **canlı yayın** yapabilir (latte art gösterisi).
+- Video başına izlenme sayısı.
+
+**Kapsam dışı:** öneri sistemi, yorumlar, telif tespiti (yalnızca yerini göreceğiz).
+
+**Fonksiyonel olmayan:**
+
+- Video **2 saniye** içinde başlamalı ve donmamalı.
+- Yükleme kesintiye dayanıklı olmalı.
+- Yüklenen bir videonun izlenebilir olması birkaç dakika sürebilir.
+- Maliyet: bant genişliği ve depolama, tasarımın birinci sınıf kısıtlarıdır.
+
+## 2. Kabaca hesap
+
+<Hesap title="Yükleme, depolama, işleme ve izleme">
+1. **Yükleme:** günde **20.000** video, ortalama 5 dakika, ortalama yüklenen boyut **300 MB**: günde **6 TB** ham video.
+2. **İşlenmiş sürümler:** her video 1080p, 720p, 480p ve 360p sürümlerine çevrilir. Dört sürümün toplamı, ham dosyanın yaklaşık yarısı kadar tutar: video başına ~150 MB, günde **3 TB**. Ham dosya da saklanırsa günde 9 TB, yılda **3 PB'tan** fazla. Ham dosyalar daha ucuz, soğuk bir depolama katmanına taşınır ([4.10](/veri-katmani/nesne-depolama/)).
+3. **İşleme:** bir dakikalık videoyu dört sürüme çevirmek, tek bir işlemci çekirdeğinde kabaca **4 dakika** sürüyor. Günde 20.000 × 5 dakika = 100.000 dakika video × 4 = **400.000 çekirdek-dakika**; 1.440 dakikalık bir güne yayılırsa sürekli **~280 çekirdek**. Yükleme saatlerindeki yoğunluk için bunun birkaç katı.
+4. **İzleme:** tepe anda aynı anda **300.000** izleyici, ortalama **3 Mbps**: **900 Gbps** çıkış trafiği. Bu tek bir veri merkezinden verilemez; **CDN** şarttır ([3.7](/buyume/cdn/)).
+5. Gigabayt başına birkaç kuruşluk çıkış ücreti bile, ayda petabaytlarca trafikte bütün sunucu maliyetini geçer. Senaryodaki fatura buydu: 4K dosyaları telefonlara göndermek, gereğinin **on katı** bant genişliği harcamaktı.
+</Hesap>
+
+## 3. API
+
+```
+POST /videolar   { baslik, boyut, tur }
+      → 201 { video_id, yukleme_adresleri }
+PUT  {yukleme_adresi}   (parça parça, doğrudan nesne depolamaya)
+POST /videolar/{id}/yukleme-bitti
+      → 202
+GET  /videolar/{id}
+      → 200 { baslik, durum, oynatma_adresi }
+```
+
+Video baytları **uygulama sunucularından geçmez**: istemci, nesne depolamanın verdiği ön imzalı adreslere doğrudan yükler ([4.10](/veri-katmani/nesne-depolama/)). Uygulama sunucuları yalnızca üst veriyi ve izinleri yönetir.
+
+## 4. Veri modeli
+
+```
+videolar        video_id, sahip_id, baslik, sure, ham_dosya_adresi, olusturma,
+                durum (yukleniyor / isleniyor / hazir / hata)
+surumler        video_id, cozunurluk, bit_hizi, liste_adresi
+izlenme_sayisi  video_id, sayi                          (akıştan toplanır)
+```
+
+Asıl veri, yani videonun kendisi, nesne depolamada durur; veritabanında yalnızca üst veri vardır.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Yüklemeden izlemeye"
+  ipucu="baytlar uygulamadan geçmez"
+  kutular={[
+    { id: "yukleyen", ad: "Barista", tur: "istemci", x: 0, y: 0 },
+    { id: "ham", ad: "Ham videolar", tur: "veri", x: 1, y: 0 },
+    { id: "kuyruk", ad: "İşleme kuyruğu", tur: "kuyruk", x: 2, y: 0 },
+    { id: "isci", ad: "Kodlama işçileri", alt: "parça parça", tur: "sunucu", x: 3, y: 0 },
+    { id: "hazir", ad: "İşlenmiş sürümler", tur: "veri", x: 3, y: 1.3 },
+    { id: "cdn", ad: "CDN", tur: "dis", x: 2, y: 1.3 },
+    { id: "izleyici", ad: "İzleyici", tur: "istemci", x: 0, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "yukleyen", e: "ham", etiket: "yükle" },
+    { den: "ham", e: "kuyruk", kesikli: true },
+    { den: "kuyruk", e: "isci" },
+    { den: "isci", e: "hazir" },
+    { den: "hazir", e: "cdn" },
+    { den: "cdn", e: "izleyici", etiket: "parçalar" },
+  ]}
+  vurgu={["isci"]}
+  aciklama="Barista videoyu doğrudan nesne depolamaya yükler. Yükleme bitince bir işleme işi kuyruğa düşer; işçiler videoyu parçalara bölüp her parçayı farklı çözünürlüklere çevirir ve sonuçları depolar. İzleyici videoyu CDN'den küçük parçalar halinde, bağlantı hızına uygun kalitede çeker."
+/>
+
+## 6. Derinleşme
+
+### Kesintiye dayanıklı yükleme
+
+2 GB'lık bir dosyayı tek bir istekte yüklemek, bağlantı koptuğunda her şeyi kaybetmek demektir. Dosya **parçalara** (örneğin 10 MB) bölünür; her parça ayrı ayrı, kendi ön imzalı adresine yüklenir ve nesne depolama hangi parçaların geldiğini bilir. Bağlantı koparsa istemci yalnızca **eksik parçaları** yeniden yükler. Parçalar paralel de gönderilebilir. Son parça geldiğinde istemci "yükleme bitti" der ve nesne depolama parçaları tek bir dosyada birleştirir.
+
+### İşleme: bir işler zinciri
+
+Yüklenen ham video doğrudan izletilemez: telefonun çözemeyeceği bir biçimde, gereğinden yüksek çözünürlükte ve tek parça olabilir. İşleme birkaç adımdan oluşur:
+
+1. **Doğrulama:** gerçekten bir video mu, bozuk mu, süresi ve boyutu sınırlar içinde mi?
+2. **Bölme:** video, birkaç saniyelik **parçalara** ayrılır.
+3. **Kodlama:** her parça, her hedef çözünürlük ve bit hızı için **ayrı ayrı ve paralel** olarak sıkıştırılır.
+4. **Küçük resimler**, altyazı, içerik denetimi gibi yan işler, kodlamayla **paralel** çalışır.
+5. **Birleştirme:** her çözünürlük için parçaların listesini veren bir oynatma listesi üretilir.
+
+Bu adımlar birbirine bağlı bir işler zinciridir; bazıları sırayla, bazıları paralel çalışır. Zinciri bir yöneticinin yürütmesi, hangi adımın bittiğini kaydetmesi ve başarısız adımı yeniden denemesi [5.9](/asenkron-ve-mimari/orchestration-ve-saga/)'daki orchestration'dır.
+
+<Hesap title="Parçalı kodlamanın kazancı">
+1. 20 dakikalık bir video, 4 sürüm: tek bir çekirdekte 20 × 4 = **80 dakika**.
+2. Video **4 saniyelik** parçalara bölünür: 300 parça. Her parça × 4 sürüm = **1.200** küçük iş, her biri birkaç saniye.
+3. 100 çekirdek paralel çalışırsa: 80 dakika / 100 ≈ **1 dakikadan az** (bölme ve birleştirme payıyla 2-3 dakika).
+4. Bir işçi çökerse yalnızca onun parçası yeniden kodlanır; 80 dakikalık iş baştan başlamaz.
+5. Bedeli: bölme ve birleştirme adımları ve parçalar arası geçişlerde kalite sınırında dikkat. Kazancı: işleme süresi videonun uzunluğundan neredeyse bağımsız hale gelir.
+</Hesap>
+
+### Bağlantıya uyan yayın
+
+İşlenmiş video, her çözünürlük için birkaç saniyelik **parça dosyalarından** ve bunları sıralayan bir **liste dosyasından** oluşur. İzleyicinin oynatıcısı:
+
+1. Önce ana listeyi indirir: hangi kaliteler var, her birinin bit hızı ne?
+2. Bağlantı hızını tahmin eder ve uygun kaliteden ilk parçaları ister. Video, ilk birkaç saniyelik parça geldiği anda **başlar**; bütün dosyayı beklemez.
+3. Her parça indirildikçe hızı yeniden ölçer: bağlantı yavaşladıysa bir sonraki parçayı **daha düşük** kaliteden, hızlandıysa daha yüksekten ister.
+
+Buna **uyarlanabilir bit hızı** denir; HLS ve DASH bunun yaygın standartlarıdır. Metroya giren izleyicinin videosu donmaz, yalnızca bir süre bulanıklaşır. Parçalar sıradan HTTP dosyaları olduğu için her CDN tarafından önbelleğe alınabilir.
+
+### CDN ve uzun kuyruk
+
+Videoların izlenme dağılımı çok çarpıktır: az sayıda video izlenmelerin büyük kısmını alır, milyonlarca video ise neredeyse hiç izlenmez. Popüler videoların parçaları CDN'in uç sunucularında durur ve neredeyse bütün trafik oradan verilir. Az izlenen videolar ise kaynak depodan gelir; her videoyu bütün uçlara önceden göndermek boşa olur. Yeni yüklenen ve hızla yayılan bir videonun ilk izleyicileri kaynak depoya aynı anda gelmesin diye CDN'in aynı parçaya gelen eşzamanlı istekleri birleştirmesi önemlidir ([3.6](/buyume/eviction-ve-invalidation/)).
+
+### İzlenme sayısı
+
+Her izlenmede bir veritabanı satırını artırmak, viral bir videoda sıcak satır yaratır ([4.1](/veri-katmani/acid-ve-izolasyon/)). İzlenme olayları oynatıcıdan bir akışa yazılır ve kısa pencerelerde toplanarak yazılır ([6.5](/tasarim-yontemi/en-cok-istenenler/)). Sayı birkaç saniye geride kalabilir; sahte izlenmeler (aynı kullanıcının sayfayı yenilemesi, botlar) sayımdan önce süzülür.
+
+## Canlı yayın
+
+Canlı yayında video önceden işlenemez; çekilirken işlenip dağıtılmalıdır. Kahvecinin telefonu görüntüyü bir **alım sunucusuna** gönderir; sunucu görüntüyü anında farklı kalitelere kodlar ve birkaç saniyelik parçalar halinde CDN'e verir. İzleyiciler aynı parçalı yöntemle izler.
+
+Asıl takas **gecikmedir**:
+
+- Parçalı yayın (HLS, DASH) CDN ile milyonlarca izleyiciye ölçeklenir, ama parça süreleri ve oynatıcıların tampon payı yüzünden yayın **5-30 saniye** geriden gelir. Bir latte art gösterisi için bu sorun değildir.
+- İzleyicinin yayıncıyla konuştuğu, soru sorduğu ya da bir müzayedeye katıldığı durumlarda gecikmenin **bir saniyenin altında** olması gerekir. Bunun için WebRTC kullanılır ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)); ama WebRTC'yi binlerce izleyiciye taşımak, aşağıdaki sunucu düzenlerini gerektirir.
+
+### Kalabalık görüntülü görüşmeler: görüntüyü sunucuda toplamak
+
+İki kişilik görüntülü konuşmada görüntü iki cihaz arasında doğrudan akar; ağ izin vermezse bir **TURN** sunucusu aktarır ([2.7](/ag-ve-api/gercek-zamanli-iletisim/), [7.3](/orta-problemler/sohbet/)). Katılımcı sayısı arttığında üç düzen vardır:
+
+- **Herkes herkese** (mesh): her katılımcı görüntüsünü diğer herkese ayrı ayrı gönderir. 5 kişilik bir görüşmede her cihaz 4 görüntü **gönderir** ve 4 görüntü **alır**. Telefonların yükleme hızı ve pili buna 4-5 kişiden sonra dayanamaz.
+- **Seçici iletici sunucu** (SFU): her katılımcı görüntüsünü **bir kez** sunucuya gönderir; sunucu onu kodlamadan, olduğu gibi diğer katılımcılara iletir. Göndermek ucuzlar; sunucu yalnızca kopyalar, işlemci harcamaz. Sunucu her izleyiciye bağlantısına uygun kaliteyi seçebilir: yayıncı birkaç kalitede gönderir, sunucu her alıcıya uygun olanı iletir. Bugünkü görüntülü toplantı uygulamalarının çoğu bu düzendedir.
+- **Karıştırıcı sunucu** (MCU): sunucu bütün görüntüleri **çözer, tek bir görüntüde birleştirir** ve herkese tek bir akış gönderir. İstemciler için en ucuzu, sunucu için en pahalısıdır; çok zayıf cihazlar ve telefon hattından katılanlar için kullanılır.
+
+<Hesap title="10 kişilik görüşmede bir telefonun yükü">
+1. Her görüntü **1 Mbps**.
+2. **Herkes herkese:** her telefon 9 × 1 = **9 Mbps gönderir**, 9 Mbps alır. Çoğu mobil bağlantının yükleme hızı bunu taşıyamaz.
+3. **SFU:** her telefon **1 Mbps gönderir**; alırken de ekranda büyük gösterilen konuşmacıyı yüksek, diğerlerini küçük ve düşük kalitede alır: toplam belki **3 Mbps**.
+4. **MCU:** her telefon 1 Mbps gönderir, birleştirilmiş **tek bir** 1,5 Mbps akış alır. Ama sunucu 10 görüntüyü çözüp yeniden kodlar: SFU'ya göre onlarca kat işlemci.
+5. Binlerce izleyicili düşük gecikmeli bir canlı yayında SFU'lar **ağaç gibi** dizilir: yayıncıdan birkaç bölgesel SFU'ya, oradan izleyicilere yakın SFU'lara.
+</Hesap>
+
+## 7. Darboğazlar ve takaslar
+
+- **Maliyet:** bant genişliği en büyük kalemdir. Daha verimli sıkıştırma biçimleri bit hızını düşürür ama kodlama süresini ve işlemci maliyetini artırır; çok izlenen videolar için bu takas kârlıdır, az izlenenler için değildir. Bu yüzden yeni videolar önce ucuz biçimlerle işlenir, popülerleşenler sonra daha verimli biçimlerde yeniden kodlanır.
+- **İşleme kuyruğu:** yükleme dalgalarında işleme gecikir; kuyruk derinliği izlenir, işçiler otomatik ölçeklenir. Uzun videolar kısa olanları bekletmesin diye öncelikler kullanılır.
+- **Kötüye kullanım:** her video yüklenebilir bir saldırı yüzeyidir: devasa ya da bozuk dosyalar kodlama işçilerini kilitler. İşçiler zaman ve bellek sınırlarıyla, yalıtılmış ortamlarda çalışır.
+- **Yaptığımız takaslar:** depolamayı katlayıp (aynı videonun dört sürümü) bant genişliğini ve izleme kalitesini kazandık; videonun hazır olmasını birkaç dakika geciktirip işlemeyi ucuz ve paralel yaptık; canlı yayında ölçek ile gecikme arasında kullanım senaryosuna göre seçim yaptık.
+
+<Takas title="Çok katılımcılı görüntü için üç düzen">
+| | Herkes herkese | SFU | MCU |
+|---|---|---|---|
+| İstemcinin gönderdiği | Katılımcı sayısı kadar | 1 akış | 1 akış |
+| İstemcinin aldığı | Katılımcı sayısı kadar | Seçilmiş akışlar | 1 birleşik akış |
+| Sunucu işlemcisi | Yok | Az (yalnızca iletir) | Çok (çözer, birleştirir) |
+| Ölçek | 3-4 kişi | Onlarca, ağaçla binlerce | Onlarca |
+| Uygun yer | Birebir, küçük gruplar | Toplantılar, düşük gecikmeli yayın | Zayıf cihazlar, telefonla katılım |
+</Takas>
+
+<Zihin title="matbaa ve dağıtım">
+Bir yazar el yazması bir kitap getirir (ham video). Matbaa onu sayfalara ayırır ve aynı anda birçok baskı makinesinde basar (parçalı paralel kodlama): ciltli, cep boyu, büyük harfli baskı (farklı çözünürlükler). Kitaplar şehirlerdeki depolara dağıtılır (CDN); çok satanlar her mahalledeki kitapçıda bulunur, nadir kitaplar ise merkez depodan sipariş edilir (uzun kuyruk).
+
+Okur kitabın tamamını almak zorunda değildir; bölüm bölüm alır. Gözleri yorulduğunda büyük harfli baskının bir sonraki bölümünü ister (uyarlanabilir bit hızı).
+
+Canlı yayın ise bir gazetedir: olaylar yaşanırken basılır ve dağıtılır; sabah gazetesi dünü anlatır (birkaç saniyelik gecikme). Olayın içindeki biriyle konuşmak istiyorsan gazete yetmez, telefon etmen gerekir (WebRTC). Ve on kişilik bir telefon konferansında herkes herkesi ayrı ayrı aramaz; hepsi bir santrale bağlanır, santral sesleri iletir (SFU) ya da tek bir hatta karıştırır (MCU).
+</Zihin>
+
+<Tuzak>
+**Videoyu tek dosya olarak, tek kalitede sunmak.** İzleyici bütün dosyayı ya da gereğinden yüksek bir kaliteyi indirmek zorunda kalır; başlama gecikir, zayıf bağlantıda video donar ve bant genişliği boşa harcanır.
+
+**Video baytlarını uygulama sunucularından geçirmek.** Gigabaytlarca yükleme ve indirme trafiği uygulama sunucularını boğar. Yükleme ön imzalı adreslerle doğrudan nesne depolamaya, izleme CDN'den yapılır.
+
+**Görüntülü toplantıyı herkes herkese kurmak.** Birkaç kişiden sonra telefonların yükleme hızı ve pili yetmez. Katılımcı sayısı arttıkça görüntü bir sunucuda toplanıp iletilmelidir.
+</Tuzak>
+
+<KendiniSina soru="Bir izleyici metroya giriyor ve bağlantı hızı 5 Mbps'ten 0,8 Mbps'e düşüyor. Uyarlanabilir yayında ne olur?">
+Oynatıcı her parçayı indirirken hızı ölçer ve tamponunun azaldığını görür. Bir sonraki parçayı 1080p yerine 360p ya da 480p sürümünden ister; parçalar aynı zaman çizelgesine hizalı olduğu için geçiş kesintisiz olur. Video donmak yerine bir süre bulanıklaşır. Bağlantı düzelince oynatıcı kaliteyi kademeli olarak geri yükseltir.
+</KendiniSina>
+
+<KendiniSina soru="Neden bir videoyu parçalara bölüp paralel kodlamak, işleme süresini videonun uzunluğundan neredeyse bağımsız yapar?">
+Parçalar birbirinden bağımsız olarak kodlanabildiği için, yeterli işçi varsa 20 dakikalık bir videonun 300 parçası da 2 dakikalık bir videonun 30 parçası da aynı anda işlenir. Toplam süre, en uzun tek parçanın kodlama süresi ile bölme ve birleştirme adımlarının toplamına yaklaşır. İşçi sayısı sınırlıysa süre yine uzunlukla artar, ama paralellik derecesi kadar kısalır. Bir parça başarısız olursa yalnızca o parça yeniden kodlanır.
+</KendiniSina>
+
+<KendiniSina soru="Bir kahveci 5.000 izleyiciye canlı latte art gösterisi yapıyor ve izleyicilerin sohbetten soru sormasını istiyor. Hangi yayın yöntemini seçersin?">
+Gösteri için birkaç saniyelik gecikme sorun değil; parçalı yayın (HLS ya da DASH) ve CDN, 5.000 izleyiciyi ucuz ve güvenilir biçimde taşır. Sorular sohbet kanalından gelir; kahveci soruyu 5-10 saniye geç görür ve cevabı da izleyicilere aynı gecikmeyle ulaşır; bu bir gösteri için kabul edilebilir. Gecikmeyi azaltmak için parça süresini kısaltan düşük gecikmeli bir parçalı yayın ayarı kullanırım. İzleyicilerden birini canlı olarak yayına almak gerekirse yalnızca o kişi için WebRTC ve bir SFU kullanırım; geri kalan izleyiciler parçalı yayından izlemeye devam eder.
+</KendiniSina>
+
+<Ozet>
+- Video baytları uygulama sunucularından geçmez: **parçalı ve kaldığı yerden devam eden** yükleme doğrudan nesne depolamaya, izleme **CDN**'den.
+- İşleme bir **işler zinciridir**: doğrula, parçalara böl, her parçayı her kaliteye **paralel** kodla, oynatma listelerini üret.
+- **Uyarlanabilir bit hızı**: video birkaç saniyelik parçalar halinde sunulur, oynatıcı her parçada bağlantıya uygun kaliteyi seçer.
+- En büyük maliyet **bant genişliği**dir; doğru çözünürlük ve verimli sıkıştırma faturayı belirler.
+- Canlı yayında **ölçek ile gecikme** takası: parçalı yayın milyonlara ama saniyelerce geriden; WebRTC bir saniyenin altında ama sunucu düzeni ister.
+- Kalabalık görüntülü görüşmelerde görüntü sunucuda toplanır: **SFU** iletir, **MCU** birleştirir; herkes herkese birkaç kişide tıkanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir video platformunda neden CDN kullanırız?"**
+
+"Video çok büyük miktarda veri demektir ve izleyiciler dünyanın her yerindedir. CDN, videonun parçalarını izleyicilere yakın sunucularda önbelleğe alır; böylece video daha hızlı başlar, daha az donar ve trafiğin büyük kısmı ana sunuculara hiç gelmez. Tek bir veri merkezinden yüzlerce gigabitlik izleme trafiği vermek hem pratik değil hem de çok pahalı olurdu."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yüklenen bir videonun izlenebilir hale gelene kadarki sürecini anlatır mısın?"**
+
+"İstemci videoyu parçalar halinde, ön imzalı adreslerle doğrudan nesne depolamaya yükler; kopan parçaları yeniden gönderir. Yükleme bitince bir işleme işi kuyruğa düşer. Bir iş yöneticisi videoyu doğrular, birkaç saniyelik parçalara böler ve her parçayı her hedef çözünürlüğe paralel olarak kodlatır; küçük resim ve denetim gibi yan işler paralel yürür. Sonra her kalite için parça listeleri ve bir ana liste üretilir, sürümler depolanır ve video 'hazır' olarak işaretlenir. İzleyici ana listeyi alır ve parçaları CDN'den bağlantısına uygun kalitede çeker."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu platformun bant genişliği maliyetini yarıya indirmen istense neler yaparsın?"**
+
+"Önce trafiğin dağılımını ölçerim: hangi çözünürlükler, hangi cihazlar, hangi videolar. Çok izlenen videoları daha verimli sıkıştırma biçimleriyle yeniden kodlarım; bit hızındaki düşüş kodlama maliyetini kat kat geçer. Sabit bir kalite merdiveni yerine her videonun içeriğine göre ayarlanmış bit hızları kullanırım; durağan bir tarif videosu, hareketli bir gösteriden çok daha düşük bit hızında aynı kaliteyi verir. Oynatıcıda ekran boyutundan yüksek çözünürlük istemeyi engeller, mobil veride daha temkinli bir kalite seçerim. CDN önbellek isabetini artırır, kaynaktan çekişi azaltırım; birden çok CDN ile pazarlık gücü kazanırım. Her değişikliğin izleme kalitesine etkisini, başlama süresi ve donma oranıyla ölçerek kademeli yayarım."
+</Mulakat>
+
+<Gezinti ders="video-platformu" />

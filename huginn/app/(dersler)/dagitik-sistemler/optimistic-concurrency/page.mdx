@@ -1,0 +1,178 @@
+export const metadata = {
+  title: "8.11 Optimistic concurrency control",
+  description: "Kilit almadan eşzamanlı değişiklikleri güvenle yapmak: sürüm numarasıyla koşullu yazma, okuma-değiştirme-yazma döngüsü ve yeniden deneme, HTTP'de ETag ve If-Match, işlemlerde okuma kümesinin doğrulanması, kötümser kilitlerle karşılaştırma ve çekişme arttığında iyimserliğin çöküşü.",
+};
+
+<Baslik
+  ders="optimistic-concurrency"
+  lead="İki kişi aynı kaydı aynı anda değiştirmek istediğinde iki yol vardır. Kötümser yol, kaydı değiştirmeye başlamadan kilitlemek ve diğerini bekletmektir. İyimser yol ise kimseyi bekletmemek, ama yazarken 'ben okuduğumdan beri kimse dokundu mu?' diye kontrol etmek ve dokunduysa baştan denemektir. Bu ders iyimser eşzamanlılığı, dağıtık sistemlerde neden bu kadar sık kullanıldığını ve nerede çöktüğünü anlatıyor."
+/>
+
+<Senaryo>
+Fincan'da kahveciler menülerini yönetim panelinden düzenliyordu. Moda Kahve Evi'nde iki çalışan aynı anda menüyü açtı. Biri lattenin fiyatını 85 TL'den 90 TL'ye çıkardı ve kaydetti. Diğeri aynı sırada menüye "fındıklı latte" ekledi ve kaydetti.
+
+Panel, kaydet düğmesine basıldığında menünün tamamını yazıyordu. İkinci kaydedenin ekranındaki menüde latte hâlâ 85 TL'ydi; kaydettiğinde fiyat değişikliği sessizce silindi. Buna **kayıp güncelleme** (lost update) denir.
+
+Ekip önce menüyü düzenlemeye başlayanın kilidi almasını düşündü. Ama çalışanlar paneli açık bırakıp öğle yemeğine çıkıyordu; bir kilit saatlerce tutulabilirdi.
+</Senaryo>
+
+## Kayıp güncelleme
+
+Senaryodaki sorun **oku, değiştir, yaz** döngüsünün doğasıdır ([4.1](/veri-katmani/acid-ve-izolasyon/)):
+
+1. A menüyü okur (latte 85).
+2. B menüyü okur (latte 85).
+3. A latteyi 90 yapar ve yazar.
+4. B fındıklı latteyi ekler ve **kendi okuduğu** menüyü yazar: latte 85.
+
+Hiçbir yazma başarısız olmadı; ama A'nın değişikliği kayboldu. Bunun iki çözüm ailesi vardır.
+
+## Kötümser: önce kilitle
+
+Değiştirmeye başlamadan kaydı kilitle; başkası değiştirmek isterse kilit bırakılana kadar beklesin (`SELECT ... FOR UPDATE`, dağıtık kilitler, [8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+
+- Çakışma **hiç olmaz**: değişiklikler sıraya girer.
+- Ama kilit, değişikliğin **bütün süresi** boyunca tutulur. Senaryodaki gibi insanın düşündüğü dakikalar boyunca kilit tutmak kabul edilemez; kilidi tutan süreç çökerse ya da durursa diğerleri bekler.
+- Dağıtık sistemlerde kilit almak başlı başına bir ağ gidiş dönüşü ve bir koordinasyon maliyetidir.
+
+## İyimser: yaz, ama kontrol et
+
+İyimser eşzamanlılık şunu varsayar: çakışmalar **nadirdir**. Kimseyi bekletme; ama her kaydın bir **sürüm numarası** olsun ve yazma yalnızca okunduğundan beri sürüm değişmediyse kabul edilsin:
+
+```sql
+UPDATE menuler SET icerik = $yeni, surum = surum + 1
+WHERE kahveci_id = $1 AND surum = $okunan_surum;
+```
+
+Etkilenen satır sayısı 1 ise yazma başarılıdır. 0 ise biri araya girmiştir; yazma **reddedilir** ve istemci şunlardan birini yapar:
+
+- **Yeniden dene:** kaydı yeniden oku, değişikliği yeni sürüme uygula, tekrar yaz. Otomatik değişiklikler için uygundur (bir sayacı artırmak, bir listeye eleman eklemek).
+- **Kullanıcıya göster:** "Bu menü siz düzenlerken başkası tarafından değiştirildi. Değişiklikleri görmek ister misiniz?" İnsanın yaptığı ve otomatik birleştirilemeyen değişiklikler için doğru davranıştır.
+
+Senaryoda B'nin kaydı reddedilir; panel güncel menüyü (latte 90) yükler ve B'nin fındıklı latte eklemesini onun üzerine uygulamayı önerir. Hiçbir değişiklik kaybolmaz ve kimse kimseyi beklemez.
+
+<Diyagram
+  baslik="Sürüm numarasıyla koşullu yazma"
+  ipucu="ikinci yazma reddedilir, yeniden okunur"
+  kutular={[
+    { id: "a", ad: "Çalışan A", alt: "sürüm 7'yi okudu", tur: "istemci", x: 0, y: 0 },
+    { id: "b", ad: "Çalışan B", alt: "sürüm 7'yi okudu", tur: "istemci", x: 0, y: 1.6 },
+    { id: "db", ad: "Menü", alt: "sürüm 7 → 8", tur: "veri", x: 1.8, y: 0.8 },
+    { id: "sonuc", ad: "B'ye cevap", alt: "çakışma: yeniden oku", tur: "sunucu", x: 3, y: 1.6 },
+  ]}
+  oklar={[
+    { den: "a", e: "db", etiket: "yaz, sürüm 7 ise" },
+    { den: "b", e: "db", etiket: "yaz, sürüm 7 ise", kesikli: true },
+    { den: "db", e: "sonuc", kesikli: true },
+  ]}
+  vurgu={["db"]}
+  aciklama="İki çalışan da menünün 7. sürümünü okudu. A'nın yazması önce gelir; sürüm hâlâ 7 olduğu için kabul edilir ve sürüm 8 olur. B'nin yazması da 'sürüm 7 ise' koşulunu taşır; sürüm artık 8 olduğu için reddedilir ve B güncel menüyü yeniden okuyup değişikliğini onun üzerine uygular."
+/>
+
+## Her katmanda aynı fikir
+
+İyimser eşzamanlılık, tek bir veritabanı özelliği değil, her katmanda tekrar eden bir kalıptır:
+
+- **HTTP:** sunucu bir kaynağı dönerken sürümünü bir **ETag** başlığıyla verir. İstemci güncellerken `If-Match: <etag>` gönderir; kaynak değiştiyse sunucu **412 Precondition Failed** döner ([2.8](/ag-ve-api/api-tasarimi/)).
+- **Key-value depoları ve koordinasyon servisleri:** "karşılaştır ve değiştir" (compare-and-set) işlemi: "değer hâlâ X ise Y yap". ZooKeeper'da her znode'un sürümü bu iş için vardır ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+- **Nesne depolama:** bir nesneyi yalnızca belirli bir sürümdeyse üzerine yazmak ([4.10](/veri-katmani/nesne-depolama/)).
+- **Dosya senkronu:** "temel sürümüm 17" diyerek yeni sürüm yazmak ([7.7](/orta-problemler/dosya-senkronu/)).
+- **İşlemci düzeyinde:** çok çekirdekli programlamadaki atomik karşılaştır ve değiştir komutları, kilitsiz veri yapılarının temelidir.
+
+## İşlemlerde iyimserlik
+
+Tek bir kaydın ötesinde, birçok kayda dokunan işlemler de iyimser yürütülebilir. Veritabanı işlem boyunca hiçbir kilit almaz; okuduğu kayıtları ve sürümlerini (**okuma kümesi**) ve yazmak istediklerini (**yazma kümesi**) not eder. Commit anında kısa bir **doğrulama** yapar:
+
+1. Okuma kümesindeki kayıtların sürümleri, okunduklarından beri değişti mi?
+2. Değişmediyse yazma kümesini atomik olarak uygula ve sürümleri artır.
+3. Değiştiyse işlemi **iptal et**; uygulama baştan dener.
+
+Bu yöntem, birçok dağıtık veritabanında ve bellek içi işlem sistemlerinde kullanılır. Doğrulama anı kısa olduğu için kilitler (varsa) yalnızca birkaç mikrosaniye tutulur; dağıtık bir sistemde bu, işlem boyunca uzak makinelerde kilit tutmamak demektir ([8.9](/dagitik-sistemler/dagitik-islemler/)).
+
+## İyimserliğin çöktüğü yer: çekişme
+
+İyimser yöntem, çakışmanın nadir olduğu varsayımına dayanır. Aynı kayda çok sayıda eşzamanlı yazma geliyorsa, yazmaların çoğu reddedilir, yeniden denenir ve yine reddedilir.
+
+<Hesap title="Çekişme arttıkça boşa giden iş">
+1. Bir yazma döngüsü (oku, değiştir, yaz) **5 ms** sürüyor.
+2. Aynı kayda saniyede **10** yazma geliyor: 5 ms'lik pencerede ortalama 0,05 başka yazma var. Çakışma oranı ~**%5**; yeniden denemeler önemsiz.
+3. Aynı kayda saniyede **200** yazma geliyor: 5 ms'lik pencerede ortalama 1 başka yazma var. Çakışma oranı ~**%63**. Her başarılı yazma için ortalama 2-3 deneme; yük 2-3 katına çıkar.
+4. Saniyede **1.000** yazma: pencerede ortalama 5 yazma. Neredeyse her deneme başarısız; yeniden denemeler yükü daha da artırır ve sistem **canlı kilide** (livelock) girer: herkes çalışıyor ama kimse ilerlemiyor.
+5. Bu noktada kötümser bir kilit ya da yazmaları **tek bir sıraya** sokan bir yöntem (tek yazıcı, kuyruk, atomik artırma) iyimserlikten çok daha verimlidir ([7.8](/orta-problemler/otel-rezervasyonu/)).
+</Hesap>
+
+Çekişmeyi azaltmanın başka yolları da vardır:
+
+- **Kaydı bölmek:** menünün tamamı yerine her ürün ayrı bir kayıt olsun; iki çalışan farklı ürünleri değiştiriyorsa hiç çakışmazlar.
+- **İşlemi değişiklik olarak göndermek:** "menüyü şu yap" yerine "latte fiyatını 90 yap", "fındıklı latte ekle". Sunucu değişiklikleri sırayla uygular; iki değişiklik birbirine dokunmuyorsa ikisi de başarılı olur.
+- **Yeniden denemelere rastgele bekleme eklemek**, herkesin aynı anda tekrar denemesini önler ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+
+<Takas title="Kötümser ve iyimser eşzamanlılık">
+| | Kötümser (kilit) | İyimser (sürüm kontrolü) |
+|---|---|---|
+| Çakışma anında | Bekle | Reddet, yeniden dene ya da kullanıcıya sor |
+| Düşük çekişme | Gereksiz kilit maliyeti | Neredeyse bedava |
+| Yüksek çekişme | Sıraya girer, verimli | Çok sayıda boşa deneme, canlı kilit |
+| Uzun süren değişiklik (insan düşünüyor) | Kilit saatlerce tutulabilir | Uygun |
+| Dağıtık sistemde | Kilit servisi, kira, takılan kilitler | Yalnızca yazma anında kontrol |
+| Uygun yer | Sıcak kayıtlar, kısa ve sık değişiklikler | Seyrek çakışan düzenlemeler, web formları, API'ler |
+</Takas>
+
+<Zihin title="ortak bir belgeye not eklemek">
+Bir ofiste duvara asılı bir planlama tablosu var. Kötümser yöntemde tabloyu değiştirmek isteyen, kalemi masadan alır; kalem tek olduğu için başkası onu bekler. Kalemi alan biri toplantıya giderse, herkes onun dönmesini bekler.
+
+İyimser yöntemde herkes tablonun bir fotoğrafını çeker, masasında düşünüp değişikliğini hazırlar. Tabloya yazmaya geldiğinde önce fotoğrafı tabloyla karşılaştırır: "Ben fotoğraf çektiğimden beri tablo değişmiş mi?" Değişmemişse yazar. Değişmişse yeni bir fotoğraf çeker ve değişikliğini ona göre yeniden hazırlar.
+
+Ofiste herkes aynı satırı sürekli değiştiriyorsa, iyimser yöntemde kimse yazamaz; herkes durmadan yeni fotoğraf çeker. O zaman kalem yöntemine dönmek daha iyidir.
+</Zihin>
+
+<Tuzak>
+**Kaydın tamamını, okunduğu halini temel alarak yazmak ve hiçbir kontrol yapmamak.** Eşzamanlı her düzenlemede değişikliklerden biri sessizce kaybolur. En azından sürüm numarasıyla koşullu yaz.
+
+**İnsanın düşündüğü süre boyunca kilit tutmak.** Kullanıcılar formları açık bırakır; kilitler saatlerce tutulur. Uzun düzenlemelerde iyimser kontrol kullan.
+
+**Yüksek çekişmeli kayıtlarda iyimserliği zorlamak.** Yeniden denemeler yükü katlar ve canlı kilit doğar. Sıcak kayıtlar için kilit, tek yazıcı ya da atomik işlemler kullan.
+
+**Reddedilen yazmaları sessizce yeniden yazmak.** "Sürüm değişti, ben yine de kendi halimi yazayım" demek, kayıp güncellemeyi geri getirir. Yeniden denerken değişikliği güncel sürümün üzerine uygula.
+</Tuzak>
+
+<KendiniSina soru="Bir REST API'de iki istemcinin birbirinin değişikliğini ezmesini nasıl önlersin?">
+Kaynağı dönerken sürümünü bir ETag başlığında veririm. İstemci güncelleme isteğinde bu değeri If-Match başlığıyla gönderir. Sunucu, kaynağın güncel sürümü If-Match'teki değerle aynıysa güncellemeyi uygular ve yeni ETag'i döner; farklıysa 412 Precondition Failed ile reddeder. İstemci bu durumda kaynağı yeniden okur, değişikliğini güncel sürüm üzerine uygular ya da kullanıcıya çakışmayı gösterir.
+</KendiniSina>
+
+<KendiniSina soru="Bir ürünün beğeni sayacını iyimser eşzamanlılıkla artırıyorsun ve popüler ürünlerde yazmaların çoğu reddediliyor. Ne yaparsın?">
+Bu yüksek çekişmedir ve iyimser yöntemin çöktüğü yerdir: aynı kayda çok sayıda eşzamanlı yazma geliyor ve her biri diğerinin sürümünü bozuyor. Sayacı oku, artır, yaz döngüsü yerine veritabanının atomik artırma işlemiyle güncellerim; bu, sürüm kontrolü gerektirmez. Çok sıcak sayaçlar için sayacı birkaç alt sayaca bölüp okurken toplarım ya da artışları bir kuyrukta toplayıp kısa aralıklarla toplu yazarım.
+</KendiniSina>
+
+<KendiniSina soru="İyimser işlemlerde commit anındaki doğrulama neden okuma kümesini kontrol eder, yalnızca yazma kümesini değil?">
+Çünkü işlemin yazdığı değerler, okuduğu değerlere dayanır. Örneğin bir işlem bir hesabın bakiyesini okuyup yeterli olduğuna karar verdi ve başka bir hesaba para yazdı. Bu sırada başka bir işlem okunan bakiyeyi değiştirdiyse, ilk işlemin kararı geçersizdir; yazdığı kayda kimse dokunmamış olsa bile. Okuma kümesinin sürümlerini doğrulamak, işlemin kararlarının dayandığı verinin commit anında hâlâ geçerli olduğunu garanti eder.
+</KendiniSina>
+
+<Ozet>
+- Eşzamanlı **oku, değiştir, yaz** döngüleri **kayıp güncellemeye** yol açar.
+- **Kötümser** yöntem önce kilitler ve bekletir; **iyimser** yöntem kimseyi bekletmez, yazarken **sürümü kontrol eder**.
+- Koşullu yazma: "sürüm hâlâ okuduğum ise yaz"; reddedilirse **yeniden oku ve tekrar uygula** ya da kullanıcıya göster.
+- Aynı fikir her katmanda: **ETag ve If-Match**, karşılaştır ve değiştir, nesne sürümleri, dosya senkronu.
+- İyimser işlemler **okuma kümesini** commit anında doğrular; uzak kilit tutmaz.
+- **Yüksek çekişmede** iyimserlik çöker; kilit, tek yazıcı, atomik işlemler, kaydı bölmek ya da değişiklik göndermek daha iyidir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Optimistic concurrency control nedir?"**
+
+"Eşzamanlı değişiklikleri kilit kullanmadan güvenle yapmanın bir yoludur. Her kaydın bir sürüm numarası vardır. İstemci kaydı okurken sürümü de alır ve yazarken 'sürüm hâlâ buysa yaz' der. Arada başka biri kaydı değiştirdiyse sürüm değişmiştir ve yazma reddedilir; istemci kaydı yeniden okuyup değişikliğini tekrar uygular. Çakışmaların seyrek olduğu durumlarda kilitlerden çok daha verimlidir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Ne zaman kötümser kilit, ne zaman iyimser eşzamanlılık seçersin?"**
+
+"Çakışmaların seyrek olduğu ve değişikliklerin uzun sürebildiği durumlarda, örneğin insanların formlarla düzenlediği kayıtlarda ya da API güncellemelerinde, iyimser yöntemi seçerim; kimse beklemez ve kilitler takılı kalmaz. Aynı kayda çok sık ve eşzamanlı yazma geliyorsa, örneğin popüler bir stok sayacında, iyimser yöntem sürekli reddetme ve yeniden denemeye döner; orada kısa süreli bir kilit, atomik bir işlem ya da yazmaları tek bir sıraya sokan bir yöntem daha verimlidir. Mümkünse kaydı daha küçük parçalara bölerek ya da tam kayıt yerine değişiklik göndererek çakışmaların kendisini azaltırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Dağıtık bir veritabanında iyimser işlemlerin performansını nasıl izler ve iyileştirirsin?"**
+
+"İptal edilen işlem oranını tablo, anahtar ve işlem türüne göre ölçerim; yüksek iptal oranı, belirli sıcak kayıtlar üzerinde çekişme olduğunu gösterir. Bu kayıtları bulup veri modelini değiştiririm: sıcak kaydı bölmek, sayaçları alt sayaçlara ayırmak, toplu güncellemeleri tek bir yazıcıya ya da kuyruğa yönlendirmek. İşlemleri kısa tutar, okuma kümesini küçültür ve uzun süren işleri ikiye ayırırım. Yeniden denemelere üstel ve rastgele bekleme ekler, bir deneme sınırı koyarım ki canlı kilit oluşmasın. Çekişmenin kaçınılmaz olduğu işlem türlerini kötümser kilitli bir yola ayırırım. Değişikliklerin etkisini iptal oranı, yeniden deneme sayısı ve uçtan uca gecikmeyle doğrularım."
+</Mulakat>
+
+<Gezinti ders="optimistic-concurrency" />
