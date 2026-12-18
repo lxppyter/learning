@@ -1,6 +1,6 @@
 # Muninn
 
-**Dokümanı oku. Resmini zihnine çiz.**
+**Resmi doküman, bölüm bölüm Türkçe.**
 
 > *Just the source.* — lxppyter
 

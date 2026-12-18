@@ -1,6 +1,6 @@
 # Muninn
 
-**Read the docs. Draw the picture in your mind.**
+**The official docs, chapter by chapter, in Turkish.**
 
 > *Just the source.* — lxppyter
 
