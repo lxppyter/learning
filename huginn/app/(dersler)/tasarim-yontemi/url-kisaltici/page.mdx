@@ -70,7 +70,7 @@ Link oluşturma, kötüye kullanılmaması için API anahtarı ve istek sınır�
 
 Yönlendirme cevabı iki türlü olabilir ([2.4](/ag-ve-api/http-ve-tls/)):
 
-- **301 (kalıcı taşındı):** tarayıcı bu yönlendirmeyi **kendi önbelleğinde saklar**. Aynı kullanıcı linke ikinci kez tıkladığında bize hiç uğramadan doğrudan hedefe gider. Sunucu yükü azalır, ama ikinci tıklamaları göremeyiz ve linki sonradan değiştirmek ya da kapatmak zorlaşır.
+- **301 (kalıcı taşındı):** tarayıcı bu yönlendirmeyi **kendi cache'inde saklar**. Aynı kullanıcı linke ikinci kez tıkladığında bize hiç uğramadan doğrudan hedefe gider. Sunucu yükü azalır, ama ikinci tıklamaları göremeyiz ve linki sonradan değiştirmek ya da kapatmak zorlaşır.
 - **302 (geçici yönlendirme):** tarayıcı her seferinde bize sorar. Her tıklamayı sayabilir, linki istediğimiz an kapatabiliriz (örneğin kötü amaçlı olduğu anlaşılırsa); bedeli daha fazla trafik.
 
 Tıklama sayısı istediğimiz ve kötü amaçlı linkleri kapatabilmek istediğimiz için **302** seçiyoruz.
@@ -212,7 +212,7 @@ Cache'e. Linkler oluşturulduktan sonra değişmez ve trafiğin büyük kısmı 
 </KendiniSina>
 
 <KendiniSina soru="Pazarlama ekibi her tıklamanın zamanını, ülkesini ve cihazını görmek istiyor. 301 kullanılsaydı ne olurdu? Tasarımda ne değişir?">
-301 ile tarayıcılar yönlendirmeyi önbelleğe alır ve aynı kullanıcının sonraki tıklamaları bize hiç ulaşmaz; veriler eksik kalır. Bu yüzden 302 şart. Yönlendirme sırasında tıklama olayı (kod, zaman, adresin ülkesi, tarayıcı bilgisi) kuyruğa yazılır ve yönlendirme bunu beklemez. Bir akış işleme ya da toplu işleme hattı bu olayları kod ve zaman penceresine göre toplar ve bir analiz deposuna yazar ([5.5](/asenkron-ve-mimari/batch-ve-stream/)). Kişisel veri içerdiği için saklama süresi ve erişim yetkisi de tanımlanır.
+301 ile tarayıcılar yönlendirmeyi cache'e alır ve aynı kullanıcının sonraki tıklamaları bize hiç ulaşmaz; veriler eksik kalır. Bu yüzden 302 şart. Yönlendirme sırasında tıklama olayı (kod, zaman, adresin ülkesi, tarayıcı bilgisi) kuyruğa yazılır ve yönlendirme bunu beklemez. Bir akış işleme ya da toplu işleme hattı bu olayları kod ve zaman penceresine göre toplar ve bir analiz deposuna yazar ([5.5](/asenkron-ve-mimari/batch-ve-stream/)). Kişisel veri içerdiği için saklama süresi ve erişim yetkisi de tanımlanır.
 </KendiniSina>
 
 <KendiniSina soru="Anahtar servisi her sunucuya 1.000 kodluk paket veriyor. Bir sunucu paketin yarısını kullanıp çöküyor. Ne olur, bu bir sorun mu?">

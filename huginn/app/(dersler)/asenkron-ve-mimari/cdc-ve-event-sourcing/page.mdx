@@ -111,7 +111,7 @@ Event sourcing güçlüdür ama pahalı bir tercihtir:
 - **Silmek zordur.** Kişisel verinin silinmesi istendiğinde değişmez bir olay listesinden veri çıkarmak özel teknikler gerektirir (örneğin kişisel alanları kullanıcıya özel bir anahtarla şifreleyip anahtarı silmek).
 - **Ekip için yeni bir düşünme biçimidir.** "Şu satırı güncelle" yerine "şu olay oldu" diye düşünmek, basit CRUD ekranları için gereksiz bir yüktür.
 
-Bu yüzden event sourcing genellikle bütün sisteme değil, **geçmişin kendisinin değerli olduğu** parçalara uygulanır: cüzdanlar, muhasebe kayıtları, sipariş yaşam döngüsü, denetim gerektiren işler.
+Bu yüzden event sourcing genellikle bütün sisteme değil, **geçmişin kendisinin değerli olduğu** parçalara uygulanır: cüzdanlar ([9.17](/ileri-seviye/dijital-cuzdan/)), muhasebe kayıtları, sipariş yaşam döngüsü, denetim gerektiren işler.
 
 <Takas title="Çift yazma, CDC ve event sourcing">
 | | Çift yazma | Change data capture | Event sourcing |

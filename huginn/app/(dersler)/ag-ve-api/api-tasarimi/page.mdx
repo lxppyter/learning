@@ -38,9 +38,9 @@ Metrodaki kullanıcının başına geleni adım adım düşünelim. Uygulama `PO
   ipucu="ikinci istek aynı cevabı alır"
   kutular={[
     { id: "mobil", ad: "Mobil uygulama", alt: "anahtar: 7c9e", tur: "istemci", x: 0, y: 0 },
-    { id: "api", ad: "Sipariş API'si", tur: "sunucu", x: 1, y: 0 },
-    { id: "anahtar", ad: "Anahtar kayıtları", alt: "7c9e → sipariş 812", tur: "veri", x: 2, y: 1 },
-    { id: "siparis", ad: "Siparişler", tur: "veri", x: 2, y: 0 },
+    { id: "api", ad: "Sipariş API'si", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "anahtar", ad: "Anahtar kayıtları", alt: "7c9e → sipariş 812", tur: "veri", x: 3, y: 1.2 },
+    { id: "siparis", ad: "Siparişler", tur: "veri", x: 3, y: 0 },
   ]}
   oklar={[
     { den: "mobil", e: "api", etiket: "POST + anahtar", cift: true },
@@ -109,6 +109,8 @@ Değişiklikleri iki gruba ayırmak gerekir:
 1. Yeni alanı **ekle**: cevapta hem `sehir` hem `konum` bulunsun.
 2. Yeni uygulama sürümü `konum`u kullansın.
 3. Eski sürümlerin kullanımını izle. Kullanım yeterince azalınca `sehir`i kaldır.
+
+GraphQL'de istemci yalnızca istediği alanları seçtiği için ([2.6](/ag-ve-api/rest-rpc-graphql/)) yeni bir alan eklemek hiçbir istemciyi etkilemez; kaldırılacak bir alan ise önce "kullanımdan kalkıyor" (deprecated) olarak işaretlenir ve aynı izleme adımı uygulanır.
 
 Kıran bir değişiklik kaçınılmazsa API'nin **yeni bir sürümü** çıkarılır. En yaygın yol sürümü adrese yazmaktır: `/v1/kahveciler`, `/v2/kahveciler`. Bir başlıkla da belirtilebilir. Hangisi seçilirse seçilsin kural aynıdır: eski sürüm, onu kullanan istemciler kayboluncaya kadar çalışmaya devam eder ve kaldırılacağı önceden duyurulur.
 

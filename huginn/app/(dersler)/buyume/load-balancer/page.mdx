@@ -13,7 +13,7 @@ Fincan sekiz uygulama sunucusuna geçti. İstekleri dağıtmak için en kolay yo
 
 Bir öğleden sonra 5 numaralı sunucunun diski doldu ve sunucu cevap vermez oldu. Kullanıcıların yaklaşık sekizde biri hata almaya başladı. Ekip o adresi DNS'ten hemen sildi, ama hatalar bir saat daha sürdü.
 
-Sebebi [2.2](/ag-ve-api/dns/)'den tanıdık: telefonlar ve çözümleyiciler eski cevabı TTL dolana kadar önbellekte tutuyordu. DNS, hangi sunucunun ayakta olduğunu bilmiyordu ve öğrendiğinde de bunu herkese hemen söyleyemiyordu.
+Sebebi [2.2](/ag-ve-api/dns/)'den tanıdık: telefonlar ve çözümleyiciler eski cevabı TTL dolana kadar cache'te tutuyordu. DNS, hangi sunucunun ayakta olduğunu bilmiyordu ve öğrendiğinde de bunu herkese hemen söyleyemiyordu.
 </Senaryo>
 
 ## Load balancer ne yapar?
@@ -26,7 +26,7 @@ Sebebi [2.2](/ag-ve-api/dns/)'den tanıdık: telefonlar ve çözümleyiciler esk
 2. **İzlemek:** hangi sunucuların sağlıklı olduğunu sürekli kontrol etmek ve hasta olanlara istek göndermemek.
 3. **Gizlemek:** sunucuların sayısını ve adreslerini istemciden saklamak. Sunucu eklemek, çıkarmak ya da güncellemek istemcilerin hiçbir şey fark etmeden yapılır.
 
-DNS'in yapamadığı ikinci iştir. Load balancer her isteği kendisi yönlendirdiği için, bir sunucunun çöktüğünü öğrendiği anda ona istek göndermeyi bırakır. Önbellekte bekleyen eski bir cevap yoktur.
+DNS'in yapamadığı ikinci iştir. Load balancer her isteği kendisi yönlendirdiği için, bir sunucunun çöktüğünü öğrendiği anda ona istek göndermeyi bırakır. Cache'te bekleyen eski bir cevap yoktur.
 
 <Diyagram
   baslik="Hasta sunucu devreden çıkar"

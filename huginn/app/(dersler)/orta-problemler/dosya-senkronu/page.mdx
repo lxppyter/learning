@@ -82,7 +82,7 @@ degisiklik   kullanici_id, sira, dosya_id, surum          (cihazlar için günl�
     { id: "tablet", ad: "Kasa tableti", tur: "istemci", x: 0, y: 2.2 },
     { id: "blok", ad: "Blok deposu", alt: "özetle adlandırılmış", tur: "veri", x: 1.5, y: 0 },
     { id: "ust", ad: "Üst veri servisi", tur: "sunucu", x: 1.5, y: 1.2 },
-    { id: "udb", ad: "Üst veri", alt: "sürümler, blok listeleri", tur: "veri", x: 3, y: 1.2 },
+    { id: "udb", ad: "Üst veri", alt: "sürüm, blok listesi", tur: "veri", x: 3, y: 1.2 },
     { id: "bil", ad: "Değişiklik bildirimi", tur: "sunucu", x: 1.5, y: 2.4 },
   ]}
   oklar={[
@@ -193,7 +193,7 @@ Dizüstü önce sunucudaki değişiklikleri alır ve menü dosyasının sürüm�
 </KendiniSina>
 
 <KendiniSina soru="Neden blokları içeriklerinin özetiyle adlandırmak bu kadar çok işe yarıyor?">
-Üç şey birden kazandırır. Birincisi tekilleştirme: aynı içerik aynı adı alır ve bir kez saklanır, kopyalama ve taşıma bedava olur. İkincisi değişmezlik: bir adın içeriği asla değişmez, bu yüzden bloklar sınırsızca önbelleğe alınabilir ve çoğaltılabilir, tutarlılık sorunu çıkmaz. Üçüncüsü bütünlük: indirilen bir bloğun özeti yeniden hesaplanıp adıyla karşılaştırılarak bozulmadığı doğrulanabilir.
+Üç şey birden kazandırır. Birincisi tekilleştirme: aynı içerik aynı adı alır ve bir kez saklanır, kopyalama ve taşıma bedava olur. İkincisi değişmezlik: bir adın içeriği asla değişmez, bu yüzden bloklar sınırsızca cache'e alınabilir ve çoğaltılabilir, tutarlılık sorunu çıkmaz. Üçüncüsü bütünlük: indirilen bir bloğun özeti yeniden hesaplanıp adıyla karşılaştırılarak bozulmadığı doğrulanabilir.
 </KendiniSina>
 
 <Ozet>

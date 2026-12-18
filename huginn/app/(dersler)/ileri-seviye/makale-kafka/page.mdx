@@ -1,6 +1,6 @@
 export const metadata = {
   title: "9.26 Makale: Kafka",
-  description: "Kafka makalesini okumaya hazırlık: günlük (log) verisi için dağıtık bir mesajlaşma sistemi, konular ve bölümler, segment dosyaları ve mesaj kimliği olarak konum (offset), sayfa önbelleği ve sendfile ile sıfır kopya aktarım, durumsuz aracı ve tüketicinin kendi konumunu tutması, çekme modeli, tüketici grupları ve ZooKeeper ile koordinasyon, en az bir kez teslim; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+  description: "Kafka makalesini okumaya hazırlık: günlük (log) verisi için dağıtık bir mesajlaşma sistemi, konular ve bölümler, segment dosyaları ve mesaj kimliği olarak konum (offset), page cache ve sendfile ile sıfır kopya aktarım, durumsuz aracı ve tüketicinin kendi konumunu tutması, çekme modeli, tüketici grupları ve ZooKeeper ile koordinasyon, en az bir kez teslim; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
 };
 
 <Baslik
@@ -23,7 +23,7 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
 ## Ana fikirler
 
 1. **Basit depolama: yalnızca eklenen log.** Her bölüm, segment dosyalarına bölünmüş bir logdur. Mesajlar sona eklenir ve **konumlarıyla** (offset) adreslenir; ayrı bir mesaj kimliği ve indeks yapısı yoktur.
-2. **Diski sıralı kullan, işletim sistemine güven.** Mesajlar uygulama belleğinde değil, işletim sisteminin **sayfa önbelleğinde** tutulur; tüketicilere **sendfile** ile kullanıcı alanına kopyalamadan gönderilir.
+2. **Diski sıralı kullan, işletim sistemine güven.** Mesajlar uygulama belleğinde değil, işletim sisteminin **page cache**'inde (sayfa önbelleği) tutulur; tüketicilere **sendfile** ile kullanıcı alanına kopyalamadan gönderilir.
 3. **Durumsuz aracı.** Aracı (broker) hangi tüketicinin neyi okuduğunu tutmaz. Mesajlar bir saklama süresi (örneğin 7 gün) boyunca durur; tüketici kendi konumunu tutar ve isterse **geri sararak** yeniden okuyabilir.
 4. **Çekme modeli.** Tüketiciler veriyi kendi hızlarında çeker; yavaş bir tüketici aracıyı ya da diğer tüketicileri etkilemez.
 5. **Bölüm paralellik birimidir.** Bir tüketici grubunda her bölüm aynı anda yalnızca bir tüketiciye verilir; bölüm içinde sıra korunur. Koordinasyon ZooKeeper ile yapılır.
@@ -34,7 +34,7 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
   kutular={[
     { id: "ure", ad: "Üreticiler", alt: "toplu gönderim", tur: "istemci", x: 0, y: 1 },
     { id: "ara", ad: "Aracı", alt: "bölüm logları", tur: "kuyruk", x: 1.4, y: 1 },
-    { id: "dis", ad: "Segment dosyaları", alt: "sayfa önbelleği", tur: "veri", x: 1.4, y: 2.4 },
+    { id: "dis", ad: "Segment dosyaları", alt: "page cache", tur: "veri", x: 1.4, y: 2.4 },
     { id: "gr", ad: "Tüketici grubu", alt: "bölüm başına bir", tur: "sunucu", x: 3, y: 1 },
     { id: "zk", ad: "ZooKeeper", alt: "üyelik ve konumlar", tur: "dis", x: 3, y: 2.4 },
   ]}
@@ -45,7 +45,7 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
     { den: "gr", e: "zk", kesikli: true },
   ]}
   vurgu={["ara"]}
-  aciklama="Üreticiler mesajları toplu olarak aracıdaki bölümlerin sonuna ekler. Aracı mesajları segment dosyalarına yazar ve işletim sisteminin sayfa önbelleğinden servis eder. Tüketiciler verilen bir konumdan itibaren mesajları çeker; hangi bölümün hangi tüketicide olduğu ve tüketilen konumlar ZooKeeper'da tutulur."
+  aciklama="Üreticiler mesajları toplu olarak aracıdaki bölümlerin sonuna ekler. Aracı mesajları segment dosyalarına yazar ve işletim sisteminin page cache'inden servis eder. Tüketiciler verilen bir konumdan itibaren mesajları çeker; hangi bölümün hangi tüketicide olduğu ve tüketilen konumlar ZooKeeper'da tutulur."
 />
 
 ## Bölüm bölüm okuma rehberi
@@ -58,7 +58,7 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
 
 - **Tek bölümde verimlilik:**
   - Basit depolama: segment dosyaları, konumun mesaj kimliği olması, bellekteki seyrek konum indeksi. Şekildeki log düzenini incele.
-  - Verimli aktarım: toplu üretme ve tüketme, uygulama önbelleği yerine sayfa önbelleği, **sendfile** ile kopyalama sayısının dörtten ikiye inmesi.
+  - Verimli aktarım: toplu üretme ve tüketme, uygulama içi cache yerine page cache, **sendfile** ile kopyalama sayısının dörtten ikiye inmesi.
   - Durumsuz aracı: saklama süresine göre silme ve "tüketici geri sarabilir" özelliğinin pratik faydaları.
 - **Dağıtık koordinasyon:** tüketici grupları, bölümün paralellik birimi olması, merkezi bir koordinatör yerine ZooKeeper'da tutulan kayıtlar (aracı, tüketici, sahiplik ve konum kayıtları) ve yeniden dengeleme algoritması. Algoritmayı iki tüketici ve dört bölümle kâğıt üzerinde çalıştır.
 - **Teslim garantileri:** en az bir kez; tek bölüm içinde sıra garantisi; bölümler arasında sıra yok; kontrol toplamlarıyla bozulma tespiti; kopyalama yokluğu ve bunun sonucu (aracı diski kaybolursa mesajlar kaybolur).
@@ -80,7 +80,7 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
 | offset | Mesajın logdaki konumu; aynı zamanda mesaj kimliği |
 | consumer group | Bir konuyu birlikte tüketen, her mesajı yalnızca birinin aldığı tüketiciler |
 | pull model | Tüketicinin veriyi kendi hızında çektiği model |
-| page cache | İşletim sisteminin dosya verisi için kullandığı bellek önbelleği |
+| page cache | İşletim sisteminin dosya verisini bellekte tuttuğu alan (sayfa önbelleği) |
 | sendfile / zero-copy | Dosyadan ağa veriyi uygulama belleğine kopyalamadan gönderen sistem çağrısı |
 | stateless broker | Tüketicilerin ne okuduğunu tutmayan aracı |
 | retention | Mesajların silinmeden önce saklandığı süre |
@@ -92,7 +92,7 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
 | Makaledeki karar | Bugünkü karşılığı |
 |---|---|
 | Yalnızca eklenen bölüm logları ve konumlar | Değişmedi; Kafka ve benzerlerinin (Pulsar, Redpanda, Kinesis) temeli |
-| Sayfa önbelleği ve sıfır kopya | Hâlâ temel performans kaynağı |
+| Page cache ve sıfır kopya | Hâlâ temel performans kaynağı |
 | Kopyalama yok | Sonraki sürümlerde lider-takipçi kopyalama ve senkron kopya kümesi (ISR) eklendi ([9.9](/ileri-seviye/mesaj-kuyrugu/)) |
 | Konumların ZooKeeper'da tutulması | Konumlar artık Kafka'nın kendi iç konusunda tutuluyor |
 | ZooKeeper ile koordinasyon | Kafka koordinasyonu kendi içindeki Raft tabanlı bir yapıya taşıdı (KRaft) |
@@ -106,15 +106,15 @@ Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilin
 
 **Bölümler arası sıra beklemek.** Sıra yalnızca tek bir bölüm içinde garanti edilir; sıra gereken mesajlar aynı anahtarla aynı bölüme gönderilmelidir.
 
-**Diskin yavaş olduğu varsayımını sorgulamamak.** Makalenin temel argümanı, sıralı disk erişiminin ve sayfa önbelleğinin rastgele erişimden ve uygulama içi önbellekten çok daha hızlı olabileceğidir ([1.4](/temeller/gecikme-sayilari/)).
+**Diskin yavaş olduğu varsayımını sorgulamamak.** Makalenin temel argümanı, sıralı disk erişiminin ve page cache'in rastgele erişimden ve uygulama içi cache'ten çok daha hızlı olabileceğidir ([1.4](/temeller/gecikme-sayilari/)).
 </Tuzak>
 
 <KendiniSina soru="Okurken sor: aracının tüketici konumlarını tutmaması neden bir avantajdır?">
 Klasik kuyruklarda aracı her mesajın hangi tüketiciye teslim edildiğini ve onaylandığını tutar; bu, mesaj başına durum ve disk yazması demektir ve tüketici sayısı arttıkça yük büyür. Kafka'da aracı yalnızca logu tutar; tüketici bir konum numarasını kendisi saklar. Böylece aracı basit ve hızlı kalır, mesajları saklama süresine göre topluca siler. Tüketici isterse konumunu geri alarak, örneğin bir hata düzeltildikten sonra, aynı veriyi yeniden işleyebilir. Bedeli, mesajın ne zaman güvenle silinebileceğini tüketicilere göre değil, süreye göre belirlemektir.
 </KendiniSina>
 
-<KendiniSina soru="Okurken sor: sendfile ve sayfa önbelleği neden bu kadar önemli?">
-Normal bir dosyadan ağa gönderimde veri diskten işletim sistemi önbelleğine, oradan uygulama belleğine, oradan çekirdeğin soket arabelleğine ve en son ağ kartına kopyalanır. Sendfile, veriyi işletim sistemi önbelleğinden doğrudan soket arabelleğine aktararak kopyalamaların ve sistem çağrılarının yarısını ortadan kaldırır. Mesajları uygulama belleğinde değil sayfa önbelleğinde tutmak da aynı verinin iki kez önbelleklenmesini ve çöp toplama yükünü önler. Çoğu tüketici en son mesajları okuduğu için veri genellikle zaten önbellektedir ve neredeyse hiç disk okuması yapılmaz.
+<KendiniSina soru="Okurken sor: sendfile ve page cache neden bu kadar önemli?">
+Normal bir dosyadan ağa gönderimde veri diskten işletim sisteminin page cache'ine, oradan uygulama belleğine, oradan çekirdeğin soket arabelleğine ve en son ağ kartına kopyalanır. Sendfile, veriyi işletim sisteminin page cache'inden doğrudan soket arabelleğine aktararak kopyalamaların ve sistem çağrılarının yarısını ortadan kaldırır. Mesajları uygulama belleğinde değil page cache'te tutmak da aynı verinin iki kez cache'lenmesini ve çöp toplama yükünü önler. Çoğu tüketici en son mesajları okuduğu için veri genellikle zaten page cache'tedir ve neredeyse hiç disk okuması yapılmaz.
 </KendiniSina>
 
 <KendiniSina soru="Okurken sor: makaledeki tasarımda bir aracının diski bozulursa ne olur?">
@@ -124,7 +124,7 @@ Normal bir dosyadan ağa gönderimde veri diskten işletim sistemi önbelleğine
 <Ozet>
 - 2011, LinkedIn: günlük verisi için yüksek hacimli, dağıtık bir mesajlaşma sistemi.
 - Her **bölüm** segment dosyalarına bölünmüş, **yalnızca eklenen bir log**; mesaj kimliği **konumdur**.
-- **Sayfa önbelleği** ve **sendfile** ile sıralı disk ve sıfır kopya aktarım.
+- **Page cache** ve **sendfile** ile sıralı disk ve sıfır kopya aktarım.
 - **Durumsuz aracı**: konumu tüketici tutar, mesajlar süreye göre silinir, tüketici geri sarabilir.
 - **Çekme modeli**, **tüketici grupları**, bölüm başına tek tüketici; koordinasyon **ZooKeeper** ile.
 - **En az bir kez** teslim, bölüm içinde sıra; ilk sürümde kopyalama yok.
@@ -139,7 +139,7 @@ Normal bir dosyadan ağa gönderimde veri diskten işletim sistemi önbelleğine
 <Mulakat seviye="mid">
 **"Kafka neden bu kadar yüksek hızlara ulaşır?"**
 
-"Birkaç karar birlikte etki eder. Mesajlar diske sıralı olarak eklenir; sıralı disk erişimi rastgele erişimden çok daha hızlıdır. Mesajlar uygulama belleğinde değil işletim sisteminin sayfa önbelleğinde tutulur ve tüketicilere sendfile ile kopyalanmadan gönderilir. Üreticiler ve tüketiciler mesajları toplu olarak gönderip alır, böylece ağ ve disk çağrılarının sayısı azalır. Aracı her mesaj için tüketici durumu tutmaz; mesaj başlığı küçüktür. Paralellik bölümlerle sağlanır, her bölüm farklı bir aracıda ve tüketicide işlenebilir."
+"Birkaç karar birlikte etki eder. Mesajlar diske sıralı olarak eklenir; sıralı disk erişimi rastgele erişimden çok daha hızlıdır. Mesajlar uygulama belleğinde değil işletim sisteminin page cache'inde tutulur ve tüketicilere sendfile ile kopyalanmadan gönderilir. Üreticiler ve tüketiciler mesajları toplu olarak gönderip alır, böylece ağ ve disk çağrılarının sayısı azalır. Aracı her mesaj için tüketici durumu tutmaz; mesaj başlığı küçüktür. Paralellik bölümlerle sağlanır, her bölüm farklı bir aracıda ve tüketicide işlenebilir."
 </Mulakat>
 
 <Mulakat seviye="senior">

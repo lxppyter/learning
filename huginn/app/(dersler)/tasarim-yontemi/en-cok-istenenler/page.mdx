@@ -19,7 +19,7 @@ Fincan ana ekrana iki kutu eklemek istedi: "**Şehrinde şu an en çok sipariş 
 **Fonksiyonel:**
 
 - Her şehir için, **son 1 saat**, **son 24 saat** ve **son 7 gün** pencerelerinde en çok sipariş alan **k = 10** kahveciyi ver.
-- Aynısını arama kelimeleri için yap.
+- Aynısını arama kelimeleri için yap (aynı sayımlar [7.5](/orta-problemler/otomatik-tamamlama/)'teki otomatik tamamlamayı da besler).
 - Listeler **en fazla 1 dakika** eski olabilir.
 
 **Fonksiyonel olmayan:**
@@ -85,7 +85,7 @@ Bu, [5.5](/asenkron-ve-mimari/batch-ve-stream/)'teki iki yollu düzendir: **hız
 
 ### Tek makinede: sayaç ve küçük bir yığın
 
-Kahveciler için iş basittir: her kahvecinin sayısını bir sözlükte tut; top-10'u bulmak için bütün sözlüğü sıralamak yerine, **10 elemanlı bir en-küçük yığını** (min-heap) dolaş. Yığının tepesinde, listedeki en küçük sayı durur; yeni bir öğe ondan büyükse tepedekini atıp yenisini koy. 50.000 kahveciyi bu şekilde taramak, hepsini sıralamaktan çok daha ucuzdur: n öğe için n log n yerine n log k işlem.
+Kahveciler için iş basittir: her kahvecinin sayısını bir sözlükte tut; top-10'u bulmak için bütün sözlüğü sıralamak yerine, **10 elemanlı bir en-küçük yığını** (min-heap) dolaş. Yığının tepesinde, listedeki en küçük sayı durur; yeni bir öğe ondan büyükse tepedekini atıp yenisini koy. 50.000 kahveciyi bu şekilde taramak, hepsini sıralamaktan çok daha ucuzdur: n öğe için n log n yerine n log k işlem. Sıralamanın sürekli güncel tutulduğu ve her kullanıcının kendi sırasını görebildiği hâlini [7.12](/orta-problemler/liderlik-tablosu/)'de tasarlıyoruz.
 
 ### Birçok makinede: anahtara göre böl
 

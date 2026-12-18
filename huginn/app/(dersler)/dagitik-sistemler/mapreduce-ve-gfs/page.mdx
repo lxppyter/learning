@@ -29,7 +29,7 @@ GFS (Google File System), birkaç temel varsayımla tasarlandı:
 
 - Dosyalar **64 MB**'lık büyük **parçalara** (chunk) bölünür. Her parça sıradan bir dosya olarak bir **parça sunucusunun** diskinde durur ve **3 kopyası** farklı makinelerde, farklı raflarda tutulur.
 - Tek bir **ana sunucu** (master) bütün üst veriyi bellekte tutar: dosya adları, her dosyanın hangi parçalardan oluştuğu ve her parçanın hangi sunucularda olduğu.
-- İstemci önce ana sunucuya "bu dosyanın 3. parçası nerede?" diye sorar, cevabı önbelleğe alır ve veriyi **doğrudan parça sunucularından** okur.
+- İstemci önce ana sunucuya "bu dosyanın 3. parçası nerede?" diye sorar, cevabı cache'e alır ve veriyi **doğrudan parça sunucularından** okur.
 
 <Diyagram
   baslik="GFS: kontrol ve veri ayrı yollarda"
@@ -162,8 +162,10 @@ Bunun yerine her sandık **kendi yerinde** sayılır (hesap veriye gider) ve her
 **Küçük veride dağıtık işleme kullanmak.** Birkaç GB'lık bir iş için görev dağıtma, karıştırma ve başlatma maliyetleri baskındır; tek bir makine çok daha hızlıdır.
 </Tuzak>
 
+**Makaleleri okumak istersen:** [9.18](/ileri-seviye/makale-mapreduce/) ve [9.19](/ileri-seviye/makale-gfs/) okuma rehberleri, MapReduce ve GFS makalelerinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
 <KendiniSina soru="GFS'te tek bir ana sunucu neden darboğaz olmadı?">
-Çünkü verinin kendisi ana sunucudan hiç geçmez. Ana sunucu yalnızca hangi parçanın hangi sunucularda olduğunu söyler; istemciler veriyi doğrudan parça sunucularından okur ve yazar. Parçalar 64 MB gibi büyük olduğu için üst veri küçüktür ve bellekte durur; istemciler bir parçanın yerini bir kez sorup uzun süre okuma yapar ve cevabı önbelleğe alır. Böylece ana sunucuya gelen istek sayısı, taşınan veri miktarından çok daha küçük kalır.
+Çünkü verinin kendisi ana sunucudan hiç geçmez. Ana sunucu yalnızca hangi parçanın hangi sunucularda olduğunu söyler; istemciler veriyi doğrudan parça sunucularından okur ve yazar. Parçalar 64 MB gibi büyük olduğu için üst veri küçüktür ve bellekte durur; istemciler bir parçanın yerini bir kez sorup uzun süre okuma yapar ve cevabı cache'e alır. Böylece ana sunucuya gelen istek sayısı, taşınan veri miktarından çok daha küçük kalır.
 </KendiniSina>
 
 <KendiniSina soru="MapReduce'ta bir işçi çöktüğünde, o işçinin tamamladığı map görevleri neden yeniden çalıştırılır ama tamamladığı reduce görevleri çalıştırılmaz?">

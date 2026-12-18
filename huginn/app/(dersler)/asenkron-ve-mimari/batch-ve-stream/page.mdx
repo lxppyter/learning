@@ -76,7 +76,7 @@ Bir kullanıcı metroda, internet yokken sipariş verir; telefon 10:58'de sipari
 
 Doğrusu, pencereleri **olay zamanına** göre kurmaktır. Ama o zaman şu soru çıkar: 10:00-11:00 penceresi ne zaman kapanır? 11:00'de kapatırsan geç gelenleri kaçırırsın; sonsuza kadar beklersen hiç sonuç veremezsin.
 
-Akış sistemleri bunu bir **filigran** (watermark) ile çözer: "olay zamanı 10:58'den eski olayların hepsinin geldiğini varsayıyorum" diyen, akışla birlikte ilerleyen bir tahmin. Filigran 11:00'ı geçince pencere kapanır ve sonucu yayınlanır. Bundan sonra gelen çok geç olaylar ya yok sayılır, ya ayrı bir yere yazılır, ya da pencerenin sonucu bir düzeltmeyle güncellenir. Ne kadar bekleneceği bir takastır: uzun bekleme doğruluğu artırır, sonucu geciktirir.
+Akış sistemleri bunu bir **filigran** (watermark) ile çözer: "olay zamanı 10:58'den eski olayların hepsinin geldiğini varsayıyorum" diyen, akışla birlikte ilerleyen bir tahmin. Filigran 11:00'ı geçince pencere kapanır ve sonucu yayınlanır. Bundan sonra gelen çok geç olaylar ya yok sayılır, ya ayrı bir yere yazılır, ya da pencerenin sonucu bir düzeltmeyle güncellenir. Ne kadar bekleneceği bir takastır: uzun bekleme doğruluğu artırır, sonucu geciktirir. Filigranın, faturaya giden sayılarda geç gelen olaylarla birlikte nasıl kullanıldığını [9.15](/ileri-seviye/reklam-tiklama/)'te görüyoruz.
 
 <Hesap title="Canlı ekranın durumu ne kadar yer tutar?">
 1. **50.000** kahveci, her biri için son 60 dakikanın satışı, dakikalık dilimlerle tutuluyor: kahveci başına 60 sayaç.

@@ -90,7 +90,7 @@ Bloom filter sihirli değil; üç önemli sınırı var:
 - **LSM-Tree veritabanları:** her diskteki dosyanın bir Bloom filter'ı vardır. Bir anahtar aranırken "bu dosyada kesinlikle yok" denen dosyalar hiç okunmaz ([4.2](/veri-katmani/indeks-btree-lsm/)). Cassandra, RocksDB ve HBase'de okuma performansının önemli bir parçasıdır.
 - **Cache delinmesine karşı:** var olan bütün anahtarlar bir Bloom filter'da tutulur; olmayan anahtarlarla gelen istekler veritabanına hiç inmez ([3.6](/buyume/eviction-ve-invalidation/)).
 - **Web crawler'lar:** milyarlarca adres arasında "bu sayfayı daha önce ziyaret ettim mi?" sorusu ([7.4](/orta-problemler/web-crawler/)). Yanlış pozitif, bir sayfanın nadiren atlanması demektir; çoğu zaman kabul edilebilir.
-- **Bir kez istenenleri cache'lememek:** bazı CDN'ler bir dosyayı ilk istendiğinde değil, **ikinci** istendiğinde önbelleğe alır. "Bu dosya daha önce bir kez istendi mi?" sorusu bir Bloom filter'la cevaplanır; yalnızca bir kez istenip bir daha hiç istenmeyen dosyalar cache'i doldurmaz ([3.7](/buyume/cdn/)).
+- **Bir kez istenenleri cache'lememek:** bazı CDN'ler bir dosyayı ilk istendiğinde değil, **ikinci** istendiğinde cache'e alır. "Bu dosya daha önce bir kez istendi mi?" sorusu bir Bloom filter'la cevaplanır; yalnızca bir kez istenip bir daha hiç istenmeyen dosyalar cache'i doldurmaz ([3.7](/buyume/cdn/)).
 - **Öneri sistemleri:** "bu kullanıcıya bu içeriği daha önce gösterdim mi?" sorusu.
 
 <Takas title="Bloom filter, hash kümesi ve doğrudan sorgu">

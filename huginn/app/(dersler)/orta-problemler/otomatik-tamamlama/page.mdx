@@ -1,6 +1,6 @@
 export const metadata = {
   title: "7.5 Otomatik tamamlama",
-  description: "Arama kutusuna yazarken her harfte öneri göstermek: önek ağacı (trie) ve her düğümde hazır en iyi öneriler, önerilerin arama kayıtlarından toplu olarak üretilmesi, Türkçe karakterlerin katlanması (cay yazana çay), trend aramalar, istemcide bekleme ve önbellek, istenmeyen önerilerin süzülmesi.",
+  description: "Arama kutusuna yazarken her harfte öneri göstermek: önek ağacı (trie) ve her düğümde hazır en iyi öneriler, önerilerin arama kayıtlarından toplu olarak üretilmesi, Türkçe karakterlerin katlanması (cay yazana çay), trend aramalar, istemcide bekleme ve cache, istenmeyen önerilerin süzülmesi.",
 };
 
 <Baslik
@@ -48,7 +48,7 @@ GET /tamamla?onek=kah&dil=tr   → 200 { oneriler: ["kahve", "kahvaltı", "kahve
 Cache-Control: public, max-age=3600
 ```
 
-Cevap **önbelleğe alınabilir**: "kah" önekinin önerileri bir saat içinde pek değişmez. Tarayıcı aynı öneki tekrar sorduğunda sunucuya hiç gitmez; CDN de popüler önekleri önbellekten verir ([3.7](/buyume/cdn/)). Kullanıcı "kahv" yazıp sonra silerek "kah"a döndüğünde, öneriler anında tarayıcı önbelleğinden gelir.
+Cevap **cache'e alınabilir**: "kah" önekinin önerileri bir saat içinde pek değişmez. Tarayıcı aynı öneki tekrar sorduğunda sunucuya hiç gitmez; CDN de popüler önekleri cache'ten verir ([3.7](/buyume/cdn/)). Kullanıcı "kahv" yazıp sonra silerek "kah"a döndüğünde, öneriler anında tarayıcı cache'inden gelir.
 
 ## 4. Veri modeli
 
@@ -68,7 +68,7 @@ Sunum tarafında bir veritabanı yoktur; trie her sunucunun **belleğinde** duru
   baslik="Üret ve sun"
   ipucu="ağır iş arka planda, cevap bellekten"
   kutular={[
-    { id: "kutu", ad: "Arama kutusu", alt: "bekleme, önbellek", tur: "istemci", x: 0, y: 0 },
+    { id: "kutu", ad: "Arama kutusu", alt: "bekleme, cache", tur: "istemci", x: 0, y: 0 },
     { id: "srv", ad: "Tamamlama servisi", alt: "trie bellekte", tur: "sunucu", x: 1.5, y: 0 },
     { id: "trend", ad: "Trend katmanı", alt: "son 1 saat", tur: "cache", x: 3, y: 0 },
     { id: "kayit", ad: "Arama kayıtları", tur: "kuyruk", x: 0, y: 1.3 },
@@ -100,7 +100,7 @@ Saf haliyle, "kah"ın en popüler 5 tamamlamasını bulmak için o düğümün *
 
 İkisi de mikrosaniyeler sürer. Bedeli bellek ve trie'yi **kurmanın** pahalı olmasıdır; ama kurmak arka planda, sunmak ön planda yapılır. Bu, [6.5](/tasarim-yontemi/en-cok-istenenler/)'teki "sonucu önceden hesapla, okumada yalnızca getir" fikrinin aynısıdır.
 
-Aynı sonuca trie olmadan da ulaşılabilir: bütün önekler için `önek → en iyi 5` haritası bir key-value deposunda tutulur. Daha fazla bellek harcar (her önek ayrı bir anahtar), ama dağıtması ve önbelleğe alması kolaydır.
+Aynı sonuca trie olmadan da ulaşılabilir: bütün önekler için `önek → en iyi 5` haritası bir key-value deposunda tutulur. Daha fazla bellek harcar (her önek ayrı bir anahtar), ama dağıtması ve cache'e alması kolaydır.
 
 ### Önerileri üretmek
 
@@ -140,7 +140,7 @@ Gece kurulan bir trie, sabah ortaya çıkan bir arama dalgasını ("deprem", yen
 Gecikmenin önemli bir kısmı ağdadır; istemci tarafı tasarımın parçasıdır:
 
 - **Bekleme** (debounce): her tuşta değil, kullanıcı 100-150 ms durunca istek at.
-- **Önbellek:** aynı önek için tarayıcı önbelleği; "kahv"ın sonucunda "kahve" ile başlayan öneriler varsa, kullanıcı "kahve" yazdığında sunucuyu beklemeden süzerek göster.
+- **Cache:** aynı önek için tarayıcı cache'i; "kahv"ın sonucunda "kahve" ile başlayan öneriler varsa, kullanıcı "kahve" yazdığında sunucuyu beklemeden süzerek göster.
 - **İptal:** kullanıcı yeni harf yazınca eski isteğin cevabını görmezden gel; geç gelen eski bir cevap yeni önerilerin üzerine yazılmasın.
 - **Kişisel öneriler:** kullanıcının kendi son aramaları istemcide tutulur ve sunucu önerilerinin önüne eklenir; sunucu kişisel veri işlemez.
 
@@ -149,7 +149,7 @@ Gecikmenin önemli bir kısmı ağdadır; istemci tarafı tasarımın parçasıd
 2. Mobil ağda gidiş dönüş **50-80 ms** ([1.4](/temeller/gecikme-sayilari/)). TLS ve bağlantı zaten açık (kalıcı bağlantı, [2.4](/ag-ve-api/http-ve-tls/)).
 3. Sunucuda trie araması: **mikrosaniyeler**; istek işleme ve serileştirme: **1-2 ms**.
 4. Ekrana çizme: **10-20 ms**.
-5. Toplam ~**100 ms**. Sunucu tarafında bir veritabanı sorgusu (senaryodaki 600 ms) bu bütçeye hiçbir şekilde sığmaz; bütçenin çoğunu ağ yer, bu yüzden CDN ve tarayıcı önbelleği değerlidir.
+5. Toplam ~**100 ms**. Sunucu tarafında bir veritabanı sorgusu (senaryodaki 600 ms) bu bütçeye hiçbir şekilde sığmaz; bütçenin çoğunu ağ yer, bu yüzden CDN ve tarayıcı cache'i değerlidir.
 </Hesap>
 
 ## 7. Darboğazlar ve takaslar
@@ -194,7 +194,7 @@ Hem kayıtlardaki aramalara hem de kullanıcının yazdığı öneke aynı işle
 </KendiniSina>
 
 <KendiniSina soru="Bir mahkeme kararıyla bir önerinin derhal kaldırılması gerekiyor; trie her gece kuruluyor. Ne yaparsın?">
-Bir sonraki kurulumu beklemem. Sunucuların dakikada bir yenilediği küçük bir engel listesine öneriyi eklerim; sunucular cevap üretirken bu listede olanları çıkarır, bu yüzden birkaç dakika içinde öneri hiçbir yerde görünmez. CDN ve tarayıcı önbelleklerindeki eski cevaplar için ilgili önekleri CDN'den temizletirim; tarayıcı önbellek süresini kısa tuttuğum için oradaki kopyalar da kısa sürede düşer. Bir sonraki kurulumda öneri, süzme kurallarına eklenerek kalıcı olarak çıkarılır.
+Bir sonraki kurulumu beklemem. Sunucuların dakikada bir yenilediği küçük bir engel listesine öneriyi eklerim; sunucular cevap üretirken bu listede olanları çıkarır, bu yüzden birkaç dakika içinde öneri hiçbir yerde görünmez. CDN ve tarayıcı cache'lerindeki eski cevaplar için ilgili önekleri CDN'den temizletirim; tarayıcı cache süresini kısa tuttuğum için oradaki kopyalar da kısa sürede düşer. Bir sonraki kurulumda öneri, süzme kurallarına eklenerek kalıcı olarak çıkarılır.
 </KendiniSina>
 
 <Ozet>
@@ -203,7 +203,7 @@ Bir sonraki kurulumu beklemem. Sunucuların dakikada bir yenilediği küçük bi
 - Öneriler arama kayıtlarından **toplu işle** sayılıp süzülerek üretilir; sunucular yeni sürümü arka planda yükleyip değiştirir.
 - Türkçede doğru **büyük-küçük harf** dönüşümü ve **katlama** şarttır: "cay" yazana "çay" önerilir.
 - **Trend katmanı** son saatin yükselen aramalarını ekler; **engel listesi** acil kaldırmaları dakikalar içinde uygular.
-- İstemcide **bekleme**, **önbellek** ve eski cevapları **yok sayma**; cevaplar tarayıcı ve CDN'de önbelleğe alınabilir.
+- İstemcide **bekleme**, **cache** ve eski cevapları **yok sayma**; cevaplar tarayıcı ve CDN'de cache'e alınabilir.
 </Ozet>
 
 <Mulakat seviye="junior">
@@ -221,7 +221,7 @@ Bir sonraki kurulumu beklemem. Sunucuların dakikada bir yenilediği küçük bi
 <Mulakat seviye="senior">
 **"Bu sistemi birçok dilde ve ülkede çalışacak şekilde nasıl genişletirsin?"**
 
-"Her dil ya da bölge için ayrı bir trie kurarım, çünkü popüler aramalar ve metin kuralları farklıdır; istek dil ve bölge bilgisini taşır. Metin normalleştirmeyi dil bazında tanımlarım: Türkçede I ve İ kuralları ile şapkalı harflerin katlanması, Almancada ß ve umlautlar, bitişik yazılan dillerde farklı bölümleme. Aynı normalleştirmenin kurulumda ve sorguda birebir aynı kodla çalıştığını testlerle güvenceye alırım. Trie'leri her bölgede o bölgenin dilleri için bellekte tutar, CDN önbelleğini dil ve önekle anahtarlarım. Süzme kuralları ve kaldırma talepleri ülkeden ülkeye değiştiği için engel listelerini bölge bazında yönetirim. Kalite için önerilerin tıklanma oranını dil bazında izler, katlamanın yarattığı karışıklıkları bu ölçüyle fark ederim."
+"Her dil ya da bölge için ayrı bir trie kurarım, çünkü popüler aramalar ve metin kuralları farklıdır; istek dil ve bölge bilgisini taşır. Metin normalleştirmeyi dil bazında tanımlarım: Türkçede I ve İ kuralları ile şapkalı harflerin katlanması, Almancada ß ve umlautlar, bitişik yazılan dillerde farklı bölümleme. Aynı normalleştirmenin kurulumda ve sorguda birebir aynı kodla çalıştığını testlerle güvenceye alırım. Trie'leri her bölgede o bölgenin dilleri için bellekte tutar, CDN cache'ini dil ve önekle anahtarlarım. Süzme kuralları ve kaldırma talepleri ülkeden ülkeye değiştiği için engel listelerini bölge bazında yönetirim. Kalite için önerilerin tıklanma oranını dil bazında izler, katlamanın yarattığı karışıklıkları bu ölçüyle fark ederim."
 </Mulakat>
 
 <Gezinti ders="otomatik-tamamlama" />

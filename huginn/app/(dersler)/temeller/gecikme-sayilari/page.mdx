@@ -22,8 +22,8 @@ Aşağıdaki tablo, bilgisayarın sık yaptığı işlerin kabaca ne kadar sürd
 
 | İşlem | Yaklaşık süre |
 |---|---|
-| İşlemcinin L1 önbelleğinden okuma | 0,5 ns |
-| L2 önbellekten okuma | 7 ns |
+| İşlemcinin L1 cache'inden (önbelleğinden) okuma | 0,5 ns |
+| L2 cache'ten okuma | 7 ns |
 | Ana bellekten (RAM) okuma | 100 ns |
 | 1 KB veriyi 1 Gbps ağ üzerinden gönderme | 10 µs |
 | SSD'den rastgele 4 KB okuma | 150 µs |
@@ -42,7 +42,7 @@ Bu sayılar o kadar küçük ki farkları sezmek zor. Her nanosaniyeyi bir saniy
 
 | İşlem | Gerçek süre | Bir ns = bir saniye olsaydı |
 |---|---|---|
-| L1 önbellek | 0,5 ns | yarım saniye |
+| L1 cache | 0,5 ns | yarım saniye |
 | Ana bellek | 100 ns | bir buçuk dakika |
 | SSD'den rastgele okuma | 150 µs | yaklaşık iki gün |
 | Veri merkezi içi gidiş dönüş | 500 µs | yaklaşık altı gün |

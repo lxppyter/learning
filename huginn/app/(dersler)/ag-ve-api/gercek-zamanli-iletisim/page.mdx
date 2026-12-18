@@ -155,7 +155,7 @@ Fincan'ın kararları: sipariş durumu için **SSE**, canlı yayın yorumları i
 </Tuzak>
 
 <KendiniSina soru="Bir hava durumu uygulaması verisini saatte bir güncelliyor. Kullanıcılara yeni veriyi göstermek için ne kullanırsın?">
-Kısa polling yeterlidir. Veri seyrek değişiyor ve birkaç dakikalık gecikme önemsiz. Uygulama birkaç dakikada bir sorabilir; cevaplar da önbelleğe alınabilir. WebSocket ya da SSE için açık bağlantı tutmak burada gereksiz bir yük olur.
+Kısa polling yeterlidir. Veri seyrek değişiyor ve birkaç dakikalık gecikme önemsiz. Uygulama birkaç dakikada bir sorabilir; cevaplar da cache'e (önbelleğe) alınabilir. WebSocket ya da SSE için açık bağlantı tutmak burada gereksiz bir yük olur.
 </KendiniSina>
 
 <KendiniSina soru="Ödeme sağlayıcısı aynı 'ödeme tamamlandı' olayını iki kez gönderdi ve müşteriye iki kez kahve hazırlandı. Ne eksikti?">

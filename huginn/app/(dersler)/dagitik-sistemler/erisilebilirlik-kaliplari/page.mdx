@@ -58,7 +58,7 @@ Bu yöntem hızlıdır ama yalnızca **aynı yerel ağ** içinde çalışır; fa
 
 ### DNS'i değiştirmek
 
-İstemciler bir alan adına bağlanır; failover sırasında DNS kaydı yedeğin adresini gösterecek şekilde değiştirilir ([2.2](/ag-ve-api/dns/)). Bölgeler arası failover için yaygındır. Zayıf yanı **önbelleklerdir**: istemciler ve ara DNS sunucuları eski adresi TTL süresince, bazen ondan da uzun tutar. TTL'i kısa tutmak (30-60 saniye) geçişi hızlandırır ama DNS sorgu sayısını artırır.
+İstemciler bir alan adına bağlanır; failover sırasında DNS kaydı yedeğin adresini gösterecek şekilde değiştirilir ([2.2](/ag-ve-api/dns/)). Bölgeler arası failover için yaygındır. Zayıf yanı **cache'lerdir**: istemciler ve ara DNS sunucuları eski adresi TTL süresince, bazen ondan da uzun tutar. TTL'i kısa tutmak (30-60 saniye) geçişi hızlandırır ama DNS sorgu sayısını artırır.
 
 ### Load balancer ve sağlık kontrolleri
 

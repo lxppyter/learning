@@ -128,6 +128,8 @@ Başkan okula gelmezse, bir süre bekleyen öğrencilerden biri "bu dönemin ba�
 **Üyeliği tek seferde birden fazla düğüm değiştirerek güncellemek.** Eski ve yeni çoğunluklar kesişmezse iki lider seçilebilir.
 </Tuzak>
 
+**Makaleyi okumak istersen:** [9.25](/ileri-seviye/makale-raft/) okuma rehberi, Raft makalesinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
 <KendiniSina soru="5 düğümlü bir Raft kümesinde lider, bir kaydı yalnızca bir takipçiye gönderebildikten sonra çöktü. Bu kayıt kesinleşmiş mi, yeni liderde ne olur?">
 Kayıt yalnızca iki düğümde, yani eski liderde ve bir takipçide var; çoğunluk üç olduğu için kesinleşmemiştir ve istemciye başarılı cevap verilmemiştir. Yeni lider bu kaydı taşıyan takipçi olabilir; o zaman kaydı kendi döneminde yeni kayıtlarla birlikte çoğunluğa kopyalar ve kayıt kesinleşir. Yeni lider kaydı taşımayan bir düğüm olursa, kayıt diğer düğümlerden silinir ve kaybolur. Bu doğru bir davranıştır, çünkü kayıt hiç kesinleşmemişti ve istemci isteğini yeniden denemelidir.
 </KendiniSina>

@@ -1,6 +1,6 @@
 export const metadata = {
   title: "7.4 Web crawler",
-  description: "Web'i sayfa sayfa dolaşıp indiren bir tarayıcı tasarlamak: adres sınırı (frontier), öncelikler ve site başına nezaket, robots.txt, DNS önbelleği, görülen adresleri Bloom filter ile hatırlamak, aynı içeriği tanımak, tuzaklardan kaçınmak, yeniden tarama ve işi birçok makineye site bazında bölmek.",
+  description: "Web'i sayfa sayfa dolaşıp indiren bir tarayıcı tasarlamak: adres sınırı (frontier), öncelikler ve site başına nezaket, robots.txt, DNS cache'i, görülen adresleri Bloom filter ile hatırlamak, aynı içeriği tanımak, tuzaklardan kaçınmak, yeniden tarama ve işi birçok makineye site bazında bölmek.",
 };
 
 <Baslik
@@ -64,7 +64,7 @@ gorulen         adreslerin Bloom filter'ı (+ kesin adres deposu)
   kutular={[
     { id: "tohum", ad: "Başlangıç adresleri", tur: "istemci", x: 0, y: 0 },
     { id: "sinir", ad: "Adres sınırı", alt: "öncelik ve site sırası", tur: "kuyruk", x: 1, y: 0 },
-    { id: "indir", ad: "İndiriciler", alt: "DNS önbelleği", tur: "sunucu", x: 2, y: 0 },
+    { id: "indir", ad: "İndiriciler", alt: "DNS cache'i", tur: "sunucu", x: 2, y: 0 },
     { id: "web", ad: "Web siteleri", tur: "dis", x: 3, y: 0 },
     { id: "ayr", ad: "Ayrıştırıcı", alt: "içerik tekrarı?", tur: "sunucu", x: 2, y: 1.3 },
     { id: "depo", ad: "Sayfa deposu", tur: "veri", x: 3, y: 1.3 },
@@ -86,7 +86,7 @@ gorulen         adreslerin Bloom filter'ı (+ kesin adres deposu)
 Döngünün adımları:
 
 1. **Adres sınırı** (URL frontier) sıradaki adresi verir. Hangi adresin sıradaki olduğuna öncelik ve nezaket kuralları birlikte karar verir.
-2. **İndirici**, alan adını çözer (önbellekli DNS, [2.2](/ag-ve-api/dns/)), sitenin `robots.txt` kurallarına bakar ve sayfayı indirir. Zaman aşımı ve boyut sınırı uygulanır.
+2. **İndirici**, alan adını çözer (cache'li DNS, [2.2](/ag-ve-api/dns/)), sitenin `robots.txt` kurallarına bakar ve sayfayı indirir. Zaman aşımı ve boyut sınırı uygulanır.
 3. **Ayrıştırıcı** HTML'i okur, içeriğin özetini (hash) alır ve aynı içerik daha önce görüldüyse kaydetmez.
 4. Sayfadaki bağlantılar çıkarılır ve **normalleştirilir**: göreli adresler tam adrese çevrilir, `#bölüm` kısımları atılır, alan adı küçük harfe çevrilir, takip parametreleri gibi gereksiz kısımlar temizlenir. Aynı sayfanın beş farklı yazılışı tek bir adrese iner.
 5. Normalleştirilmiş adresler **görülen adresler** süzgecinden geçer; yeni olanlar sınıra eklenir.
@@ -106,7 +106,7 @@ Böylece aynı siteye aynı anda yalnızca **bir** bağlantı açılır ve iki i
 
 ### robots.txt
 
-Siteler, tarayıcılara neleri tarayıp neleri taramamaları gerektiğini kök dizindeki `robots.txt` dosyasıyla söyler: "`/admin` altına girme", "iki istek arasında 10 saniye bekle". Tarayıcı bir siteye ilk kez giderken bu dosyayı indirir, kurallarını **önbelleğe alır** (örneğin bir gün) ve her adresi bu kurallara göre süzer. Tarayıcı kendini `User-Agent` başlığında dürüstçe tanıtır ve site sahiplerinin ulaşabileceği bir açıklama sayfası sunar; bu, iyi botları kötülerden ayıran şeydir ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+Siteler, tarayıcılara neleri tarayıp neleri taramamaları gerektiğini kök dizindeki `robots.txt` dosyasıyla söyler: "`/admin` altına girme", "iki istek arasında 10 saniye bekle". Tarayıcı bir siteye ilk kez giderken bu dosyayı indirir, kurallarını **cache'e alır** (örneğin bir gün) ve her adresi bu kurallara göre süzer. Tarayıcı kendini `User-Agent` başlığında dürüstçe tanıtır ve site sahiplerinin ulaşabileceği bir açıklama sayfası sunar; bu, iyi botları kötülerden ayıran şeydir ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
 
 ### Görülen adresler: Bloom filter
 
@@ -138,11 +138,11 @@ Sayfalar değişir. Her sayfayı aynı sıklıkta yeniden taramak hem kaynak isr
 
 ### Birçok makineye bölmek
 
-Saniyede 400-800 sayfa ve binlerce açık bağlantı tek bir makineye sığmaz. İş **site bazında** bölünür: alan adının hash'ine göre her site tek bir tarayıcı düğümüne aittir ([4.6](/veri-katmani/consistent-hashing/)). Bunun büyük bir kazancı vardır: bir sitenin nezaket kuralları, robots.txt önbelleği ve arka kuyruğu **tek bir makinede** durur; düğümler arasında koordinasyon gerekmez. Bir düğüm başka bir siteye ait bir bağlantı bulursa, onu sahibi olan düğüme gönderir. Düğümler aynı veri merkezinde değil, taranan sitelere yakın bölgelerde de çalışabilir.
+Saniyede 400-800 sayfa ve binlerce açık bağlantı tek bir makineye sığmaz. İş **site bazında** bölünür: alan adının hash'ine göre her site tek bir tarayıcı düğümüne aittir ([4.6](/veri-katmani/consistent-hashing/)). Bunun büyük bir kazancı vardır: bir sitenin nezaket kuralları, robots.txt cache'i ve arka kuyruğu **tek bir makinede** durur; düğümler arasında koordinasyon gerekmez. Bir düğüm başka bir siteye ait bir bağlantı bulursa, onu sahibi olan düğüme gönderir. Düğümler aynı veri merkezinde değil, taranan sitelere yakın bölgelerde de çalışabilir.
 
 ## 7. Darboğazlar ve takaslar
 
-- **DNS:** her indirme bir alan adı çözümlemesi ister; harici DNS sunucuları yavaş ve sınırlı olabilir. Tarayıcı kendi DNS önbelleğini tutar.
+- **DNS:** her indirme bir alan adı çözümlemesi ister; harici DNS sunucuları yavaş ve sınırlı olabilir. Tarayıcı kendi DNS cache'ini tutar.
 - **Düğüm çökerse:** adres sınırı kalıcı bir kuyrukta durur; çöken düğümün siteleri tutarlı hash ile diğer düğümlere geçer ve kaldığı yerden devam edilir.
 - **Kötü niyetli içerik:** tarayıcı indirdiği sayfaları çalıştırmaz, yalnızca okur; ayrıştırıcılar bozuk ve devasa girdilere karşı sınırlarla korunur.
 - **Yaptığımız takaslar:** hızdan verip nezaketi seçtik ve hızı paralellikle geri aldık; Bloom filter ile birkaç yeni adresi kaybetmeyi göze alıp belleği yüz kat küçülttük; tazelikten verip kaynağı önemli sayfalara yönelttik.
@@ -172,7 +172,7 @@ Tek bir kütüphaneye yüz sayımcı gönderirsen kütüphaneyi kullanılamaz ha
 </Tuzak>
 
 <KendiniSina soru="Tarayıcı neden aynı siteden gelen adresleri tek bir arka kuyruğa ve tek bir düğüme topluyor?">
-Nezaket kuralları site bazındadır: bir siteye aynı anda tek bağlantı açmak ve istekler arasında belirli bir süre beklemek. Bir sitenin bütün adresleri tek bir kuyruktaysa, bu kural yerel olarak, kuyruğun bir sonraki erişim zamanı tutularak uygulanır. Siteler düğümlere tutarlı hash ile dağıtıldığında, bir sitenin robots.txt önbelleği, gecikme ayarı ve kuyruğu tek bir makinede durur; düğümler arasında "bu siteye en son ne zaman gittin?" diye sormak gerekmez.
+Nezaket kuralları site bazındadır: bir siteye aynı anda tek bağlantı açmak ve istekler arasında belirli bir süre beklemek. Bir sitenin bütün adresleri tek bir kuyruktaysa, bu kural yerel olarak, kuyruğun bir sonraki erişim zamanı tutularak uygulanır. Siteler düğümlere tutarlı hash ile dağıtıldığında, bir sitenin robots.txt cache'i, gecikme ayarı ve kuyruğu tek bir makinede durur; düğümler arasında "bu siteye en son ne zaman gittin?" diye sormak gerekmez.
 </KendiniSina>
 
 <KendiniSina soru="Bloom filter yanlış pozitif verdiğinde tarayıcıda ne olur? Bu neden kabul edilebilir?">
@@ -186,7 +186,7 @@ Her sayfa için son taramalarda içeriğin değişip değişmediğine bakarak bi
 <Ozet>
 - Tarama döngüsü: **adres sınırı → indirici → ayrıştırıcı → bağlantılar → görülen adresler → sınır**.
 - Adres sınırı **öncelik** (ön kuyruklar) ve **nezaket** (site başına arka kuyruklar ve bekleme) işini birlikte yapar.
-- `robots.txt` kurallarına uyulur, önbelleğe alınır; tarayıcı kendini dürüstçe tanıtır.
+- `robots.txt` kurallarına uyulur, cache'e alınır; tarayıcı kendini dürüstçe tanıtır.
 - **Bloom filter** milyarlarca görülen adresi küçük bir bellekle hatırlar; hatası yalnızca birkaç yeni adresi atlamaktır.
 - Adresler **normalleştirilir**, aynı içerik **özetle** tanınır.
 - **Tuzaklara** karşı derinlik, uzunluk, site bütçesi, boyut ve süre sınırları.

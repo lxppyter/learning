@@ -1,6 +1,6 @@
 export const metadata = {
   title: "9.24 Makale: Chubby",
-  description: "Chubby makalesini okumaya hazırlık: gevşek bağlı sistemler için kaba taneli bir kilit servisi, neden kütüphane değil servis, beş kopyalı hücre ve Paxos ile master seçimi, dosya gibi kilitler, sıralayıcılar ve kilit gecikmesi, istemci önbelleği ve geçersiz kılma, oturumlar, KeepAlive ve master kirası, devralmada lütuf süresi, bir isim servisi olarak beklenmedik kullanım ve tasarım hataları; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+  description: "Chubby makalesini okumaya hazırlık: gevşek bağlı sistemler için kaba taneli bir kilit servisi, neden kütüphane değil servis, beş kopyalı hücre ve Paxos ile master seçimi, dosya gibi kilitler, sıralayıcılar ve kilit gecikmesi, istemci cache'i ve geçersiz kılma, oturumlar, KeepAlive ve master kirası, devralmada lütuf süresi, bir isim servisi olarak beklenmedik kullanım ve tasarım hataları; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
 };
 
 <Baslik
@@ -26,13 +26,13 @@ Makalenin cevabı: uzlaşmayı tek bir yerde, iyi test edilmiş bir **servis** o
 2. **Kaba taneli kilitler.** Kilitler saatler ya da günler boyunca tutulur (örneğin liderlik); saniyede binlerce kez alınıp bırakılan ince taneli kilitler için tasarlanmamıştır. Bu, servis yükünü düşük tutar ve kısa kesintilerin etkisini azaltır.
 3. **Küçük dosyalar ve kilitler birlikte.** Her kilit bir dosyadır; lider, kilidi aldıktan sonra kendi adresini aynı dosyaya yazar ve diğerleri liderin kim olduğunu oradan okur.
 4. **Hücre, master ve kiralar.** Bir Chubby hücresi genellikle beş kopyadan oluşur; Paxos ile bir master seçilir ve master bir **kira** süresince kendini master sayar. Bütün okuma ve yazmalar master'dan geçer.
-5. **Güçlü tutarlı istemci önbelleği.** Okumalar istemcide önbelleklenir; bir dosya değişmeden önce master, onu önbelleğe almış bütün istemcilere **geçersiz kılma** gönderir ve onay bekler. Okuma yükünün büyük kısmı böylece master'a hiç ulaşmaz.
+5. **Güçlü tutarlı istemci cache'i.** Okumalar istemcide cache'lenir; bir dosya değişmeden önce master, onu cache'e almış bütün istemcilere **geçersiz kılma** gönderir ve onay bekler. Okuma yükünün büyük kısmı böylece master'a hiç ulaşmaz.
 
 <Diyagram
   baslik="Bir Chubby hücresi"
   ipucu="beş kopya, bir master"
   kutular={[
-    { id: "ist", ad: "İstemci", alt: "önbellek + oturum", tur: "istemci", x: 0, y: 1 },
+    { id: "ist", ad: "İstemci", alt: "cache + oturum", tur: "istemci", x: 0, y: 1 },
     { id: "pro", ad: "Proxy", alt: "isteğe bağlı", tur: "sunucu", x: 1.2, y: 1 },
     { id: "mas", ad: "Master", alt: "kira süresince", tur: "sunucu", x: 2.6, y: 0.2 },
     { id: "kop", ad: "4 kopya", alt: "Paxos ile kopyalar", tur: "veri", x: 2.6, y: 1.8 },
@@ -43,7 +43,7 @@ Makalenin cevabı: uzlaşmayı tek bir yerde, iyi test edilmiş bir **servis** o
     { den: "mas", e: "kop", etiket: "Paxos" },
   ]}
   vurgu={["mas"]}
-  aciklama="İstemciler hücrenin master'ıyla bir oturum açar ve oturumu KeepAlive mesajlarıyla canlı tutar. Okumalar istemcide önbelleklenir; master bir dosyayı değiştirmeden önce önbelleklemiş istemcilere geçersiz kılma gönderir. Master her değişikliği Paxos ile diğer kopyalara yazar. Çok büyük hücrelerde proxy'ler KeepAlive ve okuma trafiğini toplar."
+  aciklama="İstemciler hücrenin master'ıyla bir oturum açar ve oturumu KeepAlive mesajlarıyla canlı tutar. Okumalar istemcide cache'lenir; master bir dosyayı değiştirmeden önce cache'lemiş istemcilere geçersiz kılma gönderir. Master her değişikliği Paxos ile diğer kopyalara yazar. Çok büyük hücrelerde proxy'ler KeepAlive ve okuma trafiğini toplar."
 />
 
 ## Bölüm bölüm okuma rehberi
@@ -57,7 +57,7 @@ Makalenin cevabı: uzlaşmayı tek bir yerde, iyi test edilmiş bir **servis** o
 - Dosyalar, dizinler ve tutamaçlar (handle): bilinçli olarak sade bir dosya sistemi; taşıma (rename) yok, kısmi okuma ve yazma yok.
 - **Kilitler ve sıralayıcılar:** tavsiye niteliğindeki (advisory) kilitler; gecikmeli mesajların neden tehlikeli olduğu ve **sıralayıcı** (sequencer) ile **kilit gecikmesi** (lock-delay) çözümleri. Bu, sahiplik numarasının ilk açıkça tarif edildiği yerlerden biridir.
 - Olaylar ve API.
-- **Önbellekleme:** yazma anında geçersiz kılma, kiralar ve neden güncellemeyi değil geçersiz kılmayı seçtikleri.
+- **Cache'leme:** yazma anında geçersiz kılma, kiralar ve neden güncellemeyi değil geçersiz kılmayı seçtikleri.
 - **Oturumlar ve KeepAlive'lar:** oturum kirası, KeepAlive'ın engelli (blocking) RPC olarak tasarlanması, **tehlike** (jeopardy) durumu ve **lütuf süresi** (grace period).
 - **Devralma:** yeni master'ın adımları listesi; bunu yavaşça izle.
 - Veritabanı uygulaması, yedekleme ve aynalama.
@@ -66,7 +66,7 @@ Makalenin cevabı: uzlaşmayı tek bir yerde, iyi test edilmiş bir **servis** o
 
 **4. Kullanım, sürprizler ve tasarım hataları.** Makalenin en değerli bölümü:
 
-- Chubby'nin kilit servisinden çok bir **isim servisi** olarak kullanılması ve bunun DNS'in TTL tabanlı önbelleğine göre avantajı.
+- Chubby'nin kilit servisinden çok bir **isim servisi** olarak kullanılması ve bunun DNS'in TTL tabanlı cache'ine göre avantajı.
 - Devralma sırasında yaşanan sorunlar.
 - **Kötüye kullanan istemciler:** kota eksikliği, büyük dosyalar, yayın/abone sistemi olarak kullanma.
 - Çıkarılan dersler: geliştiricilerin erişilebilirliği nadiren düşünmesi, yanlış kullanımı engellemenin önemi.
@@ -87,7 +87,7 @@ Makalenin cevabı: uzlaşmayı tek bir yerde, iyi test edilmiş bir **servis** o
 | session / KeepAlive | İstemci ile hücre arasındaki ilişki / oturumu uzatan periyodik çağrı |
 | jeopardy / grace period | İstemcinin oturumunun belirsiz olduğu durum / bu durumda beklenen ek süre |
 | fail-over | Master'ın değişmesi ve yeni master'ın durumu devralması |
-| invalidation | Önbellekteki bir girdinin geçersiz kılınması |
+| invalidation | Cache'teki bir girdinin geçersiz kılınması |
 | proxy | İstemcilerin KeepAlive ve okumalarını toplayan ara sunucu |
 
 ## Bugün ne kaldı
@@ -98,7 +98,7 @@ Makalenin cevabı: uzlaşmayı tek bir yerde, iyi test edilmiş bir **servis** o
 | Kaba taneli kilitler ve kiralar | Lider seçimi kütüphaneleri ve kira tabanlı kilitler |
 | Sıralayıcılar | Sahiplik numarası (fencing token) olarak her yerde önerilir |
 | Bütün işlemlerin master'dan geçmesi | etcd'de de yazmalar ve doğrusallaştırılabilir okumalar liderden geçer |
-| Güçlü tutarlı istemci önbelleği | Az sistemde var; çoğu izleyicilerle (watch) bildirim tercih eder |
+| Güçlü tutarlı istemci cache'i | Az sistemde var; çoğu izleyicilerle (watch) bildirim tercih eder |
 | İsim servisi olarak kullanım | Servis keşfi sistemlerinin temel işlevi ([5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)) |
 
 <Tuzak>
@@ -120,7 +120,7 @@ Kilit sahibi bir istemci bir sunucuya istek gönderir, sonra uzun süre duraklar
 </KendiniSina>
 
 <KendiniSina soru="Okurken sor: master değiştiğinde istemcilerin oturumları neden düşmez?">
-İstemci, master'dan oturum kirasının bittiğini düşündüğünde hemen pes etmez; önbelleğini devre dışı bırakır ve tehlike durumuna geçerek bir lütuf süresi bekler. Bu sırada yeni master seçilir; istemci yeni master'ı bulur ve oturumunu ona bildirir. Yeni master, eski master'ın verdiği oturum kiralarını muhafazakâr şekilde uzatarak devralır. Lütuf süresi içinde bağlantı kurulursa uygulama hiçbir şey fark etmez; kurulamazsa oturum düşer ve uygulamaya bildirilir.
+İstemci, master'dan oturum kirasının bittiğini düşündüğünde hemen pes etmez; cache'ini devre dışı bırakır ve tehlike durumuna geçerek bir lütuf süresi bekler. Bu sırada yeni master seçilir; istemci yeni master'ı bulur ve oturumunu ona bildirir. Yeni master, eski master'ın verdiği oturum kiralarını muhafazakâr şekilde uzatarak devralır. Lütuf süresi içinde bağlantı kurulursa uygulama hiçbir şey fark etmez; kurulamazsa oturum düşer ve uygulamaya bildirilir.
 </KendiniSina>
 
 <Ozet>
@@ -128,7 +128,7 @@ Kilit sahibi bir istemci bir sunucuya istek gönderir, sonra uzun süre duraklar
 - **Kütüphane değil servis**: geliştirici dostu arayüz ve uygulama başına uzlaşma gerektirmemesi.
 - Beş kopyalı **hücre**, Paxos ile **master seçimi**, **master kirası**.
 - **Sıralayıcılar** ve **kilit gecikmesi** ile gecikmeli mesajlara karşı güvenlik.
-- **Güçlü tutarlı istemci önbelleği** ve geçersiz kılma; **oturumlar, KeepAlive** ve **lütuf süresi**.
+- **Güçlü tutarlı istemci cache'i** ve geçersiz kılma; **oturumlar, KeepAlive** ve **lütuf süresi**.
 - En değerli bölüm: 4 (beklenmedik kullanım ve tasarım hataları); en büyük sürpriz: **isim servisi** olarak kullanım.
 </Ozet>
 
@@ -141,13 +141,13 @@ Kilit sahibi bir istemci bir sunucuya istek gönderir, sonra uzun süre duraklar
 <Mulakat seviye="mid">
 **"Chubby okuma yükünü nasıl yönetir?"**
 
-"Bütün istekler master'dan geçtiği için okumaların hepsini master'a göndermek onu boğardı. Chubby bu yüzden istemcide dosya verisini ve meta veriyi önbellekler. Bir dosya değiştirileceği zaman master, o dosyayı önbelleğe almış bütün istemcilere geçersiz kılma mesajı gönderir ve onların onayını ya da kiralarının dolmasını bekler; böylece önbellek güçlü tutarlı kalır. Geçersiz kılma mesajları KeepAlive cevaplarıyla taşınır. Çok büyük hücrelerde proxy'ler okuma ve KeepAlive trafiğini toplayarak master'ın yükünü daha da azaltır."
+"Bütün istekler master'dan geçtiği için okumaların hepsini master'a göndermek onu boğardı. Chubby bu yüzden istemcide dosya verisini ve meta veriyi cache'ler. Bir dosya değiştirileceği zaman master, o dosyayı cache'e almış bütün istemcilere geçersiz kılma mesajı gönderir ve onların onayını ya da kiralarının dolmasını bekler; böylece cache güçlü tutarlı kalır. Geçersiz kılma mesajları KeepAlive cevaplarıyla taşınır. Çok büyük hücrelerde proxy'ler okuma ve KeepAlive trafiğini toplayarak master'ın yükünü daha da azaltır."
 </Mulakat>
 
 <Mulakat seviye="senior">
 **"Chubby makalesinin tasarım hatalarından ne öğrenirsin?"**
 
-"En büyük ders, kullanıcıların bir sistemi tasarlandığı şekilde değil, işlerine geldiği şekilde kullanacağıdır: Chubby kilit servisi olarak tasarlandı ama en çok isim servisi olarak kullanıldı; bazı ekipler onu büyük dosyalar ya da yayın/abone sistemi olarak kullanmaya çalıştı. Bu yüzden baştan kotalar, boyut sınırları ve yanlış kullanımı zorlaştıran bir API gerekir. İkinci ders, geliştiricilerin erişilebilirliği nadiren düşünmesidir: Chubby kısa bir süre erişilemez olduğunda birçok servis de düştü; bu yüzden bağımlı servislerin önbellek ve lütuf süreleriyle kısa kesintilere dayanacak şekilde tasarlanması gerekir. Üçüncüsü, merkezi bir servisin en büyük ölçek problemi veri değil istemci sayısıdır; proxy'ler ve bölümleme bunun için sonradan eklendi. Kendi koordinasyon servisimi tasarlarken bu sınırları ve izleme metriklerini ilk günden koyarım."
+"En büyük ders, kullanıcıların bir sistemi tasarlandığı şekilde değil, işlerine geldiği şekilde kullanacağıdır: Chubby kilit servisi olarak tasarlandı ama en çok isim servisi olarak kullanıldı; bazı ekipler onu büyük dosyalar ya da yayın/abone sistemi olarak kullanmaya çalıştı. Bu yüzden baştan kotalar, boyut sınırları ve yanlış kullanımı zorlaştıran bir API gerekir. İkinci ders, geliştiricilerin erişilebilirliği nadiren düşünmesidir: Chubby kısa bir süre erişilemez olduğunda birçok servis de düştü; bu yüzden bağımlı servislerin cache ve lütuf süreleriyle kısa kesintilere dayanacak şekilde tasarlanması gerekir. Üçüncüsü, merkezi bir servisin en büyük ölçek problemi veri değil istemci sayısıdır; proxy'ler ve bölümleme bunun için sonradan eklendi. Kendi koordinasyon servisimi tasarlarken bu sınırları ve izleme metriklerini ilk günden koyarım."
 </Mulakat>
 
 <Gezinti ders="makale-chubby" />

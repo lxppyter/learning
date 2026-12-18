@@ -125,6 +125,8 @@ Bir aday "evet" dedikten sonra fikrini değiştiremez; sözünü vermiştir ve m
 **Duvar saatlerini parçalar arası sıra için kullanmak.** Saatler arasındaki farklar işlemlerin sırasını karıştırır. Sıra gerekiyorsa mantıksal sayaçlar ya da sınırlı belirsizlikli saatlerle bekleme kullan.
 </Tuzak>
 
+**Makaleyi okumak istersen:** [9.22](/ileri-seviye/makale-spanner/) okuma rehberi, Spanner makalesinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
 <KendiniSina soru="2PC'de bir katılımcı 'evet' dedikten sonra neden kendi başına abort edemez?">
 'Evet' demek, katılımcının koordinatörün kararına uyacağına dair bir sözdür. Koordinatör tam o sırada bütün katılımcılardan 'evet' almış, commit kararını diske yazmış ve bazı katılımcılara bildirmiş olabilir. Katılımcı kendi başına abort ederse, bir parça commit edip diğeri abort etmiş olur ve atomiklik bozulur. Bu yüzden katılımcı, kararı koordinatörden ya da onun kopyasından öğrenene kadar beklemek ve kilitlerini tutmak zorundadır.
 </KendiniSina>

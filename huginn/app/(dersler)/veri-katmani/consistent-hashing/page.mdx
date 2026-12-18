@@ -88,7 +88,7 @@ Bu düzen Amazon'un Dynamo makalesiyle yaygınlaştı ve Cassandra, Riak ve benz
 - **Dağıtık cache'ler:** hangi anahtarın hangi cache sunucusunda olduğunu istemci kendisi hesaplar; senaryodaki sorun böyle çözülür.
 - **Lidersiz veritabanları:** hangi düğümlerin bir anahtarın kopyalarını tuttuğunu belirler.
 - **Load balancer'lar:** aynı kullanıcının ya da aynı içeriğin isteklerini hep aynı sunucuya göndermek için ([3.2](/buyume/load-balancer/)); sunucu eklenip çıkarıldığında kullanıcıların çoğunun sunucusu değişmez.
-- **CDN'ler:** bir uç bölgedeki sunucular arasında hangi dosyanın hangi sunucuda önbelleğe alınacağını belirlemek için ([3.7](/buyume/cdn/)).
+- **CDN'ler:** bir uç bölgedeki sunucular arasında hangi dosyanın hangi sunucuda cache'e alınacağını belirlemek için ([3.7](/buyume/cdn/)).
 
 <Takas title="Basit hash mi, consistent hashing mi, sabit mantıksal parçalar mı?">
 | | hash mod N | Consistent hashing | Çok sayıda sabit parça |

@@ -1,6 +1,6 @@
 export const metadata = {
   title: "9.9 Dağıtık mesaj kuyruğu",
-  description: "Kafka benzeri, kalıcı ve yüksek throughput'lu bir mesaj kuyruğu tasarlamak: konu ve bölümler, yalnızca sona eklenen log ve segment dosyaları, sıralı disk ve sayfa önbelleği, tüketici grupları ve offset'ler, lider ve takipçi kopyalar, senkron kopya kümesi (ISR), acks ayarları, sıralama garantileri, saklama ve sıkıştırma, tam bir kez işleme ve yeniden dengeleme.",
+  description: "Kafka benzeri, kalıcı ve yüksek throughput'lu bir mesaj kuyruğu tasarlamak: konu ve bölümler, yalnızca sona eklenen log ve segment dosyaları, sıralı disk ve page cache, tüketici grupları ve offset'ler, lider ve takipçi kopyalar, senkron kopya kümesi (ISR), acks ayarları, sıralama garantileri, saklama ve sıkıştırma, tam bir kez işleme ve yeniden dengeleme.",
 };
 
 <Baslik
@@ -106,9 +106,9 @@ Tüketici grubunun konumu da bir veridir: `(grup, konu, bolum) → offset`. Bu b
 
 Diske rastgele yazmak yavaştır; sıralı yazmak çok hızlıdır ([1.4](/temeller/gecikme-sayilari/)). Bölüm logu yalnızca sona eklendiği için bütün yazmalar sıralıdır. Ek olarak:
 
-- **İşletim sisteminin sayfa önbelleği:** aracı kendi önbelleğini tutmaz; yeni yazılan veri zaten bellektedir ve tüketiciler genellikle sona yakın okuduğu için okumalar diske gitmeden bellekten karşılanır.
+- **İşletim sisteminin page cache'i (sayfa önbelleği):** aracı kendi cache'ini tutmaz; yeni yazılan veri zaten bellektedir ve tüketiciler genellikle sona yakın okuduğu için okumalar diske gitmeden bellekten karşılanır.
 - **Toplu işlem:** üretici mesajları toplar ve tek istekte gönderir; aracı onları toplu yazar, tüketici toplu çeker. İstek başına sabit maliyet binlerce mesaja bölünür.
-- **Sıfır kopya:** tüketiciye gönderilen veri, uygulama belleğine kopyalanmadan doğrudan sayfa önbelleğinden ağ kartına aktarılır.
+- **Sıfır kopya:** tüketiciye gönderilen veri, uygulama belleğine kopyalanmadan doğrudan page cache'ten ağ kartına aktarılır.
 - **Sıkıştırma:** mesaj grupları üreticide sıkıştırılır, diskte ve ağda sıkıştırılmış kalır, tüketicide açılır.
 
 ### Segmentler ve saklama
@@ -132,7 +132,7 @@ Her bölümün kopyaları (örneğin 3) farklı aracılarda ve farklı rack'lerd
 Lider çöktüğünde denetleyici yeni lideri **yalnızca ISR'den** seçer; ISR dışındaki geride kalmış bir takipçiyi lider yapmak, onaylanmış mesajları kaybettirir.
 
 <Hesap title="acks ayarının gecikmeye etkisi">
-1. Lider diske (sayfa önbelleğine) yazma: ~**0,1 ms**.
+1. Lider diske (page cache'e) yazma: ~**0,1 ms**.
 2. Takipçiler liderden sürekli çekiyor; aynı veri merkezinde çekme gecikmesi ~**1-2 ms**.
 3. acks=1: üretici gecikmesi ~ağ gidiş dönüşü + 0,1 ms ≈ **1 ms**.
 4. acks=all (3 kopya): ~ağ gidiş dönüşü + en yavaş ISR takipçisinin çekmesi ≈ **3-5 ms**.
@@ -190,6 +190,8 @@ Defter kalınlaşınca eski ciltler arşive kaldırılır ve bir yıl sonra imha
 **Geride kalmış bir takipçiyi lider yapmak.** Kesintiyi kısaltır ama onaylanmış mesajları kaybettirir. Yeni lider yalnızca ISR'den seçilmeli.
 </Tuzak>
 
+**Makaleyi okumak istersen:** [9.26](/ileri-seviye/makale-kafka/) okuma rehberi, Kafka makalesinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
 <KendiniSina soru="Senaryodaki analitik ekibi geçen haftanın sipariş olaylarını yeniden işlemek istiyor. Yeni tasarımda bunu nasıl yapar?">
 Analitik ekibi yeni bir tüketici grubu oluşturur ve her bölümde offset'ini bir hafta öncesine karşılık gelen noktaya ayarlar; aracı zaman damgasından offset'e giden bir indeksle bu noktayı bulur. Grup mesajları kendi hızında okur. Mesajlar saklama süresi boyunca diskte durduğu için yeniden okunabilir; diğer gruplar ve üreticiler bundan etkilenmez, çünkü okumalar ayrı offset'lerle ve büyük ölçüde sıralı disk okumasıyla yapılır.
 </KendiniSina>
@@ -205,7 +207,7 @@ ISR'de yalnızca lider kaldığında acks=all, pratikte yalnızca liderin yazmas
 <Ozet>
 - Bir **konu** birden çok **bölüme** ayrılır; her bölüm yalnızca sona eklenen bir **log**dur ve mesajlar **offset** ile numaralanır.
 - Mesajlar okununca silinmez; **saklama süresi** boyunca durur. Her **tüketici grubu** kendi offset'ini tutar.
-- Hız: **sıralı disk**, sayfa önbelleği, toplu işlem, sıfır kopya ve sıkıştırma.
+- Hız: **sıralı disk**, page cache, toplu işlem, sıfır kopya ve sıkıştırma.
 - Log **segmentlere** bölünür; saklama segment silerek yapılır; **sıkıştırılmış konular** her anahtarın son değerini tutar.
 - Her bölümün **lideri** ve **takipçileri** vardır; **ISR** ve **acks=all** dayanıklılık verir, yeni lider yalnızca ISR'den seçilir.
 - Sıra **bölüm içinde**dir ve anahtarla sağlanır; tam bir kez etkisi tekrar edilebilir üretici ve işlem ile offset'in birlikte yazılmasıyla elde edilir.

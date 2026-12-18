@@ -136,6 +136,8 @@ Eski misafir uyandığında kartının hâlâ çalıştığını sanar. Bu nokta
 **Bütün bekleyenlerin aynı znode'u izlemesi.** Kilit bırakıldığında hepsi aynı anda uyanır ve servise yüklenir. Her bekleyen yalnızca bir öncekini izlemeli.
 </Tuzak>
 
+**Makaleleri okumak istersen:** [9.23](/ileri-seviye/makale-zookeeper/) ve [9.24](/ileri-seviye/makale-chubby/) okuma rehberleri, ZooKeeper ve Chubby makalelerinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
 <KendiniSina soru="Bir sunucunun canlı olup olmadığını neden geçici bir znode ile tutmak, sunucunun kendisinin 'ben canlıyım' kaydı yazmasından daha iyidir?">
 Sunucu kendi kaydını yazıyorsa, çöktüğünde kaydı silemez ve kayıt yanlış bir şekilde canlı görünmeye devam eder; birinin bu eski kayıtları temizlemesi gerekir. Geçici znode ise sunucunun ZooKeeper oturumuna bağlıdır: sunucu kalp atışı göndermeyi bırakır ve oturum zaman aşımına uğrarsa, ZooKeeper znode'u kendiliğinden siler ve bu klasörü izleyen herkese haber verir. Canlılık bilgisi sunucunun kendi çabasına değil, consensus ile korunan oturum durumuna bağlı olur.
 </KendiniSina>

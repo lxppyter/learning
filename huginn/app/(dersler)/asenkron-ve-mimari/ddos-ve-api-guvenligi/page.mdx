@@ -9,7 +9,7 @@ export const metadata = {
 />
 
 <Senaryo>
-Fincan'ın büyük bir kampanyası başladığı sabah sitenin trafiği **yüz katına** çıktı ve site durdu. İlk tahmin "kampanya çok tuttu" oldu. Kayıtlara bakılınca isteklerin çoğunun dünyanın dört bir yanındaki on binlerce farklı adresten geldiği ve hepsinin **arama sayfasını**, her seferinde farklı rastgele kelimelerle çağırdığı görüldü. Arama sonuçları önbellekte hiç bulunmuyor, her istek veritabanında ağır bir sorgu çalıştırıyordu.
+Fincan'ın büyük bir kampanyası başladığı sabah sitenin trafiği **yüz katına** çıktı ve site durdu. İlk tahmin "kampanya çok tuttu" oldu. Kayıtlara bakılınca isteklerin çoğunun dünyanın dört bir yanındaki on binlerce farklı adresten geldiği ve hepsinin **arama sayfasını**, her seferinde farklı rastgele kelimelerle çağırdığı görüldü. Arama sonuçları cache'te hiç bulunmuyor, her istek veritabanında ağır bir sorgu çalıştırıyordu.
 
 Aynı hafta başka bir şey fark edildi: bir rakip uygulama, Fincan'daki bütün kahvecilerin menülerini ve fiyatlarını **her saat** kopyalıyordu. Ve mobil uygulamanın kullandığı bir uç nokta, bir kahvecinin bilgilerini dönerken veritabanındaki satırın tamamını, sahibinin telefon numarası ve banka hesabının son hanelerini de dahil ederek gönderiyordu. Uygulama bunları ekranda göstermiyordu; ama trafiği okuyan herkes görebiliyordu.
 </Senaryo>
@@ -35,9 +35,9 @@ Bu saldırılara kendi sunucunda karşı koymak neredeyse imkânsızdır: senin 
 Amaç, az sayıda ama **pahalı** istekle uygulamanın kendisini yormaktır. Senaryodaki saldırı budur. Her istek tamamen geçerli bir HTTP isteği gibi görünür; tek tek bakıldığında normal bir kullanıcıdan ayırt edilemez.
 
 <Hesap title="Pahalı bir uç nokta ne kadar saldırıya dayanır?">
-1. Ana sayfa önbellekten **1 ms**'de dönüyor. Arama ise önbellekte bulunmayan her kelime için veritabanında yaklaşık **200 ms** işlemci süresi harcıyor.
+1. Ana sayfa cache'ten **1 ms**'de dönüyor. Arama ise cache'te bulunmayan her kelime için veritabanında yaklaşık **200 ms** işlemci süresi harcıyor.
 2. Veritabanı sunucularının toplam kapasitesi saniyede yaklaşık **40 işlemci saniyesi** (40 çekirdek).
-3. Saniyede 40 / 0,2 = **200** önbellekte olmayan arama, veritabanını tamamen doldurur.
+3. Saniyede 40 / 0,2 = **200** cache'te olmayan arama, veritabanını tamamen doldurur.
 4. Saldırgan 10.000 makineden her birinin **50 saniyede bir** arama yapmasını sağlasa bu kadar trafik üretir. Bu tek tek bakıldığında normal bir kullanıcıdan bile yavaştır; hiçbir adres başına sınır bunu yakalamaz.
 5. Aynı saldırgan ana sayfaya saldırsaydı, aynı yükü yaratmak için saniyede **200 kat** fazla istek göndermesi gerekirdi.
 6. Saldırganlar en pahalı uç noktayı arar: arama, rapor üretme, dosya dışa aktarma, parola doğrulama ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)'deki bilerek yavaş hash).
@@ -87,7 +87,7 @@ Uygulama katmanı saldırısı her istekte geçerli görünür; bu yüzden onu d
 
 - **WAF** (web application firewall, web uygulaması güvenlik duvarı): bilinen saldırı kalıplarını (veritabanı sorgusuna kod sızdırma girişimleri gibi) ve şüpheli istekleri kurallarla engeller.
 - **İstek sınırlama:** yalnızca adres başına değil, kullanıcı, oturum, API anahtarı ve **uç nokta** başına. Pahalı uç noktalara daha sıkı sınır ([6.4](/tasarim-yontemi/rate-limiter/)).
-- **Pahalı işi ucuzlatmak:** sık arananları önbelleğe almak, aramaya en az karakter şartı koymak, ağır raporları kuyruğa atıp sonra teslim etmek ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+- **Pahalı işi ucuzlatmak:** sık arananları cache'e almak, aramaya en az karakter şartı koymak, ağır raporları kuyruğa atıp sonra teslim etmek ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
 - **Kendini korumak:** aşırı yükte isteklerin bir kısmını erken reddetmek, böylece kalanların hizmet almasını sağlamak ([9.4](/ileri-seviye/asiri-yuk/)).
 - **Bot yönetimi:** aşağıda.
 
@@ -145,7 +145,7 @@ Savunma: sayfa boyutuna, dosya boyutuna, istek gövdesine, tek istekteki işlem 
 |---|---|---|
 | Hacim seli, yansıtma | Uç ağda, sunucuya ulaşmadan | Anycast, sağlayıcının DDoS koruması |
 | Bağlantı tüketme | Uç ağda ve load balancer'da | Bağlantı süzme, zaman aşımları |
-| Pahalı uç noktaya HTTP seli | WAF, bot yönetimi, gateway | Uç nokta başına sınır, önbellek, erken reddetme |
+| Pahalı uç noktaya HTTP seli | WAF, bot yönetimi, gateway | Uç nokta başına sınır, cache, erken reddetme |
 | Parola deneme, sahte hesap | Bot yönetimi, kimlik servisi | Davranış analizi, şüphede CAPTCHA, deneme sınırı |
 | İçerik kazıma | Bot yönetimi | İtibar, davranış, sınırlar |
 | Yetkisiz nesne erişimi | Uygulamada, her istekte | Sahiplik kontrolü, testler |
@@ -153,7 +153,7 @@ Savunma: sayfa boyutuna, dosya boyutuna, istek gövdesine, tek istekteki işlem 
 | Sınırsız kaynak tüketimi | Gateway ve uygulamada | Boyut, sayı ve süre sınırları |
 </Takas>
 
-Fincan, alan adını bir DDoS koruma sağlayıcısının anycast ağının arkasına aldı ve asıl sunucuların yalnızca oradan gelen trafiği kabul etmesini sağladı. Aramaya en az üç karakter şartı ve sık aramalar için önbellek ekledi; arama uç noktasına oturum başına ayrı bir sınır koydu. Kazıma için bot yönetimini açtı, yalnızca şüpheli istemcilere test gösterdi. Kahveci uç noktası için yalnızca uygulamanın gösterdiği alanları içeren ayrı bir cevap biçimi tanımladı ve bütün uç noktalara sahiplik testleri ekledi.
+Fincan, alan adını bir DDoS koruma sağlayıcısının anycast ağının arkasına aldı ve asıl sunucuların yalnızca oradan gelen trafiği kabul etmesini sağladı. Aramaya en az üç karakter şartı ve sık aramalar için cache ekledi; arama uç noktasına oturum başına ayrı bir sınır koydu. Kazıma için bot yönetimini açtı, yalnızca şüpheli istemcilere test gösterdi. Kahveci uç noktası için yalnızca uygulamanın gösterdiği alanları içeren ayrı bir cevap biçimi tanımladı ve bütün uç noktalara sahiplik testleri ekledi.
 
 <Zihin title="stadyum girişi">
 Bir derbi maçında stadyuma girmek isteyen kalabalığı düşün. Bütün kalabalık tek bir kapıya yığılırsa kapı tıkanır ve biletli taraftar da giremez: tek veri merkezine gelen hacim seli. Stadyumun her tarafında onlarca kapı varsa ve herkes en yakın kapıya yönlendiriliyorsa, kalabalık bölünür: anycast.
@@ -207,7 +207,7 @@ Ağ katmanı saldırısı, içeriği önemsiz olan devasa miktarda trafikle bağ
 <Mulakat seviye="senior">
 **"Büyük bir uygulama katmanı DDoS saldırısı sırasında ne yaparsın ve sistemi buna nasıl hazırlarsın?"**
 
-"Saldırı sırasında önce hangi uç noktanın ve hangi kaynağın dolduğunu bulurum; trafiğin hangi işaretlerde, örneğin istemci parmak izinde, coğrafyada ya da istek kalıbında normalden ayrıştığına bakar ve koruma katmanında o işaretlere göre geçici kurallar ya da şüpheli trafiğe zorunlu testler koyarım. Hedeflenen pahalı işlevi geçici olarak kısıtlar ya da önbellekten eski sonuçla sunarım; kritik akışların, yani giriş ve siparişin, ayrı kapasiteyle korunmasını sağlarım. Hazırlık için asıl sunucuları yalnızca koruma ağından trafik kabul edecek şekilde kapatırım; her uç noktanın maliyetini bilir, pahalı olanlara ayrı sınırlar ve önbellekler koyarım; aşırı yükte erken reddetme ve önceliklendirme mekanizmaları kurarım. Normal trafiğin taban çizgisini ölçer, sapmalara alarm koyarım ve bu senaryo için bir olay müdahale planını önceden yazıp tatbikatla denerim."
+"Saldırı sırasında önce hangi uç noktanın ve hangi kaynağın dolduğunu bulurum; trafiğin hangi işaretlerde, örneğin istemci parmak izinde, coğrafyada ya da istek kalıbında normalden ayrıştığına bakar ve koruma katmanında o işaretlere göre geçici kurallar ya da şüpheli trafiğe zorunlu testler koyarım. Hedeflenen pahalı işlevi geçici olarak kısıtlar ya da cache'ten eski sonuçla sunarım; kritik akışların, yani giriş ve siparişin, ayrı kapasiteyle korunmasını sağlarım. Hazırlık için asıl sunucuları yalnızca koruma ağından trafik kabul edecek şekilde kapatırım; her uç noktanın maliyetini bilir, pahalı olanlara ayrı sınırlar ve cache'ler koyarım; aşırı yükte erken reddetme ve önceliklendirme mekanizmaları kurarım. Normal trafiğin taban çizgisini ölçer, sapmalara alarm koyarım ve bu senaryo için bir olay müdahale planını önceden yazıp tatbikatla denerim."
 </Mulakat>
 
 <Gezinti ders="ddos-ve-api-guvenligi" />

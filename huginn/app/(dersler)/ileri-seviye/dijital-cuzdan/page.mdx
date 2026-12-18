@@ -74,7 +74,7 @@ bakiyeler:    cuzdan_id → { bakiye_kurus, surum, son_satir_id }
 
 Sistemin dışıyla olan hareketler de **iç hesaplar** üzerinden yazılır. Karttan 100 TL yükleme iki satırdır: "kart tahsilat hesabı −100, kullanıcının cüzdanı +100". Kart tahsilat hesabındaki eksi bakiye, "kart ağından gelmesi beklenen 100 TL" anlamına gelir; para bankadaki emanet hesabına ulaştığında bu bekleyen tutar mutabakatla kapatılır. Böylece her an **iç hesapların toplamı sıfırdır** ve kullanıcı bakiyelerinin toplamı, emanet hesabına gelmiş ve gelmesi beklenen paranın toplamına eşit olmalıdır.
 
-**Bakiye defterden türetilir:** bir cüzdanın bakiyesi, defterdeki satırlarının toplamıdır. `bakiyeler` tablosu bu toplamın **önbelleğidir**: her transferle aynı işlemde güncellenir, ama her zaman defterden yeniden hesaplanabilir ve düzenli olarak bununla karşılaştırılır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+**Bakiye defterden türetilir:** bir cüzdanın bakiyesi, defterdeki satırlarının toplamıdır. `bakiyeler` tablosu bu toplamın **cache'idir**: her transferle aynı işlemde güncellenir, ama her zaman defterden yeniden hesaplanabilir ve düzenli olarak bununla karşılaştırılır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
 
 ## 5. Üst düzey tasarım
 
@@ -149,7 +149,7 @@ Alternatif olarak sıcak hesabın gelen hareketleri bir kuyrukta toplanıp birka
 
 Doğruluğun son güvencesi, bağımsız kaynakların düzenli olarak karşılaştırılmasıdır:
 
-- **İç tutarlılık:** her transferin defter satırlarının toplamı sıfır mı? Her cüzdanın önbellekteki bakiyesi, defter satırlarının toplamına eşit mi? Bütün hesapların toplamı sıfır mı?
+- **İç tutarlılık:** her transferin defter satırlarının toplamı sıfır mı? Her cüzdanın cache'teki bakiyesi, defter satırlarının toplamına eşit mi? Bütün hesapların toplamı sıfır mı?
 - **Dış tutarlılık:** kullanıcı bakiyelerinin toplamı, bankadaki emanet hesabının bakiyesine eşit mi? Kart ağının günlük raporundaki tahsilatlar, defterdeki yüklemelerle eşleşiyor mu?
 - **Takılan durumlar:** `cekildi` durumunda saatlerdir bekleyen saga'lar, transit hesapta kalmış para var mı?
 
@@ -157,13 +157,13 @@ Her fark bir **iş** olarak açılır ve açıklanana kadar kapanmaz. Senaryodak
 
 ### Denetim izi ve düzeltmeler
 
-Defter satırları **hiçbir zaman** güncellenmez ya da silinmez. Hatalı bir transfer, yeni bir **ters kayıtla** düzeltilir: "B −4500, A +4500, sebep: T812'nin iadesi". Böylece geçmişteki her an için bakiye yeniden hesaplanabilir ve her değişikliğin kim tarafından, neden yapıldığı görülür. Bakiye önbelleği bozulsa bile defterden yeniden kurulur; defter, sistemin tek gerçeğidir.
+Defter satırları **hiçbir zaman** güncellenmez ya da silinmez. Hatalı bir transfer, yeni bir **ters kayıtla** düzeltilir: "B −4500, A +4500, sebep: T812'nin iadesi". Böylece geçmişteki her an için bakiye yeniden hesaplanabilir ve her değişikliğin kim tarafından, neden yapıldığı görülür. Bakiye cache'i bozulsa bile defterden yeniden kurulur; defter, sistemin tek gerçeğidir.
 
 ## 7. Darboğazlar ve takaslar
 
 - **Bölümler arası transferler** saga ile yapılır; çoğu transferin aynı bölümde kalması için ilişkili cüzdanlar (bir kahvecinin ana ve alt hesapları) aynı bölüme konur.
 - **Sıcak hesaplar** alt hesaplara bölünür ya da toplu yazılır.
-- **Defter büyümesi:** eski defter satırları değiştirilmeden daha ucuz depolamaya taşınır; bakiye önbelleği ve periyodik anlık görüntüler eski satırları okuma ihtiyacını azaltır.
+- **Defter büyümesi:** eski defter satırları değiştirilmeden daha ucuz depolamaya taşınır; bakiye cache'i ve periyodik anlık görüntüler eski satırları okuma ihtiyacını azaltır.
 - **Okuma yükü:** hareket geçmişi okumaları replikalardan ya da ayrı bir okuma modelinden yapılır; bakiye kontrolü ise her zaman birincilden.
 
 <Takas title="Bölümler arası transfer">
@@ -203,11 +203,11 @@ A'nın bölümündeki ilk yerel adım tamamlanmıştır: A'dan 4500 kuruş düş
 </KendiniSina>
 
 <KendiniSina soru="Bakiye tablosu bir hata yüzünden bozuldu. Nasıl düzeltirsin?">
-Bakiye tablosu defterin önbelleğidir; asıl gerçek defterdir. Önce bakiyeleri bozan hatayı durdururum. Sonra her cüzdanın bakiyesini defter satırlarının toplamından yeniden hesaplarım; büyük ölçekte bunu bölümler halinde ve son anlık görüntüden başlayarak yaparım. Yeniden hesaplanan değerleri mevcut bakiyelerle karşılaştırıp farklı olanları düzeltirim. Defter hiç değiştirilmediği için bu işlem güvenlidir ve tekrarlanabilir. Bu hatanın daha önce fark edilmesi için bakiye ile defter toplamı karşılaştırmasını düzenli bir mutabakat işine eklerim.
+Bakiye tablosu defterin cache'idir; asıl gerçek defterdir. Önce bakiyeleri bozan hatayı durdururum. Sonra her cüzdanın bakiyesini defter satırlarının toplamından yeniden hesaplarım; büyük ölçekte bunu bölümler halinde ve son anlık görüntüden başlayarak yaparım. Yeniden hesaplanan değerleri mevcut bakiyelerle karşılaştırıp farklı olanları düzeltirim. Defter hiç değiştirilmediği için bu işlem güvenlidir ve tekrarlanabilir. Bu hatanın daha önce fark edilmesi için bakiye ile defter toplamı karşılaştırmasını düzenli bir mutabakat işine eklerim.
 </KendiniSina>
 
 <Ozet>
-- Her para hareketi **çift girişli defterde** toplamı sıfır olan satırlardır; bakiye defterden **türetilir**, bakiye tablosu bir önbellektir.
+- Her para hareketi **çift girişli defterde** toplamı sıfır olan satırlardır; bakiye defterden **türetilir**, bakiye tablosu bir cache'tir.
 - Tutarlar **kuruş cinsinden tam sayı**; her transfer bir **tekrar anahtarı** taşır.
 - Eksi bakiyeyi önlemek için bakiye **koşullu** olarak, defter satırlarıyla **aynı işlemde** düşülür.
 - Bölümler arası transferler **saga** ve **transit hesap** ile; her adım tekrar edilebilir, başarısızlıkta telafi.

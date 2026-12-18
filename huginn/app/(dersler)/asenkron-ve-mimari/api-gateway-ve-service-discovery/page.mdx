@@ -85,7 +85,7 @@ Servislerin kopyaları sürekli değişir: otomatik ölçekleme yeni kopyalar a�
 
 <Hesap title="Ölmüş bir kopyaya ne kadar trafik gider?">
 1. Kayıt defteri her kopyayı **10 saniyede** bir kontrol ediyor ve **3** başarısız kontrolden sonra listeden çıkarıyor: en kötü durumda **30 saniye**.
-2. İstemciler adres listesini her istekte sormamak için **15 saniye** önbellekte tutuyor.
+2. İstemciler adres listesini her istekte sormamak için **15 saniye** cache'te tutuyor.
 3. Bir kopya çöktüğünde, en kötü durumda **45 saniye** boyunca ona istek gönderilmeye devam edilir.
 4. 10 kopyadan biriyse ve servis saniyede 2.000 istek alıyorsa: 45 × 200 = **9.000** başarısız istek ([3.2](/buyume/load-balancer/)'teki sağlık kontrolü hesabının aynısı).
 5. Bu yüzden istemciler, bağlantı hatası aldıkları kopyayı listeyi beklemeden hemen kenara koymalı ve isteği başka bir kopyayla yeniden denemelidir ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
@@ -116,7 +116,7 @@ Peki kapılar? Uçuşların kapıları gün içinde değişir. Bunu herkese söy
 <Tuzak>
 **Gateway'e iş mantığı koymak.** İndirim hesapları, sipariş kuralları ve veri dönüşümleri gateway'e taşındıkça gateway'i değiştirmek her ekibin işi olur ve bütün sürümleri yavaşlatır. Gateway ince kalmalıdır.
 
-**Kayıt defterini tek nokta yapmak.** Defter çökerse hiçbir servis diğerini bulamaz. Defter birden çok kopyayla çalışmalı, istemciler son bildikleri adres listesini önbellekte tutmalı ve defter erişilemezken onu kullanmaya devam etmelidir.
+**Kayıt defterini tek nokta yapmak.** Defter çökerse hiçbir servis diğerini bulamaz. Defter birden çok kopyayla çalışmalı, istemciler son bildikleri adres listesini cache'te tutmalı ve defter erişilemezken onu kullanmaya devam etmelidir.
 
 **Yalnızca "süreç ayakta mı" diye bakan sağlık kontrolü.** Süreç çalışıyor ama veritabanına bağlanamıyorsa kopya trafik almaya devam eder. Sağlık kontrolü, kopyanın gerçekten istek karşılayabildiğini ölçmeli; ama ortak bir bağımlılık çöktüğünde bütün kopyaları birden listeden düşürecek kadar da derin olmamalıdır ([3.2](/buyume/load-balancer/)).
 </Tuzak>
@@ -151,7 +151,7 @@ Load balancer aynı servisin kopyaları arasında yükü dağıtır; API gateway
 <Mulakat seviye="mid">
 **"Service discovery nasıl çalışır?"**
 
-"Servislerin çalışan kopyalarının adreslerini tutan bir kayıt defteri vardır. Her kopya açıldığında kendini kaydeder; defter düzenli sağlık kontrolleriyle cevap vermeyen kopyaları çıkarır. Bir servis diğerini çağırmak istediğinde ya defterden güncel adres listesini alıp bir kopya seçer, ya da defterle güncellenen bir DNS adına veya load balancer'a istek atar. Böylece otomatik ölçekleme ve yeniden başlatmalar kimsenin ayarına dokunmadan yansır. İstemcilerin listeyi önbellekte tuttuğunu ve ölü bir kopyanın birkaç saniye daha trafik alabileceğini bilip bağlantı hatalarında başka kopyayla yeniden denerim."
+"Servislerin çalışan kopyalarının adreslerini tutan bir kayıt defteri vardır. Her kopya açıldığında kendini kaydeder; defter düzenli sağlık kontrolleriyle cevap vermeyen kopyaları çıkarır. Bir servis diğerini çağırmak istediğinde ya defterden güncel adres listesini alıp bir kopya seçer, ya da defterle güncellenen bir DNS adına veya load balancer'a istek atar. Böylece otomatik ölçekleme ve yeniden başlatmalar kimsenin ayarına dokunmadan yansır. İstemcilerin listeyi cache'te tuttuğunu ve ölü bir kopyanın birkaç saniye daha trafik alabileceğini bilip bağlantı hatalarında başka kopyayla yeniden denerim."
 </Mulakat>
 
 <Mulakat seviye="senior">

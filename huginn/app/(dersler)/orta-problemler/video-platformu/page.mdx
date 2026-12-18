@@ -127,7 +127,7 @@ Bu adımlar birbirine bağlı bir işler zinciridir; bazıları sırayla, bazıl
 2. Bağlantı hızını tahmin eder ve uygun kaliteden ilk parçaları ister. Video, ilk birkaç saniyelik parça geldiği anda **başlar**; bütün dosyayı beklemez.
 3. Her parça indirildikçe hızı yeniden ölçer: bağlantı yavaşladıysa bir sonraki parçayı **daha düşük** kaliteden, hızlandıysa daha yüksekten ister.
 
-Buna **uyarlanabilir bit hızı** denir; HLS ve DASH bunun yaygın standartlarıdır. Metroya giren izleyicinin videosu donmaz, yalnızca bir süre bulanıklaşır. Parçalar sıradan HTTP dosyaları olduğu için her CDN tarafından önbelleğe alınabilir.
+Buna **uyarlanabilir bit hızı** denir; HLS ve DASH bunun yaygın standartlarıdır. Metroya giren izleyicinin videosu donmaz, yalnızca bir süre bulanıklaşır. Parçalar sıradan HTTP dosyaları olduğu için her CDN tarafından cache'e alınabilir.
 
 ### CDN ve uzun kuyruk
 
@@ -219,7 +219,7 @@ Gösteri için birkaç saniyelik gecikme sorun değil; parçalı yayın (HLS ya 
 <Mulakat seviye="junior">
 **"Bir video platformunda neden CDN kullanırız?"**
 
-"Video çok büyük miktarda veri demektir ve izleyiciler dünyanın her yerindedir. CDN, videonun parçalarını izleyicilere yakın sunucularda önbelleğe alır; böylece video daha hızlı başlar, daha az donar ve trafiğin büyük kısmı ana sunuculara hiç gelmez. Tek bir veri merkezinden yüzlerce gigabitlik izleme trafiği vermek hem pratik değil hem de çok pahalı olurdu."
+"Video çok büyük miktarda veri demektir ve izleyiciler dünyanın her yerindedir. CDN, videonun parçalarını izleyicilere yakın sunucularda cache'e alır; böylece video daha hızlı başlar, daha az donar ve trafiğin büyük kısmı ana sunuculara hiç gelmez. Tek bir veri merkezinden yüzlerce gigabitlik izleme trafiği vermek hem pratik değil hem de çok pahalı olurdu."
 </Mulakat>
 
 <Mulakat seviye="mid">
@@ -231,7 +231,7 @@ Gösteri için birkaç saniyelik gecikme sorun değil; parçalı yayın (HLS ya 
 <Mulakat seviye="senior">
 **"Bu platformun bant genişliği maliyetini yarıya indirmen istense neler yaparsın?"**
 
-"Önce trafiğin dağılımını ölçerim: hangi çözünürlükler, hangi cihazlar, hangi videolar. Çok izlenen videoları daha verimli sıkıştırma biçimleriyle yeniden kodlarım; bit hızındaki düşüş kodlama maliyetini kat kat geçer. Sabit bir kalite merdiveni yerine her videonun içeriğine göre ayarlanmış bit hızları kullanırım; durağan bir tarif videosu, hareketli bir gösteriden çok daha düşük bit hızında aynı kaliteyi verir. Oynatıcıda ekran boyutundan yüksek çözünürlük istemeyi engeller, mobil veride daha temkinli bir kalite seçerim. CDN önbellek isabetini artırır, kaynaktan çekişi azaltırım; birden çok CDN ile pazarlık gücü kazanırım. Her değişikliğin izleme kalitesine etkisini, başlama süresi ve donma oranıyla ölçerek kademeli yayarım."
+"Önce trafiğin dağılımını ölçerim: hangi çözünürlükler, hangi cihazlar, hangi videolar. Çok izlenen videoları daha verimli sıkıştırma biçimleriyle yeniden kodlarım; bit hızındaki düşüş kodlama maliyetini kat kat geçer. Sabit bir kalite merdiveni yerine her videonun içeriğine göre ayarlanmış bit hızları kullanırım; durağan bir tarif videosu, hareketli bir gösteriden çok daha düşük bit hızında aynı kaliteyi verir. Oynatıcıda ekran boyutundan yüksek çözünürlük istemeyi engeller, mobil veride daha temkinli bir kalite seçerim. CDN cache isabetini artırır, kaynaktan çekişi azaltırım; birden çok CDN ile pazarlık gücü kazanırım. Her değişikliğin izleme kalitesine etkisini, başlama süresi ve donma oranıyla ölçerek kademeli yayarım."
 </Mulakat>
 
 <Gezinti ders="video-platformu" />

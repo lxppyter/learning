@@ -49,7 +49,7 @@ Orta büyüklükte bir sistemde bir isteğin yolu çoğunlukla şöyledir:
     { den: "lb", e: "rp" },
     { den: "rp", e: "app" },
   ]}
-  aciklama="CDN önbellekteki cevabı hemen verir, yoksa isteği veri merkezine iletir. Load balancer sunucuyu seçer. Her sunucunun önündeki reverse proxy isteği uygulamaya hazırlar. Küçük sistemlerde bu katmanlardan bazıları tek bir parçada birleşir."
+  aciklama="CDN cache'teki cevabı hemen verir, yoksa isteği veri merkezine iletir. Load balancer sunucuyu seçer. Her sunucunun önündeki reverse proxy isteği uygulamaya hazırlar. Küçük sistemlerde bu katmanlardan bazıları tek bir parçada birleşir."
 />
 
 Her katman, bir ağ adımı daha demektir. Bu kadar katman sistemi yavaşlatmaz mı?
@@ -58,7 +58,7 @@ Her katman, bir ağ adımı daha demektir. Bu kadar katman sistemi yavaşlatmaz 
 1. [1.4](/temeller/gecikme-sayilari/)'ten: aynı veri merkezi içinde bir gidiş dönüş yaklaşık **0,5 ms**.
 2. Load balancer ve reverse proxy, veri merkezi içinde iki ek adım: kabaca **1 ms**, üstüne kendi işlem süreleri, toplam **1–2 ms**.
 3. Kullanıcı ile veri merkezi arasındaki gidiş dönüş ise İstanbul'dan Frankfurt'a yaklaşık **40 ms**; telefonun mobil ağında daha fazla.
-4. İç katmanlar toplam sürenin yalnızca **%2–5'ini** oluşturur. Buna karşılık CDN, önbellekteki bir cevapta o 40 ms'nin çoğunu tamamen ortadan kaldırır.
+4. İç katmanlar toplam sürenin yalnızca **%2–5'ini** oluşturur. Buna karşılık CDN, cache'teki bir cevapta o 40 ms'nin çoğunu tamamen ortadan kaldırır.
 5. Sonuç: doğru yerdeki bir katman gecikmeyi **azaltır**; iç katmanların maliyeti genellikle önemsizdir. Ama her katman, bir sonraki bölümde göreceğimiz gibi, ayarları uyumlu olması gereken bir parça daha demektir.
 </Hesap>
 
@@ -113,7 +113,7 @@ Genellikle hayır. Toplam 4 ms, kullanıcı ile veri merkezi arasındaki onlarca
 <Mulakat seviye="junior">
 **"Reverse proxy ile load balancer arasındaki fark nedir?"**
 
-"Reverse proxy sunucuların önünde durup isteklerle onlar adına ilgilenir: TLS'i çözer, sıkıştırır, önbellekten cevap verir, kötü istekleri durdurur. Tek bir sunucu için bile kullanılır. Load balancer ise istekleri birden çok sunucu arasında dağıtır. Nginx gibi yazılımlar ikisini birden yapabildiği için isimler sık karışır."
+"Reverse proxy sunucuların önünde durup isteklerle onlar adına ilgilenir: TLS'i çözer, sıkıştırır, cache'ten cevap verir, kötü istekleri durdurur. Tek bir sunucu için bile kullanılır. Load balancer ise istekleri birden çok sunucu arasında dağıtır. Nginx gibi yazılımlar ikisini birden yapabildiği için isimler sık karışır."
 </Mulakat>
 
 <Mulakat seviye="mid">

@@ -139,7 +139,7 @@ Fincan genel API sınırları için **token bucket**, SMS ve giriş denemeleri g
   ]}
   oklar={[
     { den: "istemci", e: "gw" },
-    { den: "gw", e: "kural", etiket: "önbellekte", kesikli: true },
+    { den: "gw", e: "kural", etiket: "cache'te", kesikli: true },
     { den: "gw", e: "sayac", etiket: "artır ve oku", cift: true },
     { den: "gw", e: "servis", etiket: "izin var" },
     { den: "gw", e: "red", etiket: "sınır aşıldı" },
@@ -185,7 +185,7 @@ Kullanıcılar farklı bölgelerdeki gateway'lere gidiyorsa, her bölgenin saya�
 Rate limiter **bilinen bir istemcinin** payını sınırlar. [5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)'deki tehditlerin bir kısmına karşı tek başına yetersizdir:
 
 - **Hacim saldırıları:** saniyede yüzlerce gigabitlik bir sel, gateway'e ulaştığında zaten bağlantıyı tıkamıştır. Rate limiter'ın bir karar vermesi bile kaynak harcar. Bu saldırılar uç ağda, gateway'den önce emilir.
-- **Dağıtık uygulama saldırıları:** on bin makineden her biri sınırın altında kalırsa, IP başına sınır hiçbirini yakalayamaz. Bunun için **uç nokta başına toplam** sınırlar ("arama uç noktasına toplamda saniyede en fazla 200 önbellekte olmayan sorgu"), bot yönetimi ve pahalı işin kendisini ucuzlatmak gerekir.
+- **Dağıtık uygulama saldırıları:** on bin makineden her biri sınırın altında kalırsa, IP başına sınır hiçbirini yakalayamaz. Bunun için **uç nokta başına toplam** sınırlar ("arama uç noktasına toplamda saniyede en fazla 200 cache'te olmayan sorgu"), bot yönetimi ve pahalı işin kendisini ucuzlatmak gerekir.
 - **IP adresi güvenilir bir kimlik değildir:** bir şirketin ya da bir mobil operatörün binlerce kullanıcısı aynı IP adresini paylaşabilir; IP başına katı bir sınır onların hepsini birlikte cezalandırır. Bir saldırgan ise binlerce IP adresini dönüşümlü kullanabilir. Mümkün olduğunca kimliği doğrulanmış kullanıcıya ve API anahtarına göre sınırla; IP'yi yalnızca giriş yapılmamış trafik için, cömert sınırlarla kullan.
 
 Senaryodaki iki olay ise tam rate limiter'ın işidir: döngüye giren entegrasyon **API anahtarı başına** bir token bucket ile durdurulur ve diğer kullanıcılar etkilenmez; SMS kötüye kullanımı **telefon numarası başına** ve **IP başına** kayan pencere sınırlarıyla, ayrıca şüpheli trafikte bir CAPTCHA ile kesilir.

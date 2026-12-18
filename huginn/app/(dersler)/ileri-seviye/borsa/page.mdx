@@ -100,7 +100,7 @@ Fiyat seviyeleri sıralı bir ağaçta ya da fiyat adımı sabitse doğrudan diz
 
 Senaryodaki soru: emirleri neden paralel işlemiyoruz? Çünkü bir hissenin emir defteri **tek bir sıra** gerektirir. Paralel iş parçacıkları aynı defteri değiştirmek için kilit kullanmak zorunda kalır; kilitler hem gecikme ekler hem de "kim önce geldi" sorusunu iş parçacıklarının zamanlamasına bırakır, yani adaletsizleştirir.
 
-Bunun yerine: **her hisse tek bir iş parçacığında**, bellekte ve kilitsiz işlenir. Paralellik **hisseler arasındadır**: 3.000 hisse birkaç motora ve çekirdeğe bölünür. Tek bir iş parçacığı, önbelleğe sığan veri yapılarıyla saniyede milyonlarca emri işleyebilir; darboğaz hesaplama değil, bellek erişimi ve iletişimdir.
+Bunun yerine: **her hisse tek bir iş parçacığında**, bellekte ve kilitsiz işlenir. Paralellik **hisseler arasındadır**: 3.000 hisse birkaç motora ve çekirdeğe bölünür. Tek bir iş parçacığı, cache'e sığan veri yapılarıyla saniyede milyonlarca emri işleyebilir; darboğaz hesaplama değil, bellek erişimi ve iletişimdir.
 
 ### Sıralayıcı
 
@@ -148,7 +148,7 @@ Mikro saniyelerin önemli olduğu bir yerde, sunucuya fiziksel olarak yakın olm
 
 ## 7. Darboğazlar ve takaslar
 
-- **Tek hisse sınırı:** bir hissenin bütün emirleri tek bir iş parçacığındadır; o hissenin tepe hızı bir çekirdeğin hızıyla sınırlıdır. Veri yapıları önbelleğe sığacak şekilde tasarlanır, bellek ayırma ve çöp toplama kritik yoldan çıkarılır.
+- **Tek hisse sınırı:** bir hissenin bütün emirleri tek bir iş parçacığındadır; o hissenin tepe hızı bir çekirdeğin hızıyla sınırlıdır. Veri yapıları cache'e sığacak şekilde tasarlanır, bellek ayırma ve çöp toplama kritik yoldan çıkarılır.
 - **Kalıcılık ile gecikme:** her mesajı diske yazıp beklemek bütçeyi aşar; dayanıklılık, birden çok makinenin belleğine kopyalama ve yedek güç ile sağlanır.
 - **Coğrafi yedek:** başka bir şehirdeki yedek merkeze senkron kopyalama milisaniyeler ekler; uzak yedek genellikle eşzamansızdır ve felaket durumunda kısa bir kayıp ya da işlem durdurma kabul edilir.
 - **Titreşim:** ortalama değil en kötü durum gecikmesi önemlidir; işletim sistemi kesintileri, çöp toplama ve ağ kuyrukları dikkatle yönetilir.
@@ -219,7 +219,7 @@ Binlerce aboneye ayrı TCP bağlantılarıyla göndermek, her abone için ayrı 
 <Mulakat seviye="senior">
 **"Gecikmenin mikro saniyeler seviyesinde olduğu bir sistemde neleri farklı yaparsın?"**
 
-"Kritik yoldan diske yazmayı, ağ üzerinden istek-cevap çağrılarını, bellek ayırmayı ve çöp toplamayı çıkarırım. Veri yapılarını işlemci önbelleğine sığacak ve önceden ayrılmış belleği kullanacak şekilde tasarlarım. Her hisseyi tek bir çekirdeğe sabitlenmiş tek bir iş parçacığında işler, iş parçacıkları arasında kilitsiz halka tamponlar kullanırım. İkili ve sabit uzunluklu protokoller, kalıcı bağlantılar ve gerekirse işletim sistemini atlayan ağ kartları kullanırım. Dayanıklılığı birden çok makinenin belleğine kopyalamayla sağlarım. Ortalamayı değil en kötü durumu ölçer, titreşim kaynaklarını (kesintiler, güç tasarrufu modları, komşu süreçler) tek tek ortadan kaldırırım. Adalet için girdi sırasını tek bir sıralayıcıda belirler ve katılımcıların fiziksel erişimini eşitlerim."
+"Kritik yoldan diske yazmayı, ağ üzerinden istek-cevap çağrılarını, bellek ayırmayı ve çöp toplamayı çıkarırım. Veri yapılarını işlemci cache'ine sığacak ve önceden ayrılmış belleği kullanacak şekilde tasarlarım. Her hisseyi tek bir çekirdeğe sabitlenmiş tek bir iş parçacığında işler, iş parçacıkları arasında kilitsiz halka tamponlar kullanırım. İkili ve sabit uzunluklu protokoller, kalıcı bağlantılar ve gerekirse işletim sistemini atlayan ağ kartları kullanırım. Dayanıklılığı birden çok makinenin belleğine kopyalamayla sağlarım. Ortalamayı değil en kötü durumu ölçer, titreşim kaynaklarını (kesintiler, güç tasarrufu modları, komşu süreçler) tek tek ortadan kaldırırım. Adalet için girdi sırasını tek bir sıralayıcıda belirler ve katılımcıların fiziksel erişimini eşitlerim."
 </Mulakat>
 
 <Gezinti ders="borsa" />

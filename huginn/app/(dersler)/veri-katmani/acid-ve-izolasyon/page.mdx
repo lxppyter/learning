@@ -153,7 +153,7 @@ Kirli okuma, garsonun öbürünün daha silmeye karar verebileceği bir satırı
 </KendiniSina>
 
 <KendiniSina soru="Ekip 'COMMIT döndükten hemen sonra sunucu çökse bile verimiz kaybolmaz' diyor. Bu sözü hangi mekanizma sağlar, hangi ayar bu sözü bozabilir?">
-Kalıcılığı write-ahead log sağlar: veritabanı COMMIT'i, değişiklik günlüğe yazılıp diske ulaştıktan sonra onaylar. Performans için günlüğün diske hemen yazılmasını kapatan ya da geciktiren bir ayar (örneğin eşzamanlı yazmayı kapatmak) açılırsa, çökmeden önceki son birkaç milisaniyenin işlemleri kaybolabilir. Disk ya da sanal makine katmanının yazmaları önbellekte bekletip "yazıldı" demesi de aynı sözü bozabilir.
+Kalıcılığı write-ahead log sağlar: veritabanı COMMIT'i, değişiklik günlüğe yazılıp diske ulaştıktan sonra onaylar. Performans için günlüğün diske hemen yazılmasını kapatan ya da geciktiren bir ayar (örneğin eşzamanlı yazmayı kapatmak) açılırsa, çökmeden önceki son birkaç milisaniyenin işlemleri kaybolabilir. Disk ya da sanal makine katmanının yazmaları cache'te bekletip "yazıldı" demesi de aynı sözü bozabilir.
 </KendiniSina>
 
 <KendiniSina soru="Bir toplantı odası rezervasyon sisteminde, aynı odaya aynı saat için iki rezervasyon oluştu. Kod önce 'bu saatte rezervasyon var mı?' diye bakıyor, yoksa yeni satır ekliyor. Bu hangi sorun ve neden repeatable read yetmeyebilir?">

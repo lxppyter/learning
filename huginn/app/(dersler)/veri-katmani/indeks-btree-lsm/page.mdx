@@ -70,7 +70,7 @@ Sütun **sırası** çok önemlidir. Bileşik indeks, telefon rehberi gibi önce
 
 ## Her indeksin bir bedeli var
 
-İndeks okumayı hızlandırır ama **yazmayı yavaşlatır**. Tabloya her satır eklendiğinde, değiştiğinde ya da silindiğinde, o tablonun **her indeksi** de güncellenmek zorundadır. Senaryonun ikinci yarısı buydu: 12 indeksli bir tabloya bir sipariş eklemek, aslında **13** ayrı yapıya yazmak demekti. Üstelik her indeks diskte ve bellekte yer kaplar ve önbellekte asıl veriyle yarışır.
+İndeks okumayı hızlandırır ama **yazmayı yavaşlatır**. Tabloya her satır eklendiğinde, değiştiğinde ya da silindiğinde, o tablonun **her indeksi** de güncellenmek zorundadır. Senaryonun ikinci yarısı buydu: 12 indeksli bir tabloya bir sipariş eklemek, aslında **13** ayrı yapıya yazmak demekti. Üstelik her indeks diskte ve bellekte yer kaplar ve cache'te asıl veriyle yarışır.
 
 Kural: bir indeksi, onu kullanan **önemli** bir sorgu olduğu için eklersin; ve kullanılmayan indeksleri düzenli olarak bulup silersin. Çoğu veritabanı hangi indeksin ne kadar kullanıldığını gösteren istatistikler tutar.
 
@@ -129,6 +129,8 @@ LSM-Tree, masasında bir not defteri olan kütüphanecidir. Yeni gelen her kitab
 
 **Her yavaş sorguya bir indeks.** Her indeks her yazmayı yavaşlatır ve bellekte yer kaplar. Bir indeksi eklemeden önce sorgunun ne sıklıkla çalıştığına, mevcut bir bileşik indeksin genişletilip genişletilemeyeceğine bak; kullanılmayanları sil.
 </Tuzak>
+
+**Makaleleri okumak istersen:** [9.27](/ileri-seviye/makale-lsm-tree/) ve [9.21](/ileri-seviye/makale-bigtable/) okuma rehberleri, LSM-tree ve Bigtable makalelerinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
 
 <KendiniSina soru="Bir tabloda (sehir, kahveci_puani) bileşik indeksi var. Şu iki sorgudan hangisi bu indeksi verimli kullanır: 'İzmir'deki kahveciler puana göre sıralı' ve 'puanı 4,5'ten yüksek bütün kahveciler'?">
 Birincisi. İndeks önce şehre, aynı şehir içinde puana göre sıralıdır; İzmir'in bölümünü bulup puan sırasıyla okumak kolaydır. İkinci sorgu şehri belirtmediği için yüksek puanlı kahveciler indeksin her şehir bölümüne dağılmış durumdadır; indeks bu sorgu için telefon rehberinde ada göre arama yapmak gibidir.

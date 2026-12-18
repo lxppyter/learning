@@ -112,7 +112,7 @@ Bir olay sırasında nöbetçi yukarıdan aşağı inerek "ne bozuk"tan "neden b
 
 ## Metrik etiketleri ve maliyet
 
-Metrikler etiketlerle kırılır: `istek_sayisi{servis="siparis", bolge="ist", durum="500"}`. Her farklı etiket birleşimi ayrı bir zaman serisidir. Etikete **kullanıcı kimliği** ya da **sipariş kimliği** gibi milyonlarca değer alabilen bir alan konursa, seri sayısı patlar ve izleme sistemi çöker ya da çok pahalılaşır. Bu ayrıntılar metriklere değil, loglara ve izlere aittir.
+Metrikler etiketlerle kırılır: `istek_sayisi{servis="siparis", bolge="ist", durum="500"}`. Her farklı etiket birleşimi ayrı bir zaman serisidir. Etikete **kullanıcı kimliği** ya da **sipariş kimliği** gibi milyonlarca değer alabilen bir alan konursa, seri sayısı patlar ve izleme sistemi çöker ya da çok pahalılaşır. Bu ayrıntılar metriklere değil, loglara ve izlere aittir. Metrikleri toplayan, saklayan ve alarmları değerlendiren sistemin kendisini [7.10](/orta-problemler/metrik-ve-alarm/)'da tasarladık.
 
 <Takas title="Metrik, log ve iz">
 | | Metrik | Log | İz |

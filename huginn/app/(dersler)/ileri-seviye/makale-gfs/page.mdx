@@ -30,7 +30,7 @@ Google, binlerce ucuz diskli makinede yüzlerce terabaytlık veri tutuyordu. Mev
   baslik="Kontrol ve veri ayrı yollardan"
   ipucu="master yalnızca yer söyler"
   kutular={[
-    { id: "ist", ad: "İstemci", alt: "yerleri önbellekler", tur: "istemci", x: 0, y: 1 },
+    { id: "ist", ad: "İstemci", alt: "yerleri cache'ler", tur: "istemci", x: 0, y: 1 },
     { id: "mas", ad: "Master", alt: "meta veri bellekte", tur: "sunucu", x: 1.5, y: 0 },
     { id: "bir", ad: "Birincil kopya", alt: "kira sahibi", tur: "sunucu", x: 1.5, y: 2 },
     { id: "ik1", ad: "İkincil kopya", tur: "sunucu", x: 3, y: 1.3 },
@@ -54,7 +54,7 @@ Google, binlerce ucuz diskli makinede yüzlerce terabaytlık veri tutuyordu. Mev
 **2. Tasarıma genel bakış.** En uzun ve en önemli bölüm.
 
 - Varsayımlar listesi: her birini sonraki bir kararla eşleştir.
-- Mimari: master, chunk sunucuları, istemci; istemcinin neden veri önbelleklemediğini ama meta veriyi önbelleklediğini anla.
+- Mimari: master, chunk sunucuları, istemci; istemcinin neden veri cache'lemediğini ama meta veriyi cache'lediğini anla.
 - Tek master: neden riskli olduğu ve riskin nasıl küçültüldüğü.
 - Chunk boyutu: 64 MB'ın avantajları ve küçük dosyalarda yarattığı "sıcak nokta" problemi.
 - Meta veri: hangi bilgilerin kalıcı (işlem günlüğünde), hangilerinin kalıcı olmadığı (chunk konumları: master açılışta chunk sunucularına sorar). Bu ayrım çok öğreticidir.
@@ -139,7 +139,7 @@ Silme, dosyayı gizli bir adla yeniden adlandırır ve silme zamanını kaydeder
 <Mulakat seviye="mid">
 **"GFS tek master'ın darboğaz olmasını nasıl önler?"**
 
-"Master veri yolunda değildir: istemciler master'a yalnızca chunk konumlarını sorar ve bu cevabı önbellekler, verinin kendisi doğrudan chunk sunucularıyla akar. Chunk'ların büyük olması, master'daki meta veri miktarını ve istemcilerin master'a sorma sıklığını azaltır. Değişikliklerin sırasını master değil, kirayı tutan birincil kopya belirler. Master'ın durumu kopyalanan bir işlem günlüğüyle korunur ve gölge master'lar okumaları sürdürebilir."
+"Master veri yolunda değildir: istemciler master'a yalnızca chunk konumlarını sorar ve bu cevabı cache'ler, verinin kendisi doğrudan chunk sunucularıyla akar. Chunk'ların büyük olması, master'daki meta veri miktarını ve istemcilerin master'a sorma sıklığını azaltır. Değişikliklerin sırasını master değil, kirayı tutan birincil kopya belirler. Master'ın durumu kopyalanan bir işlem günlüğüyle korunur ve gölge master'lar okumaları sürdürebilir."
 </Mulakat>
 
 <Mulakat seviye="senior">

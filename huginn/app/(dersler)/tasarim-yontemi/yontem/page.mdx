@@ -18,7 +18,7 @@ Ayşe, Fincan için ilk mühendis alımını yapıyordu. Adaylara aynı soruyu s
 
 ## Neden bir yönteme ihtiyaç var?
 
-Bir tasarım sorusu kasıtlı olarak belirsizdir. "Bir URL kısaltıcı tasarla" cümlesi; günde bin linki de, bir milyar linki de; reklam takibini de, hiçbir şeyi de kapsayabilir. Yöntemin amacı, bu belirsizliği adım adım daraltmak ve her kararın bir önceki adımın sonucuna dayanmasını sağlamaktır.
+Bir tasarım sorusu kasıtlı olarak belirsizdir. "Bir URL kısaltıcı tasarla" ([6.2](/tasarim-yontemi/url-kisaltici/)) cümlesi; günde bin linki de, bir milyar linki de; reklam takibini de, hiçbir şeyi de kapsayabilir. Yöntemin amacı, bu belirsizliği adım adım daraltmak ve her kararın bir önceki adımın sonucuna dayanmasını sağlamaktır.
 
 Mülakatta görüşmeci doğru cevabı değil, **düşünme biçimini** ölçer. İşte ise aynı adımlar bir tasarım dokümanının bölümleri olur ([1.1](/temeller/sistem-tasarimi-nedir/)).
 
@@ -87,11 +87,14 @@ Bu beş satır, senaryodaki ilk adayın Cassandra ve Kafka'sını gereksiz kıla
 Sistemin dışarıya nasıl göründüğünü yaz. Bu adım, fonksiyonel gereksinimlerin somut ve eksiksiz olduğunu kontrol etmenin en hızlı yoludur ([2.8](/ag-ve-api/api-tasarimi/)).
 
 ```
-POST   /kahveciler/{kahveci_id}/yorumlar     { siparis_id, puan, metin }  → 201 { yorum_id }
-PUT    /yorumlar/{yorum_id}                  { puan, metin }              → 200
-DELETE /yorumlar/{yorum_id}                                               → 204
-GET    /kahveciler/{kahveci_id}/yorumlar?imlec=...&boyut=20              → 200 { yorumlar, sonraki_imlec }
-GET    /kahveciler/{kahveci_id}/puan                                      → 200 { ortalama, sayi }
+POST   /kahveciler/{kahveci_id}/yorumlar
+       { siparis_id, puan, metin }                → 201 { yorum_id }
+PUT    /yorumlar/{yorum_id}
+       { puan, metin }                            → 200
+DELETE /yorumlar/{yorum_id}                       → 204
+GET    /kahveciler/{kahveci_id}/yorumlar?imlec=...&boyut=20
+                                                  → 200 { yorumlar, sonraki_imlec }
+GET    /kahveciler/{kahveci_id}/puan              → 200 { ortalama, sayi }
 ```
 
 Burada bile kararlar var: listeleme **imleçle** sayfalanıyor (yeni yorumlar eklenirken sayfa kaymasın diye), kullanıcı kimliği adreste değil **token'da** ([5.10](/asenkron-ve-mimari/kimlik-ve-yetki/)), düzenleme ve silmede sahiplik kontrolü yapılacak.
@@ -147,7 +150,7 @@ Bu problemde iki aday nokta var:
 Tasarımı bitirmeden kendi tasarımına eleştirel bak:
 
 - **Tek hata noktası** var mı? Ana veritabanı çökerse yorum yazılamaz ama okuma kopyalardan ve cache'ten devam eder ([1.6](/temeller/erisilebilirlik-ve-spof/)).
-- **Yük on katına çıkarsa** ilk ne kırılır? Muhtemelen cache'te olmayan uzun sayfalamalar; ilk sayfaları önbellekte tutmak çoğunu karşılar.
+- **Yük on katına çıkarsa** ilk ne kırılır? Muhtemelen cache'te olmayan uzun sayfalamalar; ilk sayfaları cache'te tutmak çoğunu karşılar.
 - **Hangi takasları yaptın?** Ortalama puan birkaç saniye gecikebilir (tazelikten verdik, basitlik ve hız aldık). Özet tablo ile yorumlar geçici olarak tutarsız olabilir (gece çalışan bir doğrulama işi farkı düzeltir).
 
 ## Zamanı bölüştürmek

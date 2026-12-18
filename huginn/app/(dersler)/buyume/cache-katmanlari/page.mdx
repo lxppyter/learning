@@ -1,6 +1,6 @@
 export const metadata = {
   title: "3.4 Cache katmanları",
-  description: "Cache nedir, isabet oranı neden her şeydir ve bir isteğin yolunda cache'in durabileceği yerler: tarayıcı, CDN, reverse proxy, uygulamanın kendi belleği, dağıtık cache ve veritabanının önbelleği.",
+  description: "Cache nedir, isabet oranı neden her şeydir ve bir isteğin yolunda cache'in durabileceği yerler: tarayıcı, CDN, reverse proxy, uygulamanın kendi belleği, dağıtık cache ve veritabanının cache'i.",
 };
 
 <Baslik
@@ -42,7 +42,7 @@ Bir isteğin yolu boyunca, kullanıcıya en yakından en uzağa doğru, cache'in
     { id: "rp", ad: "Reverse proxy", alt: "veri merkezinin kapısı", tur: "cache", x: 2, y: 0 },
     { id: "app", ad: "Uygulama", alt: "kendi belleği", tur: "sunucu", x: 3, y: 0 },
     { id: "redis", ad: "Dağıtık cache", alt: "Redis, Memcached", tur: "cache", x: 3, y: 1 },
-    { id: "db", ad: "Veritabanı", alt: "kendi önbelleği", tur: "veri", x: 4, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "kendi cache'i", tur: "veri", x: 4, y: 0 },
   ]}
   oklar={[
     { den: "tarayici", e: "cdn" },
@@ -59,7 +59,7 @@ Bir isteğin yolu boyunca, kullanıcıya en yakından en uzağa doğru, cache'in
 3. **Reverse proxy.** Veri merkezinin kapısındaki Nginx, sık istenen cevapları kendisi verebilir; istek uygulamaya hiç ulaşmaz ([2.5](/ag-ve-api/proxy-ve-reverse-proxy/)).
 4. **Uygulamanın kendi belleği.** Her uygulama sunucusu küçük, sık kullanılan verileri kendi belleğinde tutabilir. Ağa çıkmadığı için en hızlı sunucu tarafı cache'tir: bellekten okuma yaklaşık 100 nanosaniye.
 5. **Dağıtık cache.** Redis ya da Memcached gibi, bütün uygulama sunucularının ortak kullandığı ayrı bir bellek deposu. Bir ağ adımı uzaktadır (yaklaşık 0,5 ms), ama herkes aynı veriyi görür.
-6. **Veritabanının kendi önbelleği.** Veritabanı da sık okunan sayfaları bellekte tutar. Bu cache bedavadır ama sorgunun **işlenmesini** kurtarmaz; yalnızca diske gitmeyi kurtarır.
+6. **Veritabanının kendi cache'i.** Veritabanı da sık okunan sayfaları bellekte tutar. Bu cache bedavadır ama sorgunun **işlenmesini** kurtarmaz; yalnızca diske gitmeyi kurtarır.
 
 ## Uygulama belleği mi, dağıtık cache mi?
 
@@ -88,7 +88,7 @@ Kavanozun küçük, deponun daha büyük, toptancının sınırsız olması tesa
 </Zihin>
 
 <Tuzak>
-**Kişiye özel veriyi ortak bir cache'te tutmak.** Fincan bir gün "Profilim" sayfasını CDN'de önbelleğe aldı. Birkaç dakika boyunca bazı kullanıcılar başka birinin profilini gördü. Kişiye özel cevaplar ya hiç ortak cache'e konmamalı (`Cache-Control: private`) ya da cache anahtarı kullanıcıyı da içermelidir.
+**Kişiye özel veriyi ortak bir cache'te tutmak.** Fincan bir gün "Profilim" sayfasını CDN'de cache'e aldı. Birkaç dakika boyunca bazı kullanıcılar başka birinin profilini gördü. Kişiye özel cevaplar ya hiç ortak cache'e konmamalı (`Cache-Control: private`) ya da cache anahtarı kullanıcıyı da içermelidir.
 
 **Cache'i bir veritabanı gibi görmek.** Cache her an boşalabilir: yeniden başlar, belleği dolar, eski kayıtları siler. Sistem cache boşken de doğru çalışmalı; yalnızca daha yavaş çalışmalıdır. Bir veri yalnızca cache'te duruyorsa, o artık cache değildir.
 </Tuzak>
@@ -108,7 +108,7 @@ Her seferinde farklı olan ya da neredeyse hiç tekrar istenmeyen veri: örneği
 <Ozet>
 - **Cache**, pahalı bir işin sonucunu hızlı bir yerde saklayıp tekrar kullanmaktır. Değeri **isabet oranına**, daha doğrusu **ıska oranına** bağlıdır.
 - İşe yaraması için aynı şeyin tekrar tekrar istenmesi ve bir süre değişmemesi gerekir.
-- Cache'in durabileceği yerler: **tarayıcı, CDN, reverse proxy, uygulamanın kendi belleği, dağıtık cache, veritabanının önbelleği.** Kullanıcıya yakın olan daha çok işi kurtarır.
+- Cache'in durabileceği yerler: **tarayıcı, CDN, reverse proxy, uygulamanın kendi belleği, dağıtık cache, veritabanının cache'i.** Kullanıcıya yakın olan daha çok işi kurtarır.
 - **Yerel bellek** en hızlısıdır ama her sunucunun kendi kopyası vardır; **dağıtık cache** bir ağ adımı uzaktadır ama herkes aynı veriyi görür. İkisi birlikte kullanılabilir.
 - Kişiye özel veri ortak cache'e konmaz; sistem cache boşken de doğru çalışmalıdır.
 </Ozet>
