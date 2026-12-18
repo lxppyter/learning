@@ -156,6 +156,30 @@ docker compose exec pg19 pgbench -n -c 4 -T 15 -f /work/sql/load.sql shop | Sele
 docker compose exec pg19 psql -d shop -c "DROP SUBSCRIPTION up_sub;"
 docker compose exec pg16 psql -c "SELECT count(*) AS kalan_slot FROM pg_replication_slots;"
 
+# @gorev surum-15
+# @adim imaj
+docker compose --profile upgrade build --quiet upgrade
+docker compose --profile upgrade run --rm upgrade ls /usr/lib/postgresql
+# @adim eski-kume
+docker compose --profile upgrade run --rm upgrade bash -c 'B=/usr/lib/postgresql; $B/15/bin/initdb -D /upg/p15 -U postgres > /dev/null && $B/15/bin/pg_ctl -D /upg/p15 -l /upg/p15.log -w start > /dev/null && createdb shop15 && psql -q -d shop15 -f /work/sql/15_erisim.sql && $B/15/bin/pg_ctl -D /upg/p15 -w stop > /dev/null && $B/15/bin/postgres --version'
+# @adim yeni-kume
+docker compose --profile upgrade run --rm upgrade /usr/lib/postgresql/19/bin/initdb -D /upg/p15new -U postgres --no-data-checksums
+# @kontrol uyumluluk hata
+docker compose --profile upgrade run --rm upgrade bash -c 'B=/usr/lib/postgresql; $B/19/bin/pg_upgrade -b $B/15/bin -B $B/19/bin -d /upg/p15 -D /upg/p15new --check; s=$?; cat /upg/p15new/pg_upgrade_output.d/*/gist_inet_ops.txt; exit $s'
+# @bekle gist_inet_ops
+# @adim duzelt
+docker compose --profile upgrade run --rm upgrade bash -c 'B=/usr/lib/postgresql; rm -rf /upg/p15new/pg_upgrade_output.d && $B/15/bin/pg_ctl -D /upg/p15 -l /upg/p15.log -w start > /dev/null && psql -q -d shop15 -f /work/sql/15_duzelt.sql && $B/15/bin/pg_ctl -D /upg/p15 -w stop > /dev/null'
+# @kontrol yeniden
+docker compose --profile upgrade run --rm upgrade bash -c 'B=/usr/lib/postgresql; $B/19/bin/pg_upgrade -b $B/15/bin -B $B/19/bin -d /upg/p15 -D /upg/p15new --check'
+# @bekle Clusters are compatible
+# @adim yukselt
+docker compose --profile upgrade run --rm upgrade bash -c 'B=/usr/lib/postgresql; time $B/19/bin/pg_upgrade -b $B/15/bin -B $B/19/bin -d /upg/p15 -D /upg/p15new --link'
+# @kontrol dogrula
+docker compose --profile upgrade run --rm upgrade bash -c 'B=/usr/lib/postgresql; $B/19/bin/pg_ctl -D /upg/p15new -l /upg/p15new.log -w start > /dev/null && vacuumdb --all --analyze-in-stages --missing-stats-only > /dev/null && psql -q -f /upg/update_extensions.sql && psql -d shop15 -f /work/sql/15_dogrula.sql && $B/19/bin/pg_ctl -D /upg/p15new -w stop > /dev/null'
+# @bekle /Index Scan (on|using) erisim_ip/
+# @adim temizle
+docker compose --profile upgrade run --rm upgrade rm -rf /upg/p15 /upg/p15new /upg/p15.log /upg/p15new.log /upg/update_extensions.sql /upg/delete_old_cluster.sh
+
 # @gorev bitti-mi
 # @kontrol son-durum
 docker compose exec pg19 psql -d shop -c "SELECT current_setting('server_version') AS surum, (SELECT count(*) FROM orders) AS siparis, (SELECT count(*) FROM pg_subscription) AS abonelik;"

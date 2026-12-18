@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { PARTS, sectionHref } from "@/lib/toc";
 import { PG_VERSION } from "@/components/sql-example";
+import { PROJECTS, levelCounts, projectHref } from "@/lib/projects";
+import { LEVEL_LABEL, type Level } from "@/lib/levels";
 
 const HOW = [
   {
@@ -215,6 +217,48 @@ export default function Home() {
           </div>
         </section>
       ))}
+
+      <section aria-labelledby="projects-title" className="mt-20">
+        <div className="flex items-baseline gap-4 border-b border-rule pb-4">
+          <span className="font-serif text-4xl text-signal">◆</span>
+          <div>
+            <h2 id="projects-title" className="font-serif text-3xl text-pale">
+              <Link href="/projeler/" className="hover:text-signal">Projeler</Link>
+            </h2>
+            <div className="font-mono text-[11px] tracking-[0.16em] text-muted">
+              UYGULAMALI · DOCKER İLE KURULUMDAN SONUCA
+            </div>
+          </div>
+        </div>
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {PROJECTS.map((p, i) => {
+            const counts = levelCounts(p);
+            const levels = (Object.keys(counts) as Level[])
+              .filter((l) => counts[l] > 0)
+              .map((l) => `${counts[l]} ${LEVEL_LABEL[l]}`)
+              .join(" · ");
+            return (
+              <Link
+                key={p.slug}
+                href={projectHref(p.slug)}
+                className="group flex flex-col rounded-lg border border-rule bg-raised p-5 transition-colors hover:border-signal"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <span className="font-mono text-3xl text-signal">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span className="rounded-full border border-signal/60 px-2 py-0.5 font-mono text-[10px] tracking-[0.14em] text-signal uppercase">
+                    {p.tasks.length} görev
+                  </span>
+                </div>
+                <div className="mt-4 font-serif text-xl leading-snug text-pale">{p.title}</div>
+                <p className="mt-2 line-clamp-3 text-[14px] leading-relaxed text-muted">{p.summary}</p>
+                <div className="mt-auto pt-4 font-mono text-[11px] text-muted">{levels}</div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Only the home page has a footer: on lesson pages it covered the
           bottom of the fixed chapter menu. */}

@@ -1,0 +1,70 @@
+export const metadata = {
+  title: "15'ten 19'a: --check yükseltmeyi durdurursa · Upgrade Lab",
+  description: "Upgrade Lab projesinin sekizinci görevi: bir PostgreSQL 15 kümesini pg_upgrade ile 19'a yükseltirken --check'in btree_gist'in gist_inet_ops indeksleri yüzünden yükseltmeyi durdurduğunu görmek, indeksi yerleşik inet_ops ile yeniden kurup --link ile yükseltmek; gerçek çıktı.",
+};
+
+<GorevBaslik
+  proje="upgrade-lab"
+  gorev="surum-15"
+  lead="Her yükseltme 16'dan başlamaz. Bu görevde daha eski bir sürümden, 15'ten 19'a çıkacaksın. pg_upgrade'in ön kontrolü bu kez bir sorun bulacak: yeni sürüme taşınamayan bir indeks. Engeli yükseltmeden önce kaldıracak ve yükseltmeyi tamamlayacaksın."
+/>
+
+<Gorev olcut="--check sorunu ve sorunlu indeksin adını gösterdi; indeksi yerleşik inet_ops ile yeniden kurduktan sonra --check &quot;Clusters are compatible&quot; dedi; --link ile yükseltilen 19 kümesinde satır sayısı aynı ve aralık araması indeksi kullanıyor.">
+1. `upgrade` imajına PostgreSQL 15 binary'lerini de ekle ve imajı yeniden derle.
+2. `upgrade` container'ında `/upg/p15`'te bir 15 kümesi kur, başlat, `shop15` veritabanını aç ve verilen `sql/15_erisim.sql` dosyasını yükle: `btree_gist` eklentisi, 100.000 IP kaydı ve IP üzerinde bir GiST indeksi. Kümeyi durdur.
+3. `/upg/p15new`'de boş bir 19 kümesi kur ve `pg_upgrade --check` çalıştır. Hatayı ve sorunlu indekslerin listesini oku.
+4. `sql/15_duzelt.sql` dosyasını yaz: indeksi, aynı işi gören yerleşik opclass ile yeniden kur. 15 kümesinde çalıştır.
+5. `--check`'i tekrarla, sonra `--link` ile yükselt.
+6. 19 kümesini başlat, eksik istatistikleri topla, pg_upgrade'in ürettiği `update_extensions.sql` dosyasını çalıştır ve verilen `sql/15_dogrula.sql` ile doğrula. En sonda iki kümeyi de sil.
+</Gorev>
+
+<Dosyalar proje="upgrade-lab" gorev="surum-15" />
+
+<Ipucu no={1}>
+GiST, `inet` tipi için iki ayrı operatör sınıfı (opclass) tanır: PostgreSQL'in kendi `inet_ops`'u ve `btree_gist` eklentisinin `gist_inet_ops`'u. 15'te (ve 19'dan önceki sürümlerde) `btree_gist` yüklüyse ve opclass yazılmazsa varsayılan olarak eklentininki seçilir; 19'da varsayılan artık yerleşik `inet_ops`. PostgreSQL 19'un pg_upgrade'i eklentinin bu opclass'ını kullanan indeksleri taşıyamaz; `--check` onları yükseltmeden önce bulur.
+</Ipucu>
+
+<Ipucu no={2}>
+İndeksi düşürüp hemen yeniden kurmak yerine önce yenisini kur, sonra eskisini düşür: aradaki sürede de sorgular bir indeks bulur. Canlı bir sistemde yeni indeksi `CREATE INDEX CONCURRENTLY` ile kurarsın (MigrationGuard'daki gibi). `--check` başarısız olunca raporlarını yeni kümedeki `pg_upgrade_output.d` altında zaman damgalı bir klasörde bırakır. Tekrar denemeyi engellemez ama her denemede bir klasör daha birikir; düzelttikten sonra silebilirsin.
+</Ipucu>
+
+<Ipucu no={3}>
+`upgrade` container'ında sunucu ana süreç değil, bu yüzden kümeyi `pg_ctl ... -l log_dosyası -w start` ile başlatıp durdurursun; istemciler varsayılan sokete bağlanır. Her komut ayrı bir `run --rm` olduğundan kümeyi her komutun sonunda durdur. `pg_ctl -o "..."` ile sunucuya seçenek vermek isteyebilirsin, ama Windows PowerShell 5.1 komutun içindeki çift tırnakları Docker'a iletirken düşürür; bu görevde seçenek gerekmiyor.
+</Ipucu>
+
+<Cozum>
+<Dosya proje="upgrade-lab" yol="upgrade/Dockerfile" />
+
+PGDG deposunda her major sürüm ayrı bir bileşendir; satırın sonuna `15` de eklendi.
+
+<Adim proje="upgrade-lab" id="surum-15/imaj" title="İmajı yeniden derle" caption="Artık imajda üç sürüm var: eski kümeleri okumak için 15 ve 16, yeni küme için 19." />
+
+<Adim proje="upgrade-lab" id="surum-15/eski-kume" title="15 kümesi ve veri" caption="Opclass yazılmadığı için indeks btree_gist'in gist_inet_ops'unu kullanıyor." />
+
+<Adim proje="upgrade-lab" id="surum-15/yeni-kume" title="Boş 19 kümesi" caption="15'in initdb'si data checksums'ı varsayılan olarak açmaz, 19'unki açar. İki kümenin ayarı aynı olmalı; bu yüzden --no-data-checksums." />
+
+<Dosya proje="upgrade-lab" yol="sql/15_duzelt.sql" />
+
+<Adim proje="upgrade-lab" id="surum-15/duzelt" title="İndeksi yeniden kur" />
+
+<Adim proje="upgrade-lab" id="surum-15/yukselt" title="--link ile yükselt" caption="Sondaki notice: pg_upgrade eklentileri eski sürümleriyle taşır. btree_gist'in 19'da daha yeni bir sürümü var; pg_upgrade onu güncelleyen ALTER EXTENSION komutlarını çalıştığı klasöre, update_extensions.sql dosyasına yazdı." />
+
+<Adim proje="upgrade-lab" id="surum-15/temizle" title="Temizle" caption="Çıktı vermez. 15 kümesi --link'ten sonra güvenle açılamaz; deneme bittiği için ikisi de, pg_upgrade'in bıraktığı iki dosyayla birlikte siliniyor." />
+</Cozum>
+
+## Kontrol et
+
+<Kontrol proje="upgrade-lab" id="surum-15/uyumluluk" caption="pg_upgrade eski kümeye dokunmadan durdu ve sorunlu indeksleri veritabanı adıyla birlikte bir dosyaya yazdı. Yükseltme gecesi değil, önceden --check çalıştırmanın nedeni bu." />
+
+<Kontrol proje="upgrade-lab" id="surum-15/yeniden" />
+
+<Kontrol proje="upgrade-lab" id="surum-15/dogrula" caption="Satırlar eksiksiz, btree_gist güncellendi, indeks yerleşik inet_ops ile geldi ve aralık araması onu kullanıyor." />
+
+<Kirilirsa>
+- **`bash: line 1: /usr/lib/postgresql/15/bin/initdb: No such file or directory`** ya da pg_upgrade'de **`check for "/usr/lib/postgresql/15/bin" failed: No such file or directory`**: imajda 15 yok. Dockerfile'daki `sed` satırına (bileşen listesinde `15`) ve `apt-get install` satırına (`postgresql-15`) bak ve imajı yeniden derle.
+- **`--check`: `old cluster does not use data checksums but the new one does`**: yeni kümeyi `--no-data-checksums` ile kur ya da eski kümede `pg_checksums --enable` çalıştır.
+- **İkinci `--check` hâlâ `gist_inet_ops` diyor**: eski indeks düşmemiş ya da yeni indekste opclass yazılmamış (`btree_gist` yüklüyken yazılmazsa yine eklentininki seçilir).
+- **Eklenti yükseltmeden sonra eski sürümde kalıyor**: `update_extensions.sql` çalıştırılmadı. pg_upgrade dosyayı çalıştığı klasöre yazar; burada container'ın çalışma klasörü olan `/upg/update_extensions.sql`.
+</Kirilirsa>
+
+<GorevGezinti proje="upgrade-lab" gorev="surum-15" />

@@ -42,12 +42,13 @@ Karar tablosuna bir de "Ne zaman seçerim" kolonu ekle ve her yol için tek cüm
 
 Örnek bir anlatım:
 
-> 16'dan 19'a geçişi aynı veritabanında üç yolla denedim ve her birinde önceki ve sonraki doğrulama çıktılarının birebir aynı olduğunu gösterdim. pg_dump en basitiydi ama kesintisi veriyle büyüyor. pg_upgrade'i önce `--check` ile çalıştırdım; `--link`'in diski kopyalamadığını ve pg_upgrade'in eski kümenin `pg_control` dosyasının adını değiştirdiğini gördüm. Yeni küme başlatıldıktan sonra geri dönüş yalnızca yedekten olabileceği için yedekten dönüşü gerçekten prova ettim. Logical replication ile yük altındayken geçtim; kesinti yaklaşık bir saniyeydi. En sık hatayı da geçişten önce ürettim: sequence'ler taşınmadığı için yeni sunucudaki ilk INSERT çakışıyor; bu yüzden geçişte sequence'leri elle eşitledim.
+> 16'dan 19'a geçişi aynı veritabanında üç yolla denedim ve her birinde önceki ve sonraki doğrulama çıktılarının birebir aynı olduğunu gösterdim. pg_dump en basitiydi ama kesintisi veriyle büyüyor. pg_upgrade'i önce `--check` ile çalıştırdım; `--link`'in diski kopyalamadığını ve pg_upgrade'in eski kümenin `pg_control` dosyasının adını değiştirdiğini gördüm. Yeni küme başlatıldıktan sonra geri dönüş yalnızca yedekten olabileceği için yedekten dönüşü gerçekten prova ettim. Logical replication ile yük altındayken geçtim; kesinti yaklaşık bir saniyeydi. 15'ten 19'a çıkarken `--check` yükseltmeyi `btree_gist`'in `gist_inet_ops` indeksi yüzünden durdurdu; indeksi yerleşik `inet_ops` ile yeniden kurup yükselttim. En sık hatayı da geçişten önce ürettim: sequence'ler taşınmadığı için yeni sunucudaki ilk INSERT çakışıyor; bu yüzden geçişte sequence'leri elle eşitledim.
 
 Kontrol listesi:
 
 - [ ] Üç yolda da doğrulama çıktıları eşleşiyor.
 - [ ] Her yolun kesinti süresi ölçülmüş.
+- [ ] `--check`'in durdurduğu bir yükseltme (15'ten 19'a) görülmüş ve engel yükseltmeden önce kaldırılmış.
 - [ ] Sequence hatası görülmüş ve `docs/runbooks/cutover.md` dosyasına yazılmış.
 - [ ] En az bir geri dönüş prova edilmiş ve süresi `docs/runbooks/rollback.md` dosyasında.
 - [ ] "16'dan 19'a nasıl çıkarız?" sorusunu üç dakikada, seçenekleriyle anlatabiliyorum.
@@ -56,7 +57,6 @@ Kontrol listesi:
 
 ## İsteğe bağlı alıştırmalar
 
-- `compose.yaml`'da `postgres:16`'yı `postgres:15`'e, Dockerfile'da `16`'yı `15`'e çevirip 2. yolu tekrarla ve farkları yaz.
 - Aynı sürümde sunucu taşımak için (örneğin 19'dan 19'a, eski diskten yeni sunucuya) fiziksel replikasyon kullanılır: `pg_basebackup -R` ile standby kur, gecikme sıfıra inince `pg_promote()`. Adımları Atlas Commerce projesinin [replika ve failover görevinde](/projeler/atlas-commerce/replika-ve-failover/) yaptın.
 
 <GorevGezinti proje="upgrade-lab" gorev="bitti-mi" />

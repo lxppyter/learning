@@ -154,7 +154,7 @@ export const PROJECTS: Project[] = [
       "Yük altındaki bir PostgreSQL 16'yı üç yolla 19'a taşı: pg_dump, pg_upgrade ve logical replication. Her yolda kesintiyi ölç, veriyi doğrula, geri dönüşü prova et.",
     outcome:
       "Üç yükseltme yolunun ölçülmüş kesinti süreleri, her yolda birebir eşleşen doğrulama çıktıları, gerçekten prova edilmiş bir geri dönüş ve kendi ölçümlerinle doldurulmuş bir karar tablosu.",
-    duration: "yaklaşık 6 saat",
+    duration: "yaklaşık 7 saat",
     lessons: ["18.6", "25.1", "pg_dump", "pg_upgrade", "29.1", "29.2", "29.7", "26.3"],
     tasks: [
       { slug: "kurulum", title: "Kurulum", level: "junior", given: [".env.example", "sql/00_seed.sql", "sql/load.sql"], write: ["compose.yaml", "sql/verify.sql"] },
@@ -164,6 +164,7 @@ export const PROJECTS: Project[] = [
       { slug: "pg-upgrade", title: "2. yol: pg_upgrade", level: "senior", given: [], write: [] },
       { slug: "geri-donus", title: "Geri dönüş provası", level: "senior", given: [], write: [] },
       { slug: "logical-replication", title: "3. yol: logical replication", level: "senior", given: [], write: [] },
+      { slug: "surum-15", title: "15'ten 19'a: --check yükseltmeyi durdurursa", level: "mid", given: ["sql/15_erisim.sql", "sql/15_dogrula.sql"], write: ["sql/15_duzelt.sql"] },
       { slug: "bitti-mi", title: "Bitti mi?", level: "mid", given: [], write: [] },
     ],
   },

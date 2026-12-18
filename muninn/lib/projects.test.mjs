@@ -46,7 +46,7 @@ test("levelCounts counts pgPulse's levels", () => {
 });
 
 test("levelCounts counts Upgrade Lab's levels", () => {
-  assert.deepEqual(levelCounts(PROJECTS.find((p) => p.slug === "upgrade-lab")), { junior: 1, mid: 4, senior: 3 });
+  assert.deepEqual(levelCounts(PROJECTS.find((p) => p.slug === "upgrade-lab")), { junior: 1, mid: 5, senior: 3 });
 });
 
 test("levelCounts counts Atlas Sertleştirme's levels", () => {

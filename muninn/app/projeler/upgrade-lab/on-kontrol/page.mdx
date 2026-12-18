@@ -29,7 +29,7 @@ Bir veritabanındaki eklentiler `pg_extension`'da, sunucuya kurulabilecek olanla
 
 Kaynak runbook yedeği verinin durduğu `/upg` volume'una yazıyor. Burada proje klasörüne (`/work/backups`) yazıyoruz: 6. görevde o volume'u temizleyeceksin ve yedek ondan sonra da yerinde olmalı.
 
-Sürüm notlarından bir örnek: PostgreSQL 19'un pg_upgrade'i, `btree_gist` ile `inet` ya da `cidr` kolonlarına açılmış indeksleri olan kümeleri artık kabul etmiyor. Bu veritabanında öyle bir indeks yok; 4. görevdeki `--check` çıktısında `Checking for uses of gist_inet_ops/gist_cidr_ops` satırının `ok` olduğunu göreceksin. Olsaydı yükseltmeden önce o indeksleri silip yükseltmeden sonra yeniden açman gerekirdi.
+Sürüm notlarından bir örnek: PostgreSQL 19'un pg_upgrade'i, `btree_gist` ile `inet` ya da `cidr` kolonlarına açılmış indeksleri olan kümeleri artık kabul etmiyor. Bu veritabanında öyle bir indeks yok; 4. görevdeki `--check` çıktısında `Checking for uses of gist_inet_ops/gist_cidr_ops` satırının `ok` olduğunu göreceksin. Olsaydı ne olacağını [15'ten 19'a görevinde](/projeler/upgrade-lab/surum-15/) deneyeceksin: `--check` yükseltmeyi durdurur ve indeksleri yerleşik `inet_ops` ile yeniden kurman gerekir.
 </Cozum>
 
 ## Kontrol et

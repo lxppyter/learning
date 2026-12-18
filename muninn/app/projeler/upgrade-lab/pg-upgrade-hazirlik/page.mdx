@@ -10,7 +10,7 @@ export const metadata = {
 />
 
 <Gorev olcut="upgrade imajında /usr/lib/postgresql altında 16 ve 19 var; pg_upgrade --check sonunda &quot;Clusters are compatible&quot; diyor.">
-1. `upgrade/Dockerfile` yaz: `postgres:19` imajına PostgreSQL 16'nın programlarını ekle.
+1. `upgrade/Dockerfile` yaz: `postgres:19` imajına PostgreSQL 16'nın programlarını ekle. (Aşağıdaki çözüm dosyanın son hâlini gösteriyor: 8. görevde 15'i de ekleyeceksin, bu yüzden imajda 15 de görünüyor.)
 2. İmajı derle ve içinde iki sürümün de olduğunu gör.
 3. pg16'nın doğrulama çıktısını `before_B.txt` dosyasına yaz ve pg16'yı durdur.
 4. `upgrade` container'ında `/upg/new` altına boş bir PostgreSQL 19 kümesi kur.
