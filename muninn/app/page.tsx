@@ -60,11 +60,11 @@ export default function Home() {
               id="hero-title"
               className="mt-5 font-serif text-[clamp(3rem,6vw,6.5rem)] leading-[0.95] font-medium tracking-[-0.035em] text-pale"
             >
-              Dokümanı oku.
+              Resmi doküman,
               <br />
-              <span className="font-accent font-normal tracking-normal text-rose">Resmini</span>
+              <span className="font-accent font-normal tracking-normal text-rose">bölüm bölüm</span>
               <br />
-              zihnine çiz.
+              Türkçe.
             </h1>
           </div>
 
