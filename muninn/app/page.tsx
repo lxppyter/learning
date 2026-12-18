@@ -270,7 +270,13 @@ export default function Home() {
         <div lang="en" className="font-accent text-[17px] text-pale">
           Just the source.{" "}
           <span className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">
-            · lxppyter
+            ·{" "}
+            <a
+              href="https://lxppyter.github.io/"
+              className="underline decoration-rule-strong underline-offset-4 hover:text-signal"
+            >
+              lxppyter
+            </a>
           </span>
         </div>
       </footer>
