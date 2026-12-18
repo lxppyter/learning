@@ -1,0 +1,165 @@
+export const metadata = {
+  title: "5.2 Pub/sub ve message broker",
+  description: "Bir olayı ilgilenen herkese iletmek: noktadan noktaya kuyruk ile yayınla-abone ol farkı, message broker'ın rolü, mesajı teslimde silen broker'lar ile kayıt tutan log tabanlı broker'lar (Kafka), parçalar, sıra ve tüketici grupları.",
+};
+
+<Baslik
+  ders="pub-sub"
+  lead="Bir kuyrukta her işi tek bir işçi alır. Ama bazen olan bir şeyi birden çok tarafın duyması gerekir: bir sipariş verildiğinde bildirim, kahveci ekranı, puan sistemi ve raporlar. Bu ders bu iletimin yolunu, yayınla ve abone ol modelini, ve bunu taşıyan iki farklı broker türünü anlatıyor."
+/>
+
+<Senaryo>
+Fincan'da bir sipariş oluştuğunda sipariş servisi sırayla beş yeri çağırıyordu: müşteriye bildirim, kahvecinin ekranı, sadakat puanları, fatura ve analiz. Bildirim servisi bir gün yavaşladı ve **sipariş vermek** de yavaşladı. Puan servisi çöktüğünde siparişler hata vermeye başladı.
+
+Her yeni ekip "siparişlerden haberdar olmak istiyoruz" dediğinde sipariş servisinin koduna bir çağrı daha ekleniyordu. Analiz ekibi ise başka bir şey istiyordu: geçen haftanın bütün siparişlerini, yeni yazdıkları bir hesapla **yeniden** işlemek.
+</Senaryo>
+
+## Noktadan noktaya ve yayınla-abone ol
+
+[5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)'deki kuyrukta her mesajı **tek bir** tüketici alır. İşçiler aynı işi paylaşır; bir mesaj bir kez işlenir. Buna **noktadan noktaya** (point-to-point) iletim denir.
+
+**Pub/sub** (publish/subscribe, yayınla ve abone ol) modelinde ise:
+
+- Üretici, mesajı belirli bir alıcıya değil bir **konuya** (topic) yayınlar: "sipariş oluştu".
+- O konuya **abone** olan her taraf mesajın **kendi kopyasını** alır.
+- Yayıncı abonelerin kim olduğunu, kaç tane olduğunu bilmez.
+
+<Diyagram
+  baslik="Bir olay, birçok abone"
+  ipucu="yayıncı aboneleri tanımaz"
+  kutular={[
+    { id: "siparis", ad: "Sipariş servisi", alt: "yayıncı", tur: "sunucu", x: 0, y: 1.5 },
+    { id: "konu", ad: "sipariş-oluştu", alt: "konu", tur: "kuyruk", x: 1.5, y: 1.5 },
+    { id: "bildirim", ad: "Bildirim", tur: "sunucu", x: 3, y: 0 },
+    { id: "ekran", ad: "Kahveci ekranı", tur: "sunucu", x: 3, y: 1 },
+    { id: "puan", ad: "Puanlar", tur: "sunucu", x: 3, y: 2 },
+    { id: "analiz", ad: "Analiz", tur: "sunucu", x: 3, y: 3 },
+  ]}
+  oklar={[
+    { den: "siparis", e: "konu", etiket: "yayınla" },
+    { den: "konu", e: "bildirim" },
+    { den: "konu", e: "ekran" },
+    { den: "konu", e: "puan" },
+    { den: "konu", e: "analiz" },
+  ]}
+  aciklama="Sipariş servisi olayı bir kez yayınlar ve işi biter. Her abone olayın kendi kopyasını kendi hızında işler. Puan servisinin çökmesi sipariş vermeyi etkilemez; yeni bir abone eklemek için sipariş servisine dokunmak gerekmez."
+/>
+
+Senaryodaki iki sorun böylece çözülür:
+
+1. **Yavaşlık yayılmaz.** Sipariş servisi olayı yayınlar ve cevabını döner. Abonelerden biri yavaşlar ya da çökerse yalnızca kendi işi gecikir; olaylar onu bekler.
+2. **Yeni abone eklemek kolaydır.** Fatura ekibi konuya abone olur; sipariş servisinin kodu değişmez. Sistem parçaları arasındaki bu gevşek bağ, servisleri ayırmanın ([5.6](/asenkron-ve-mimari/uygulama-katmani/)) temel araçlarından biridir.
+
+Bedeli: sipariş servisi artık olayın **işlenip işlenmediğini bilmez**. Bir abonenin olayları kaçırması ya da yanlış işlemesi sessizce olur; bu yüzden her abone ayrıca izlenmelidir. Ayrıca sistemin akışını tek bir koddan okumak zorlaşır: "bir sipariş oluşunca ne olur?" sorusunun cevabı beş ayrı serviste dağınıktır ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)).
+
+## Message broker
+
+Üreticiler ile tüketiciler arasında mesajları kabul eden, saklayan ve doğru yerlere ileten sisteme **message broker** (mesaj aracısı) denir. Broker'lar iki ana düşünceye ayrılır.
+
+### Teslim edince silen broker'lar
+
+RabbitMQ ya da Amazon SQS ile SNS gibi klasik broker'larda mesaj, tüketiciye teslim edilip onaylandıktan sonra **silinir**. Broker'ın asıl işi yönlendirmedir: hangi mesaj hangi kuyruklara gidecek, kim alacak. Pub/sub için her abonenin kendi kuyruğu olur ve broker her mesajı bütün abone kuyruklarına kopyalar.
+
+- **İyi olduğu:** iş dağıtmak, esnek yönlendirme kuralları, mesaj başına onay ve yeniden deneme.
+- **Zayıf olduğu:** geçmişe dönmek. İşlenmiş mesaj artık yoktur; analiz ekibinin "geçen haftayı yeniden işle" isteği karşılanamaz.
+
+### Log tabanlı broker'lar
+
+**Kafka** ve benzerleri (Amazon Kinesis, Redpanda, Apache Pulsar) başka bir yol izler: mesajlar diske, sonuna eklenen ve **silinmeyen** bir günlüğe (log) yazılır. Tıpkı [4.1](/veri-katmani/acid-ve-izolasyon/)'deki write-ahead log gibi.
+
+- Her mesajın günlükte bir **sıra numarası** (offset) vardır.
+- Tüketiciler mesajı silmez; yalnızca **nerede kaldıklarını** (son okudukları numarayı) kaydeder.
+- Mesajlar belli bir süre (örneğin 7 gün) ya da boyut dolana kadar tutulur. Bu süre içinde her tüketici istediği numaraya geri dönüp **yeniden okuyabilir**.
+
+Analiz ekibinin isteği böyle karşılanır: yeni hesapla çalışan bir tüketici, okuma konumunu bir hafta öncesine alır ve baştan okur. Diğer abonelerin hiçbiri bundan etkilenmez.
+
+## Parçalar ve sıra
+
+Tek bir günlük, tek bir makinenin diskine ve hızına bağlıdır. Bu yüzden Kafka'da bir konu **parçalara** (partition) bölünür; her parça ayrı bir günlüktür ve farklı makinelerde durabilir ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+
+- Üretici her mesaja bir **anahtar** verebilir; aynı anahtarlı mesajlar hep **aynı parçaya** gider.
+- **Sıra yalnızca bir parçanın içinde garanti edilir.** Bütün konu boyunca değil.
+
+Bir siparişin olayları ("oluştu", "hazırlandı", "teslim edildi") sırasıyla işlenmeliyse, anahtar olarak sipariş numarası verilir; böylece hepsi aynı parçada, doğru sırada durur. Farklı siparişlerin olayları farklı parçalara dağılır ve paralel işlenir.
+
+### Tüketici grupları
+
+Aynı konuyu okuyan tüketiciler **gruplar** halinde çalışır:
+
+- Bir **grubun içinde** her parça yalnızca bir tüketiciye verilir. Grup, konunun mesajlarını kendi üyeleri arasında **paylaşır**. Bu, noktadan noktaya kuyruk davranışıdır.
+- **Farklı gruplar** konunun **tamamını** ayrı ayrı okur. Bu da pub/sub davranışıdır.
+
+Bildirim servisinin on kopyası tek bir grup olur ve siparişleri paylaşır; puan servisi ayrı bir gruptur ve hepsini ayrıca alır.
+
+<Hesap title="Kaç parça, ne kadar disk?">
+1. Yoğun saatte saniyede **50.000** olay yayınlanıyor. Tek bir tüketici kopyası saniyede **5.000** olay işleyebiliyor.
+2. Bir grubun içinde bir parçayı yalnızca bir tüketici okuyabildiği için, en az 50.000 / 5.000 = **10** tüketici ve dolayısıyla en az **10 parça** gerekir. Büyümeye yer bırakmak için **30** parça açılır; parça sayısını sonradan artırmak, aynı anahtarın başka bir parçaya düşmesine ve sıranın bozulmasına yol açabilir.
+3. Her olay ortalama **1 KB**. Ortalama hız yoğun saatin üçte biri, saniyede yaklaşık 17.000. Günde 17.000 × 86.400 × 1 KB ≈ **1,5 TB**.
+4. 7 gün saklama: yaklaşık **10 TB**. Her parça 3 kopya tutulursa **30 TB** disk.
+5. Saklama süresi bir takastır: uzun süre geçmişe dönme imkânı verir, disk maliyetini doğrusal artırır.
+</Hesap>
+
+<Takas title="Teslim edince silen mi, log tabanlı mı?">
+| | Teslim edince silen (RabbitMQ, SQS) | Log tabanlı (Kafka, Kinesis) |
+|---|---|---|
+| Mesajın ömrü | Onaylanınca silinir | Saklama süresi boyunca durur |
+| Geçmişe dönmek | Yok | Var: okuma konumunu geri al |
+| Sıra | Kuyruk içinde, ama çoklu tüketicide bozulabilir | Parça içinde garanti |
+| İş dağıtımı | Mesaj başına; yavaş bir mesaj diğerlerini bekletmez | Parça başına; parçadaki yavaş bir mesaj arkasındakileri bekletir |
+| Yönlendirme | Esnek kurallar | Basit: konu ve parça |
+| Uygun yer | İş kuyrukları, görev dağıtımı | Olay akışları, çok sayıda abone, yeniden işleme, veri hatları |
+</Takas>
+
+<Zihin title="postacı ve köy meydanındaki pano">
+Teslim edince silen broker bir **postacıdır**. Her abonenin evine mektubun bir kopyasını bırakır. Mektup okunup atıldıktan sonra yoktur; geçen haftaki mektubu yeniden okumak istersen, artık bir yerde değildir.
+
+Log tabanlı broker ise köy meydanındaki **numaralı ilan panosudur**. Her duyuru bir numarayla panoya asılır ve bir hafta orada kalır. Kimse duyuruyu panodan almaz; herkes en son kaçıncı duyuruyu okuduğunu aklında tutar. Yeni taşınan biri isterse bir hafta öncesinden başlayıp hepsini okuyabilir. Pano kalabalıklaşınca mahallelere göre birkaç panoya bölünür; aynı aileyle ilgili duyurular hep aynı panoya asılır ki sırası karışmasın.
+</Zihin>
+
+<Tuzak>
+**Bütün konuda sıra beklemek.** Kafka sırayı yalnızca parça içinde garanti eder. Aynı varlığa ait olayların sırası önemliyse onlara aynı anahtarı ver. Farklı anahtarlar arasında sıra yoktur.
+
+**Kötü seçilmiş anahtar.** Bütün olaylara aynı anahtarı ya da çok az sayıda farklı anahtar vermek bütün yükü tek bir parçaya yığar; diğer parçalar ve onları okuyan tüketiciler boşta kalır.
+
+**Pub/sub ile soru sormak.** "Bu kullanıcının bakiyesi nedir?" gibi hemen cevap bekleyen bir soruyu olaylarla sormaya çalışmak, cevabı beklemek için karmaşık eşleştirmeler gerektirir. Cevap bekleyen sorular için doğrudan çağrı, haberdar etmek için olay kullan.
+</Tuzak>
+
+<KendiniSina soru="Bir konuda 8 parça var ve bir tüketici grubunda 12 tüketici çalışıyor. Ne olur? Hızlanmak için ne yaparsın?">
+Bir grubun içinde her parça yalnızca bir tüketiciye verildiği için 8 tüketici çalışır, 4'ü boşta bekler. Tüketici eklemek hızlandırmaz. Parça sayısını artırmak gerekir; ama bu, anahtarların parçalara dağılımını değiştirebileceği için sıra gerektiren tüketicilerde dikkatle yapılmalıdır. Alternatif olarak her tüketicinin kendi içinde paralel çalışmasını sağlayabilirim, anahtar başına sırayı koruyarak.
+</KendiniSina>
+
+<KendiniSina soru="Bir ödeme servisi 'ödeme alındı' olayını yayınlıyor. Muhasebe ekibi, kendi sistemlerindeki bir hata yüzünden son üç günün olaylarını yanlış işlediklerini fark etti. Hangi broker türünde bu kolayca düzeltilir?">
+Log tabanlı bir broker'da, olaylar saklama süresi içindeyse. Muhasebe tüketicisi hatayı düzeltir, okuma konumunu üç gün öncesine alır ve olayları yeniden işler. İşleme tekrar edilebilir yazılmış olmalıdır ki aynı ödeme iki kez kaydedilmesin. Teslim edince silen bir broker'da olaylar silinmiş olurdu; ödeme servisinin veritabanından yeniden üretmek gerekirdi.
+</KendiniSina>
+
+<KendiniSina soru="Sipariş servisi her sipariş için hem veritabanına yazıyor hem de 'sipariş oluştu' olayını yayınlıyor. Yazma başarılı olup yayınlama başarısız olursa ne olur?">
+Sipariş veritabanında var ama aboneler hiç haberdar olmaz: kahveci siparişi görmez, müşteriye bildirim gitmez. Ters sırada, olay yayınlanıp veritabanı yazması başarısız olursa da olmayan bir sipariş için bildirim gider. Bu iki yazmayı tutarlı yapmanın yolu, olayı veritabanı işleminin içinde bir tabloya yazıp oradan güvenilir biçimde yayınlamak (outbox) ya da veritabanının değişiklik akışını okumaktır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+</KendiniSina>
+
+<Ozet>
+- **Noktadan noktaya:** her mesajı tek bir tüketici alır. **Pub/sub:** her abone mesajın kendi kopyasını alır; yayıncı aboneleri tanımaz.
+- Pub/sub yavaşlığın yayılmasını önler ve yeni abone eklemeyi kolaylaştırır; bedeli, akışın dağılması ve işlenip işlenmediğini bilmemektir.
+- **Message broker** mesajları kabul eder, saklar ve iletir. **Teslim edince silen** broker'lar iş dağıtımında, **log tabanlı** broker'lar olay akışlarında ve yeniden işlemede güçlüdür.
+- Log tabanlı broker'da konu **parçalara** bölünür; **sıra yalnızca parça içinde** garantidir; aynı anahtarlı mesajlar aynı parçaya gider.
+- **Tüketici grubu** içinde parçalar paylaşılır; farklı gruplar konunun tamamını ayrı ayrı okur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Pub/sub nedir?"**
+
+"Bir yayıncının mesajı belirli bir alıcıya değil bir konuya gönderdiği, o konuya abone olan herkesin mesajın kendi kopyasını aldığı bir iletişim modelidir. Yayıncı aboneleri tanımaz. Örneğin bir sipariş oluştuğunda bildirim, fatura ve analiz servisleri aynı olayı ayrı ayrı alıp kendi işlerini yapar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"RabbitMQ ile Kafka arasındaki temel fark nedir?"**
+
+"RabbitMQ klasik bir mesaj aracısıdır: mesajı tüketiciye teslim eder, onay gelince siler ve esnek yönlendirme kuralları sunar; iş dağıtmak için çok uygundur. Kafka ise mesajları parçalara bölünmüş, silinmeyen günlüklere yazar; tüketiciler yalnızca nerede kaldıklarını tutar ve saklama süresi içinde geriye dönüp yeniden okuyabilir. Sıra parça içinde garantidir. Çok sayıda bağımsız abone, yüksek hacim ve olayları yeniden işleme ihtiyacı varsa Kafka'yı, görev kuyruğu ve mesaj başına yeniden deneme ihtiyacı varsa RabbitMQ'yu seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Olay tabanlı bir sistemde olay şemalarının zamanla değişmesini nasıl yönetirsin?"**
+
+"Olaylar, yayıncı ile tanımadığı aboneler arasında bir sözleşmedir; bu yüzden API gibi sürümlendiririm ([2.8](/ag-ve-api/api-tasarimi/)). Şemaları bir şema kayıt sisteminde tutar, yalnızca geriye uyumlu değişikliklere izin veririm: yeni alanlar isteğe bağlı eklenir, alanlar silinmez ya da anlamı değiştirilmez. Kırıcı bir değişiklik gerekiyorsa yeni bir konu ya da sürüm açar, bir süre iki sürümü birlikte yayınlar ve aboneler geçince eskiyi kapatırım. Log tabanlı broker'da eski olaylar saklama süresi boyunca durduğu için, yeniden işleyen tüketicilerin eski sürümleri de okuyabilmesi gerekir. Olayları ne çok zayıf ne çok şişkin tutarım: aboneler çoğu ihtiyacını olaydan karşılamalı ama yayıncının iç yapısı olaya sızmamalı."
+</Mulakat>
+
+<Gezinti ders="pub-sub" />

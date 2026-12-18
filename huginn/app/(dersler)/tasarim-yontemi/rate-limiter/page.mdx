@@ -1,0 +1,257 @@
+export const metadata = {
+  title: "6.4 Rate limiter",
+  description: "Bir istemcinin belirli bir sürede yapabileceği istek sayısını sınırlamak: nerede durur, beş algoritma (token bucket, leaky bucket, sabit pencere, kayan pencere kaydı, kayan pencere sayacı), sayaçları birçok sunucuda tutarlı tutmak, sınır aşıldığında ne döneceği ve DDoS ile bot trafiğine karşı neyi yapıp neyi yapamadığı.",
+};
+
+<Baslik
+  ders="rate-limiter"
+  lead="Bir sistemin kapasitesi sınırlıdır ve bu kapasite bütün kullanıcılar arasında paylaşılır. Rate limiter, tek bir istemcinin bu paylaşılan kapasiteyi tüketmesini önleyen kapı görevlisidir: 'bu dakika içinde yeterince istedin, biraz bekle.' Basit görünür; ama doğru algoritmayı seçmek, sayaçları onlarca sunucuda tutarlı tutmak ve sınırın kendisini bir darboğaz yapmamak gerçek bir tasarım problemidir."
+/>
+
+<Senaryo>
+Fincan, büyük bir ofis yemek platformuyla bir entegrasyon kurdu: platform kendi kullanıcılarının siparişlerini Fincan'ın API'si üzerinden veriyordu. Bir cuma öğleden sonra platformun yeni sürümündeki bir hata, sipariş durumu sorgusunu bir döngüye soktu. Tek bir API anahtarından saniyede **2.000** istek gelmeye başladı. Sipariş servisi bu yükün altında yavaşladı ve **bütün** Fincan kullanıcılarının siparişleri gecikti.
+
+Aynı ay muhasebe ekibi bir şey fark etti: SMS doğrulama kodu faturası üç katına çıkmıştı. Birisi kayıt sayfasındaki "kod gönder" düğmesini bir betikle, binlerce farklı numaraya, durmadan tetikliyordu. Her SMS'in bir maliyeti vardı.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Bir istemcinin belirli bir zaman penceresinde yapabileceği istek sayısını sınırla; aşan istekleri reddet.
+- Sınırlar farklı anahtarlara göre tanımlanabilsin: **kullanıcı**, **API anahtarı**, **IP adresi**, **uç nokta** ve bunların birleşimleri. Örneğin: "bir API anahtarı saniyede en fazla 100 istek", "bir telefon numarasına saatte en fazla 3 SMS", "giriş uç noktasına IP başına dakikada en fazla 10 deneme".
+- Reddedilen istemci, **neden** reddedildiğini ve **ne zaman** yeniden deneyebileceğini öğrenebilsin.
+
+**Fonksiyonel olmayan:**
+
+- **Düşük gecikme:** her isteğin yolunda olduğu için karar birkaç milisaniyeden kısa sürmeli.
+- **Dağıtık:** onlarca gateway ya da uygulama sunucusu aynı sınırı birlikte uygulamalı. Bir kullanıcı istekleri on sunucuya dağıtarak sınırın on katını kullanamamalı.
+- **Hataya dayanıklı:** rate limiter'ın kendisi çökerse bütün sistem durmamalı.
+- **Yaklaşık doğruluk yeterli:** sınır 100 iken bazen 102 isteğin geçmesi kabul edilebilir; ama 1.000'in geçmesi kabul edilemez.
+
+## 2. Kabaca hesap
+
+<Hesap title="Sayaçlar ne kadar bellek ve işlem ister?">
+1. API'ye tepe anda saniyede **50.000** istek geliyor. Her istek için en az bir sınır kontrolü: saniyede 50.000 sayaç okuma ve güncelleme.
+2. Aynı anda aktif **10 milyon** farklı anahtar (kullanıcı, IP, API anahtarı) var.
+3. Basit bir sayaç: anahtar adı (~32 bayt), sayı (8 bayt), zaman (8 bayt) ve veri yapısı ek yükü ile anahtar başına yaklaşık **100 bayt**. 10 milyon × 100 bayt = **1 GB**. Tek bir bellek içi veritabanına sığar.
+4. Her isteğin zamanını ayrı ayrı tutan bir yöntem (aşağıdaki kayan pencere kaydı) ise, dakikada 100 istek sınırıyla anahtar başına 100 × 8 bayt ve ek yük; yaklaşık **2 KB**. 10 milyon × 2 KB = **20 GB**. Yöntem seçimi belleği 20 katına çıkarabiliyor.
+5. Tek bir Redis sunucusu saniyede yaklaşık **100.000** basit işlem yapabilir. 50.000 kontrol sığar, ama pay azdır; anahtarlara göre birkaç parçaya bölmek gerekir ([4.6](/veri-katmani/consistent-hashing/)).
+</Hesap>
+
+## 3. Nerede durmalı?
+
+- **İstemcide:** mobil uygulamada düğmeyi art arda basılamaz yapmak kullanıcı deneyimi için iyidir, ama **güvenlik değildir**: saldırgan uygulamayı değil, API'yi doğrudan çağırır ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+- **Gateway'de:** bütün dış trafiğin geçtiği tek kapıda ([5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)). Kimlik doğrulandıktan sonra kullanıcı ve API anahtarı bilinir; sınırları tek bir yerden yönetmek kolaydır. En yaygın yer burasıdır.
+- **Servisin içinde:** "bir numaraya saatte 3 SMS" gibi iş kurallarını yalnızca o işi yapan servis bilir. Ayrıca servisler birbirini korumak için de kendi önlerine sınır koyar.
+
+Pratikte ikisi birlikte kullanılır: gateway'de genel ve kaba sınırlar, servislerde işe özel sınırlar.
+
+### API
+
+Rate limiter dışarıya bir uç nokta sunmaz; istek yolunda bir karar verir:
+
+```
+izin_ver_mi(anahtar, kural) → { izin: evet/hayır, kalan, sifirlanma_zamani }
+```
+
+Sınır aşıldığında istemciye **429 Too Many Requests** döner ([2.4](/ag-ve-api/http-ve-tls/)). Cevap başlıklarında sınır, kalan hak ve ne zaman yeniden denenebileceği yazar:
+
+```
+HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 100
+RateLimit-Remaining: 0
+RateLimit-Reset: 23
+Retry-After: 23
+```
+
+İyi davranan bir istemci bu başlıklara bakarak yavaşlar ve 23 saniye sonra, biraz rastgelelikle, yeniden dener ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+
+## 4. Algoritmalar
+
+### Token bucket (jeton kovası)
+
+Her anahtarın bir kovası vardır. Kova en fazla **K** jeton alır ve saniyede **R** jetonla dolar. Her istek bir jeton harcar; kova boşsa istek reddedilir.
+
+- K = 10, R = 2: istemci boşta beklediyse **bir anda 10** istek yapabilir (patlama), sonra saniyede 2'ye iner.
+- Uygulaması basit: her anahtar için yalnızca **jeton sayısı** ve **son dolum zamanı** tutulur. Yeni bir istek geldiğinde, geçen süre kadar jeton eklenir (K'yı aşmadan), sonra bir jeton düşülür.
+- Kısa patlamalara izin verdiği için gerçek kullanıcı davranışına uyar: bir sayfa açılırken art arda birkaç istek atılır, sonra uzun bir sessizlik olur. En yaygın kullanılan algoritmadır.
+
+### Leaky bucket (sızdıran kova)
+
+İstekler bir kuyruğa girer ve kuyruktan **sabit bir hızla** işlenir; kuyruk doluysa yeni istekler reddedilir. Çıkış hızı her zaman düzgündür; bu yüzden arkasındaki sistemin sabit hızla iş alması gereken yerlerde (örneğin dış bir sağlayıcıya saniyede en fazla 10 çağrı) uygundur. Bedeli: patlamaya izin vermez ve kuyrukta bekleyen istekler gecikir ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+### Sabit pencere sayacı
+
+Zamanı sabit pencerelere böl (her dakika 00 saniyede başlar). Her anahtar için o penceredeki istek sayısını tut; sınırı aşınca reddet, yeni pencerede sıfırla.
+
+Çok basit ve ucuz; ama pencere sınırında bir açığı var:
+
+<Hesap title="Sabit pencerenin kenar sorunu">
+1. Sınır: dakikada **100** istek.
+2. İstemci 10:00:59'da **100** istek atıyor: o pencerede sınırın içinde.
+3. 10:01:00'da yeni pencere başlıyor, sayaç sıfırlanıyor. İstemci 10:01:01'de **100** istek daha atıyor.
+4. **2 saniye** içinde **200** istek geçti: sınırın iki katı.
+5. Arkadaki sistem "dakikada 100" varsayımıyla boyutlandırıldıysa, bu kısa sürede iki katı yük görür.
+</Hesap>
+
+### Kayan pencere kaydı
+
+Her anahtar için her isteğin **zamanını** bir listede tut. Yeni bir istek geldiğinde son 60 saniyeden eski kayıtları sil ve kalanları say. Sayı sınırın altındaysa izin ver.
+
+**Kesin** sonuç verir ve kenar sorunu yoktur; ama hesapta gördüğümüz gibi **belleği pahalıdır**: her istek için bir kayıt. Ayrıca reddedilen istekleri de kaydedersen, saldırgan belleği şişirebilir.
+
+### Kayan pencere sayacı
+
+Sabit pencerenin ucuzluğunu, kayan pencerenin düzgünlüğüyle birleştirir. Yalnızca **iki sayı** tutulur: önceki penceredeki ve şimdiki penceredeki istek sayısı. Son 60 saniyedeki istek sayısı, önceki pencerenin örtüşen kısmı oranında **tahmin** edilir.
+
+<Hesap title="Kayan pencere sayacıyla tahmin">
+1. Sınır: dakikada **100**. Önceki pencerede (10:00-10:01) **80** istek, şimdiki pencerede (10:01'den beri) **30** istek var. Şu an 10:01:15.
+2. Son 60 saniye, şimdiki pencerenin ilk 15 saniyesi ile önceki pencerenin son 45 saniyesidir; önceki pencerenin %75'i.
+3. Tahmin: 30 + 80 × 0,75 = **90**. Sınırın altında; istek geçer.
+4. Varsayım, önceki penceredeki isteklerin pencereye **eşit dağıldığıdır**. Gerçekte öyle olmayabilir; ama yaygın kullanımda hata payı küçüktür ve bellek sabit pencereyle aynıdır.
+</Hesap>
+
+<Takas title="Beş algoritma">
+| | Bellek | Patlamaya izin | Kenar sorunu | Kesinlik | Uygun yer |
+|---|---|---|---|---|---|
+| Token bucket | 2 sayı | Evet, K kadar | Yok | İyi | Çoğu API sınırı |
+| Leaky bucket | Kuyruk | Hayır, düzgün çıkış | Yok | İyi | Sabit hızlı dış çağrılar |
+| Sabit pencere | 1 sayı | Pencere başında | Var (2 kat) | Kaba | Basit, kaba sınırlar |
+| Kayan pencere kaydı | İstek başına kayıt | Hayır | Yok | Kesin | Düşük hacimli, kesin sınırlar (SMS, giriş) |
+| Kayan pencere sayacı | 2 sayı | Kısmen | Çok küçük | Yaklaşık | Yüksek hacimli genel sınırlar |
+</Takas>
+
+Fincan genel API sınırları için **token bucket**, SMS ve giriş denemeleri gibi düşük hacimli ama pahalı işlemler için **kayan pencere kaydı** seçti.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Gateway'de dağıtık [rate limiter]"
+  ipucu="kural ayarlardan, sayaç ortak depodan"
+  kutular={[
+    { id: "istemci", ad: "İstemci", tur: "istemci", x: 0, y: 0.6 },
+    { id: "gw", ad: "Gateway", alt: "her kopyada sınırlayıcı", tur: "sunucu", x: 1, y: 0.6 },
+    { id: "kural", ad: "Kurallar", alt: "ayar deposu", tur: "veri", x: 1, y: 1.9 },
+    { id: "sayac", ad: "Sayaçlar", alt: "bellek içi, bölünmüş", tur: "cache", x: 2, y: 1.9 },
+    { id: "servis", ad: "Servisler", tur: "sunucu", x: 3, y: 0 },
+    { id: "red", ad: "429", alt: "Retry-After", tur: "dis", x: 3, y: 1.2 },
+  ]}
+  oklar={[
+    { den: "istemci", e: "gw" },
+    { den: "gw", e: "kural", etiket: "önbellekte", kesikli: true },
+    { den: "gw", e: "sayac", etiket: "artır ve oku", cift: true },
+    { den: "gw", e: "servis", etiket: "izin var" },
+    { den: "gw", e: "red", etiket: "sınır aşıldı" },
+  ]}
+  vurgu={["sayac"]}
+  aciklama="Her gateway kopyası kuralları bir ayar deposundan okuyup belleğinde tutar. Her istekte ilgili anahtarın sayacını ortak bir bellek içi depoda atomik olarak günceller ve sonuca göre isteği servise iletir ya da 429 döner."
+/>
+
+Kurallar kodda değil bir **ayar deposunda** durur; böylece bir müşterinin sınırı yayın yapmadan yükseltilebilir ya da bir saldırı anında bir uç noktanın sınırı dakikalar içinde düşürülebilir. Gateway'ler kuralları belleklerinde tutar ve düzenli olarak yeniler.
+
+## 6. Derinleşme
+
+### Yarış durumu: oku, karşılaştır, yaz
+
+Saf bir uygulama şöyle çalışır: sayacı oku, sınırla karşılaştır, bir artırıp geri yaz. İki gateway aynı anahtar için aynı anda 99'u okursa, ikisi de "sınırın altında" der ve ikisi de 100 yazar; **iki istek geçer ama sayaç yalnızca bir artar**. Bu, [4.1](/veri-katmani/acid-ve-izolasyon/)'deki kayıp güncellemenin aynısıdır.
+
+Çözüm, okuma-karşılaştırma-yazmanın **tek bir atomik işlem** olmasıdır. Bellek içi depolar bunun için atomik artırma işlemleri ve sunucu tarafında tek parça çalışan küçük betikler sunar: "jetonları hesapla, yeterliyse bir düş, sonucu dön" işlemi depoda tek adımda yapılır. Kilit kullanmak da mümkündür ama her istekte bir kilit, gecikmeyi ve çekişmeyi artırır.
+
+### Her istekte ortak depoya gitmek
+
+Her istek için ortak depoya bir gidiş dönüş, aynı veri merkezinde **0,5-1 ms** ekler ve depoyu kritik bir bağımlılık yapar. Çok yüksek hacimlerde iki iyileştirme yapılır:
+
+- **Yerel ön sayım:** her gateway kendi belleğinde kısa bir süre (örneğin 100 ms) sayar ve ortak depoya toplu olarak yazar. Sınır biraz aşılabilir (yaklaşık doğruluk yeterliydi), karşılığında depo yükü büyük ölçüde düşer.
+- **Kota paylaştırma:** saniyede 1.000 isteklik bir sınır, 10 gateway'e 100'er olarak paylaştırılır; her biri kendi payını yerelde uygular. Yük gateway'lere dengesiz dağılırsa paylar düzenli olarak yeniden hesaplanır.
+
+### Rate limiter çökerse?
+
+Sayaç deposuna ulaşılamıyorsa iki seçenek var:
+
+- **Açık kalmak** (fail open): bütün isteklere izin ver. Sistem çalışmaya devam eder; ama koruma bir süre kalkar.
+- **Kapalı kalmak** (fail closed): bütün istekleri reddet. Koruma sürer; ama rate limiter'ın çökmesi **bütün sistemin** çökmesi demektir.
+
+Genel API sınırları için çoğu zaman **açık kalınır**, çünkü sınırın amacı sistemi korumaktır, onu kapatmak değil; arkadaki servisler kendi aşırı yük korumalarıyla ayakta kalır ([9.4](/ileri-seviye/asiri-yuk/)). SMS gönderimi gibi her isteğin para tuttuğu ya da parola denemesi gibi güvenliğe dokunan işlemlerde ise **kapalı kalınır**.
+
+### Birden çok veri merkezi
+
+Kullanıcılar farklı bölgelerdeki gateway'lere gidiyorsa, her bölgenin sayaçları ayrıdır. Sayaçları bölgeler arasında senkron tutmak her isteğe bölgeler arası gecikme ekler. Pratik çözüm: her bölge kendi sayacını tutar ve küresel sınırın bir payını uygular; bölgeler toplamlarını birkaç saniyede bir asenkron olarak paylaşır. Kısa süreli küçük aşımlar kabul edilir.
+
+## 7. Darboğazlar ve takaslar
+
+### Rate limiter neyi yapamaz?
+
+Rate limiter **bilinen bir istemcinin** payını sınırlar. [5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)'deki tehditlerin bir kısmına karşı tek başına yetersizdir:
+
+- **Hacim saldırıları:** saniyede yüzlerce gigabitlik bir sel, gateway'e ulaştığında zaten bağlantıyı tıkamıştır. Rate limiter'ın bir karar vermesi bile kaynak harcar. Bu saldırılar uç ağda, gateway'den önce emilir.
+- **Dağıtık uygulama saldırıları:** on bin makineden her biri sınırın altında kalırsa, IP başına sınır hiçbirini yakalayamaz. Bunun için **uç nokta başına toplam** sınırlar ("arama uç noktasına toplamda saniyede en fazla 200 önbellekte olmayan sorgu"), bot yönetimi ve pahalı işin kendisini ucuzlatmak gerekir.
+- **IP adresi güvenilir bir kimlik değildir:** bir şirketin ya da bir mobil operatörün binlerce kullanıcısı aynı IP adresini paylaşabilir; IP başına katı bir sınır onların hepsini birlikte cezalandırır. Bir saldırgan ise binlerce IP adresini dönüşümlü kullanabilir. Mümkün olduğunca kimliği doğrulanmış kullanıcıya ve API anahtarına göre sınırla; IP'yi yalnızca giriş yapılmamış trafik için, cömert sınırlarla kullan.
+
+Senaryodaki iki olay ise tam rate limiter'ın işidir: döngüye giren entegrasyon **API anahtarı başına** bir token bucket ile durdurulur ve diğer kullanıcılar etkilenmez; SMS kötüye kullanımı **telefon numarası başına** ve **IP başına** kayan pencere sınırlarıyla, ayrıca şüpheli trafikte bir CAPTCHA ile kesilir.
+
+### Yaptığımız takaslar
+
+- Kesinlikten verdik, hız ve bellek aldık (yaklaşık sayaçlar, yerel ön sayım).
+- Genel sınırlarda korumadan verdik, erişilebilirlik aldık (açık kalmak).
+- Bölgeler arasında küçük aşımları kabul ettik, bölgeler arası gecikmeden kurtulduk.
+
+<Zihin title="otoyol gişesi ve kahve kuponu">
+Token bucket, bir kafenin "her gün 5 kupon" kartı gibidir: her sabah kartına en fazla 5 kupon yüklenir. İstersen bütün kuponları sabah aynı anda harcarsın (patlama), sonra ertesi güne kadar beklersin. Kullanmadığın kuponlar birikir ama kartın sınırını aşmaz.
+
+Leaky bucket ise otoyola girişteki trafik ışığıdır: arabalar ne kadar yığılırsa yığılsın, ışık her 4 saniyede bir arabayı geçirir. Otoyola giriş düzgündür ama kuyruktaki sürücüler bekler; kuyruk rampanın sonuna dayanırsa yeni gelenler rampaya giremez.
+
+Sabit pencerenin kenar sorunu da gece yarısı yenilenen günlük kupondur: 23:59'da bütün kuponlarını harcayan biri, 00:01'de yeniden bütün kuponlarını harcayabilir.
+</Zihin>
+
+<Tuzak>
+**Sayacı oku-karşılaştır-yaz olarak uygulamak.** Eşzamanlı isteklerde sayaç güncellemeleri kaybolur ve sınır aşılır. Karar ve güncelleme tek bir atomik işlem olmalıdır.
+
+**Yalnızca IP adresine göre sınırlamak.** Ortak IP arkasındaki masum kullanıcıları cezalandırır, IP değiştiren saldırganları durdurmaz. Önce kimliğe ve API anahtarına göre sınırla.
+
+**429'u açıklamasız dönmek.** İstemci ne zaman yeniden deneyeceğini bilmezse ya hemen ve sürekli yeniden dener (yükü artırır) ya da tamamen vazgeçer. Kalan hakkı ve bekleme süresini başlıklarla bildir.
+
+**Rate limiter'ı DDoS koruması sanmak.** Uygulama katmanındaki bir sayaç, bağlantıyı tıkayan bir seli durduramaz. Katmanlı savunmanın yalnızca bir katmanıdır.
+</Tuzak>
+
+<KendiniSina soru="Bir API'nin sınırı 'saniyede 10 istek'. Mobil uygulama açılışta 25 isteği bir anda atıyor ve kullanıcıların açılışı sık sık hata veriyor. Hangi algoritmayı ve hangi ayarları önerirsin?">
+Token bucket öneririm: ortalama hız (R) saniyede 10 kalır, ama kova kapasitesi (K) örneğin 30 olur. Böylece kullanıcı bir süre boşta kaldıysa açılıştaki 25 istek tek seferde geçer, ardından ortalama hız korunur. Ayrıca uygulamanın açılışta 25 ayrı istek atmasının kendisini sorgularım; bu istekleri birleştiren tek bir uç nokta hem sınır sorununu hem de mobil gecikmeyi azaltır.
+</KendiniSina>
+
+<KendiniSina soru="Sınır sayaçlarını tutan bellek içi depo 2 dakikalığına erişilemez oldu. Genel API sınırı ve SMS gönderim sınırı için ne yapmalı?">
+Genel API sınırında açık kalırım: istekler geçer, sistem çalışmaya devam eder; arkadaki servislerin kendi aşırı yük korumaları ve gateway'lerin kaba yerel sınırları bu kısa süreyi karşılar. SMS gönderiminde kapalı kalırım: her SMS para tuttuğu ve kötüye kullanım riski yüksek olduğu için, deponun durumu bilinemezken gönderimi durdururum ya da çok düşük, yerel bir sınırla devam ederim. İki kararı da önceden yazıp kuralların bir parçası yaparım.
+</KendiniSina>
+
+<KendiniSina soru="Bir saldırgan 20.000 farklı IP adresinden, her birinden dakikada 5 kez, şifre sıfırlama uç noktasını çağırıyor. IP başına sınır dakikada 10. Ne kaçırıyorsun, ne eklersin?">
+Her IP sınırın altında kaldığı için IP başına sınır hiçbirini durdurmaz; ama toplamda dakikada 100.000 istek geliyor. Uç nokta için **toplam** bir sınır ve normal trafiğe göre bir alarm eklerim; hedef alınan **hesap ya da e-posta başına** sınır koyarım (bir hesaba saatte en fazla birkaç sıfırlama); şüpheli trafikte CAPTCHA gösteririm; bot yönetimiyle istemcilerin gerçek tarayıcı olup olmadığına bakarım. Cevapları, hesabın var olup olmadığını belli etmeyecek şekilde aynı tutarım.
+</KendiniSina>
+
+<Ozet>
+- Rate limiter, bir istemcinin paylaşılan kapasiteyi tüketmesini önler; sınırlar kullanıcı, API anahtarı, IP ve uç nokta başına tanımlanır.
+- İstemcideki sınır güvenlik değildir; asıl yerler **gateway** (genel sınırlar) ve **servisler** (işe özel sınırlar).
+- **Token bucket** patlamaya izin veren yaygın seçim; **leaky bucket** düzgün çıkış; **sabit pencere** ucuz ama kenarda 2 kat; **kayan pencere kaydı** kesin ama bellek pahalı; **kayan pencere sayacı** ucuz ve yaklaşık.
+- Sınır aşılınca **429** ve kalan hak ile bekleme süresi bildirilir.
+- Dağıtık sayaçlar **atomik** güncellenmeli; yüksek hacimde yerel ön sayım ve kota paylaştırma kullanılır.
+- Rate limiter çökerse genel sınırlarda **açık**, pahalı ve güvenlikle ilgili işlemlerde **kapalı** kalınır.
+- Hacim saldırılarını ve çok dağıtık saldırıları tek başına durduramaz; [5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)'deki katmanların biridir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Rate limiter ne işe yarar?"**
+
+"Bir istemcinin belirli bir sürede yapabileceği istek sayısını sınırlar. Böylece hatalı ya da kötü niyetli tek bir istemci sistemin kapasitesini tüketip diğer kullanıcıları etkileyemez, kaba kuvvet denemeleri yavaşlatılır ve SMS gibi para tutan işlemler kötüye kullanılamaz. Sınır aşıldığında istek 429 koduyla reddedilir ve istemciye ne zaman yeniden deneyebileceği söylenir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Token bucket ile kayan pencereyi karşılaştırır mısın?"**
+
+"Token bucket her anahtar için bir jeton sayısı ve son dolum zamanı tutar; kova sabit hızla dolar, her istek bir jeton harcar. Ortalama hızı korurken kısa patlamalara izin verir ve bellek açısından çok ucuzdur. Kayan pencere kaydı her isteğin zamanını tutar ve son pencere içindeki istekleri sayar; kesin sonuç verir ama istek başına bellek ister. Kayan pencere sayacı önceki ve şimdiki pencerenin sayılarından bir tahmin yapar; ucuzdur ama yaklaşıktır. Genel API sınırları için token bucket, düşük hacimli ve pahalı işlemler için kayan pencere kaydı seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Saniyede yüz binlerce isteği olan, birden çok bölgede çalışan bir API için rate limiting'i nasıl tasarlarsın?"**
+
+"Kuralları merkezi bir ayar deposunda, yayın yapmadan değiştirilebilir şekilde tutar ve gateway'lerin belleğine yüklerim. Sayaçları her bölgede, anahtara göre bölünmüş bellek içi depolarda atomik işlemlerle tutarım. Her isteğin depoya gitmesini önlemek için gateway'lerde kısa süreli yerel ön sayım ya da kota paylaştırma kullanır, küçük aşımları kabul ederim. Küresel sınırları bölgeler arasında pay olarak dağıtır, toplamları asenkron paylaşırım. Depo erişilemezse genel sınırlarda açık, para ve güvenlikle ilgili sınırlarda kapalı kalırım. Rate limiter'ı tek savunma saymam: önünde uç ağda DDoS koruması ve bot yönetimi, arkasında servislerin aşırı yük korumaları olur. Reddedilen isteklerin oranını anahtar ve kural bazında izler, ani artışlara alarm koyarım; böylece hem saldırıları hem de yanlış ayarlanmış, masum kullanıcıları reddeden sınırları erken görürüm."
+</Mulakat>
+
+<Gezinti ders="rate-limiter" />

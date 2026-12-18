@@ -1,0 +1,170 @@
+export const metadata = {
+  title: "5.3 Teslim garantileri",
+  description: "Bir mesaj en fazla bir kez mi, en az bir kez mi, tam olarak bir kez mi işlenir? Mesajların nerede kaybolup nerede çiftlendiği, 'tam bir kez'in pratikte nasıl elde edildiği: tekrar edilebilir işleme, işlenmiş mesaj kaydı ve outbox.",
+};
+
+<Baslik
+  ders="teslim-garantileri"
+  lead="Ağlar paket kaybeder, makineler çöker, onaylar yolda kaybolur. Bu yüzden mesajlaşan her sistem şu soruya bir cevap seçmek zorundadır: bir şeyler ters gittiğinde mesajı kaybetmeyi mi, iki kez işlemeyi mi göze alıyorum? Bu ders üç cevabı ve 'tam olarak bir kez'in gerçekte nasıl sağlandığını anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın puan servisi, her sipariş olayı için müşteriye puan ekliyordu. Bir ay içinde iki tür şikâyet geldi.
+
+Bazı müşteriler bir siparişten **iki kat** puan almıştı. Destek ekibi kayıtlara baktı: aynı "sipariş oluştu" olayı puan servisine iki kez ulaşmış ve iki kez işlenmişti.
+
+Bazı müşteriler ise **hiç** puan almamıştı. Puan servisi o sırada yeniden başlatılmıştı; olayı almış, onaylamış, ama puanı yazamadan kapanmıştı.
+
+Ekip birini çözdüğünde diğeri artıyordu.
+</Senaryo>
+
+## Üç garanti
+
+Bir mesajın tüketiciye ulaşıp işlenmesi için üç seçenek vardır:
+
+- **En fazla bir kez** (at-most-once): mesaj ya bir kez işlenir ya hiç. Kaybolabilir, ama asla iki kez işlenmez. Mesajı alır almaz onaylayıp sonra işlemek bunu verir. Senaryodaki kayıp puanlar buydu.
+- **En az bir kez** (at-least-once): mesaj kesinlikle işlenir, ama bazen birden çok kez. İşi bitirdikten sonra onaylamak ve onay gelmezse yeniden göndermek bunu verir. Senaryodaki çift puanlar buydu.
+- **Tam olarak bir kez** (exactly-once): her mesaj bir ve yalnızca bir kez işlenir. Herkesin istediği budur ve aşağıda göreceğimiz gibi, ancak belirli bir **çabayla** elde edilir.
+
+## Mesajlar nerede kaybolur, nerede çiftlenir?
+
+Bir mesajın yolunda iki tehlikeli an vardır.
+
+**Üreticiden broker'a.** Üretici mesajı gönderir, broker kaydeder ve "aldım" der. Bu onay yolda kaybolursa üretici mesajın ulaşıp ulaşmadığını bilemez. İki seçeneği vardır: yeniden göndermek (ve belki **çift** mesaj üretmek) ya da göndermemek (ve belki mesajı **kaybetmek**).
+
+**Broker'dan tüketiciye.** Tüketici mesajı alır, işler ve onaylar. Bu üç adımın sırası belirleyicidir:
+
+- Önce onay, sonra işleme: arada çökerse mesaj **kaybolur**.
+- Önce işleme, sonra onay: arada çökerse mesaj yeniden gelir ve **iki kez** işlenir.
+
+İki genelin, aralarındaki ulak güvenilmezken bir saldırı saati üzerinde kesin olarak anlaşamaması gibi, iki taraf da bir mesajın kesin olarak bir kez teslim edildiğinden ağ üzerinden emin olamaz. Bu yüzden pratikte sistemler **en az bir kez** teslimi seçer ve çiftlenmeyi tüketici tarafında zararsız hale getirir.
+
+## Tam bir kez = en az bir kez + tekrar edilebilir işleme
+
+"Tam olarak bir kez **teslim**" ağ üzerinde mümkün değildir. Ama "tam olarak bir kez **etki**" mümkündür: mesaj iki kez gelse de sonucu bir kez gelmiş gibi olur. Buna **etkin olarak bir kez** (effectively once) de denir. Üç yol var:
+
+### 1. İşlemi doğası gereği tekrar edilebilir yapmak
+
+Bazı işlemler iki kez yapılınca sonuç değişmez. "Siparişin durumunu **teslim edildi yap**" iki kez çalışsa da durum teslim edildidir. "Puana **50 ekle**" ise iki kez çalışınca 100 ekler. Mümkün olan yerde işlemleri "artır" yerine "şu değere ayarla" biçiminde tasarla.
+
+### 2. İşlenmiş mesajları kaydetmek
+
+Her mesajın benzersiz bir kimliği olur (örneğin olay numarası). Tüketici, işlediği mesajların kimliklerini bir tabloda tutar. Kritik nokta: bu kayıt ile işin kendisi **aynı veritabanı işleminde** yapılır ([4.1](/veri-katmani/acid-ve-izolasyon/)):
+
+```
+BEGIN;
+  INSERT INTO islenmis_mesajlar (mesaj_id) VALUES ('evt-81723');
+  -- mesaj_id birincil anahtar: aynı mesaj ikinci kez gelirse burada hata verir
+  UPDATE puanlar SET puan = puan + 50 WHERE kullanici_id = 42;
+COMMIT;
+```
+
+Mesaj ikinci kez gelirse ilk satır benzersizlik kısıtı yüzünden başarısız olur, işlem geri alınır ve tüketici mesajı "zaten işlenmiş" diye onaylar. İkisi ayrı işlemlerde yapılsaydı, arada çökme yine çift ya da kayıp üretirdi.
+
+<Diyagram
+  baslik="Çift mesajı yutan tüketici"
+  ipucu="kayıt ve iş aynı işlemde"
+  kutular={[
+    { id: "broker", ad: "Broker", alt: "en az bir kez", tur: "kuyruk", x: 0, y: 0.5 },
+    { id: "tuketici", ad: "Puan servisi", tur: "sunucu", x: 1.5, y: 0.5 },
+    { id: "kayit", ad: "İşlenmiş mesajlar", alt: "mesaj_id benzersiz", tur: "veri", x: 3, y: 0 },
+    { id: "puan", ad: "Puanlar", tur: "veri", x: 3, y: 1 },
+  ]}
+  gruplar={[{ ad: "tek işlem", kutular: ["kayit", "puan"] }]}
+  oklar={[
+    { den: "broker", e: "tuketici", etiket: "evt-81723 (2 kez)" },
+    { den: "tuketici", e: "kayit" },
+    { den: "tuketici", e: "puan" },
+  ]}
+  aciklama="Aynı olay iki kez gelse de, mesaj kimliğinin kaydı ile puan güncellemesi aynı işlemde yapıldığı için ikinci geliş benzersizlik kısıtına takılır ve puan bir kez eklenir."
+/>
+
+<Hesap title="Kaç çift mesaj, ne kadar kayıt?">
+1. Puan servisi günde **1 milyon** olay işliyor. Yeniden başlatmalar, ağ kopmaları ve broker'daki yeniden dengelemeler yüzünden olayların **%0,1**'i ikinci kez geliyor.
+2. Günde **1.000** çift olay. Koruma olmasaydı, ayda 30.000 haksız puan kazancı.
+3. İşlenmiş mesaj kimliklerini **7 gün** tutmak yeterli; bir mesajın bundan daha geç tekrar gelmesi beklenmiyor. 7 milyon kayıt × kayıt başına yaklaşık **50 bayt** (kimlik ve indeks) = **350 MB**.
+4. Eski kayıtları her gece silen bir iş, tabloyu bu boyutta sabit tutar.
+5. Maliyet: her mesaj için bir ek satır yazma. Karşılığında çift puan sıfıra iner.
+</Hesap>
+
+### 3. Üreticiyi tekrar edilebilir yapmak
+
+Üretici tarafındaki çiftlenmeyi bazı broker'lar kendisi çözer: Kafka'da "tekrar edilebilir üretici" ayarı açıkken her üretici mesajlarına sıra numarası verir ve broker aynı numarayla ikinci kez gelen mesajı yok sayar. Bu, üreticiden broker'a kadar olan yolu korur; tüketicinin işlemesini korumaz.
+
+## Veritabanı ile mesaj arasında: outbox
+
+Sık karşılaşılan bir sorun daha var. Sipariş servisi bir siparişi veritabanına yazıyor **ve** "sipariş oluştu" olayını yayınlıyor. Bu iki işlem farklı sistemlerde olduğu için ikisi birden ya hepsi ya hiçbiri yapılamaz: veritabanı yazılır, yayınlama başarısız olabilir ([5.2](/asenkron-ve-mimari/pub-sub/)).
+
+Çözüm **outbox** (giden kutusu) kalıbıdır:
+
+1. Sipariş ve olay **aynı veritabanı işleminde** yazılır: sipariş kendi tablosuna, olay da `outbox` tablosuna.
+2. Ayrı bir süreç `outbox` tablosunu okur, olayları broker'a yayınlar ve yayınlananları işaretler.
+3. Bu süreç çökerse yeniden başladığında işaretlenmemiş olayları yeniden yayınlar. Yani olaylar **en az bir kez** yayınlanır; tüketiciler çiftleri yukarıdaki yöntemle yutar.
+
+Outbox tablosunu okumak yerine veritabanının değişiklik günlüğünü doğrudan okumak da mümkündür ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+
+<Takas title="Hangi garanti, ne zaman?">
+| | En fazla bir kez | En az bir kez | Etkin olarak bir kez |
+|---|---|---|---|
+| Kayıp | Olabilir | Olmaz | Olmaz |
+| Çift işleme | Olmaz | Olabilir | Etkisi yutulur |
+| Maliyet | En düşük | Düşük | Tekrar edilebilir işleme, kayıt tablosu, outbox |
+| Uygun yer | Metrikler, konum güncellemeleri gibi kaybı önemsiz, sürekli yenilenen veriler | Çiftin zararsız olduğu işler: önbellek temizleme, durum ayarlama | Para, puan, stok, fatura: hem kaybın hem çiftin kabul edilemediği işler |
+</Takas>
+
+<Zihin title="kargo ve kapıcı">
+Kargocu paketi kapının önüne bırakıp gidiyorsa bu **en fazla bir kez**dir: paket ya gelir ya biri onu alır götürür; ama asla iki kez gelmez.
+
+Kargocu imza alamadığı her seferde paketi yeniden getiriyorsa bu **en az bir kez**dir: paket kesin gelir; ama komşu imzalayıp sana söylemeyi unutursa ertesi gün aynı paketten bir tane daha gelir.
+
+Apartmanın kapıcısı her paketin takip numarasını bir deftere yazıyor ve defterde olan bir numarayla ikinci paket gelince "bu zaten geldi" deyip geri çeviriyorsa, sen her paketi **tam bir kez** alırsın. Kargo şirketi bunu garanti edemez; garantiyi kapıcı ve defteri sağlar.
+</Zihin>
+
+<Tuzak>
+**"Tam bir kez" vaadine güvenmek.** Bir broker'ın "exactly once" özelliği genellikle yalnızca kendi içindeki bir yolu kapsar: üreticiden broker'a ya da broker'dan broker'a. Tüketicinin bir veritabanına yazması ya da e-posta göndermesi bunun dışındadır. Kendi tarafını her zaman tekrar edilebilir yaz.
+
+**Dış etkiler.** E-posta göndermek, bir ödeme sağlayıcısını çağırmak gibi işlemler veritabanı işleminin içine alınamaz. Bunlar için dış servisin kendi tekrar edilebilirlik anahtarını kullan ([2.8](/ag-ve-api/api-tasarimi/)) ya da gönderildiğini kaydedip kontrol et.
+
+**Kayıt ile işi ayrı işlemlerde yapmak.** Önce "işlendi" kaydını yazıp sonra işi ayrı bir işlemde yapmak, aradaki çökmede mesajı kaybettirir; tersi çift işletir. İkisi aynı işlemde olmalıdır.
+</Tuzak>
+
+<KendiniSina soru="Bir tüketici 'kullanıcının son konumunu güncelle' mesajlarını işliyor. Mesajlar saniyede yüz binlerce geliyor ve her biri birkaç saniye içinde yenisiyle eskiyor. Hangi garantiyi seçersin?">
+En fazla bir kez ya da en az bir kez, işlenmiş mesaj kaydı olmadan. Bir konum mesajının kaybolması birkaç saniye içinde yenisiyle telafi edilir; iki kez işlenmesi de zararsızdır çünkü işlem "şu değere ayarla" biçimindedir. Her mesaj için ek bir kayıt tutmak bu hacimde gereksiz bir maliyettir. Yalnızca eski bir konumun yenisinin üzerine yazılmaması için zaman damgasına bakarım.
+</KendiniSina>
+
+<KendiniSina soru="Bir ekip, tüketicide önce işlenmiş mesajlar tablosuna kayıt yazıyor, sonra ayrı bir istekle ödeme sağlayıcısını çağırıyor. Ne ters gidebilir?">
+Kayıt yazıldıktan sonra ödeme çağrısından önce tüketici çökerse, mesaj yeniden geldiğinde "zaten işlenmiş" görünür ve ödeme hiç yapılmaz. Sıra ters olsaydı, ödeme yapılıp kayıt yazılamadan çökme olursa ödeme iki kez yapılırdı. Doğrusu ödeme sağlayıcısına mesaj kimliğinden türetilmiş bir tekrar edilebilirlik anahtarı göndermek: aynı anahtarla gelen ikinci istek yeni bir ödeme yaratmaz. Ardından sonucu kaydederim.
+</KendiniSina>
+
+<KendiniSina soru="Neden 'tam olarak bir kez teslim' ağ üzerinde garanti edilemez, ama 'tam olarak bir kez etki' sağlanabilir?">
+Gönderen taraf, bir onayın gelmemesinin mesajın kaybolmasından mı yoksa onayın kaybolmasından mı kaynaklandığını ayırt edemez; bu yüzden ya yeniden gönderip çift riskini ya da göndermeyip kayıp riskini almak zorundadır. Etki ise alıcı tarafta kontrol edilir: alıcı her mesajın kimliğini işin kendisiyle aynı işlemde kaydederek çift gelen mesajları tanıyıp etkisiz bırakabilir.
+</KendiniSina>
+
+<Ozet>
+- **En fazla bir kez:** kayıp olabilir, çift olmaz. **En az bir kez:** kayıp olmaz, çift olabilir. **Tam bir kez:** herkesin istediği, ama bedava değil.
+- Mesajlar üreticiden broker'a ve broker'dan tüketiciye giderken kaybolabilir ya da çiftlenebilir; onay ile işlemenin sırası hangisinin olacağını belirler.
+- Pratikte: **en az bir kez teslim + tekrar edilebilir işleme = etkin olarak bir kez.**
+- Yollar: işlemleri "ayarla" biçiminde tasarlamak, işlenmiş mesaj kimliklerini işle **aynı işlemde** kaydetmek, tekrar edilebilir üretici.
+- Veritabanı yazması ile olay yayını arasındaki boşluk **outbox** ile kapatılır.
+- Dış servis çağrıları için tekrar edilebilirlik anahtarları kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"At-least-once ve at-most-once teslim arasındaki fark nedir?"**
+
+"At-most-once'ta mesaj en fazla bir kez işlenir; bir sorun olursa kaybolabilir ama tekrar işlenmez. At-least-once'ta mesaj kesinlikle işlenir ama sorun olursa yeniden gönderildiği için birden çok kez işlenebilir. Çoğu sistem at-least-once seçer ve tüketiciyi aynı mesajı iki kez işlese de zarar vermeyecek şekilde yazar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tüketicinin aynı mesajı iki kez işlemesini nasıl önlersin?"**
+
+"Her mesajın benzersiz bir kimliği olmasını sağlarım. Tüketici, işlediği mesajların kimliklerini benzersizlik kısıtı olan bir tabloda tutar ve bu kaydı işin kendisiyle aynı veritabanı işleminde yazar; aynı mesaj tekrar gelirse kayıt başarısız olur, işlem geri alınır ve mesaj yalnızca onaylanır. Mümkün olan yerde işlemleri artırma yerine değer ayarlama biçiminde tasarlarım ki zaten tekrar edilebilir olsunlar. Kimlik kayıtlarını mesajların tekrar gelebileceği süre kadar tutup sonra silerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir siparişin veritabanına yazılması ile olayının yayınlanmasını nasıl tutarlı hale getirirsin?"**
+
+"İki ayrı sisteme yazmayı ya hepsi ya hiçbiri yapamam, bu yüzden tek bir sisteme yazarım: siparişi ve olayı aynı veritabanı işleminde, olayı bir outbox tablosuna. Ayrı bir yayıncı bu tabloyu sırayla okuyup broker'a gönderir ve gönderilenleri işaretler; ya da outbox tablosunu veritabanının değişiklik günlüğünden okuyan bir CDC aracı kullanırım, böylece tabloyu sorgulamaya gerek kalmaz. Yayın en az bir kez olur, bu yüzden olayın kimliği outbox satırının kimliğidir ve tüketiciler bu kimlikle çiftleri ayıklar. Aynı siparişin olaylarının sırası önemliyse sipariş numarasını mesaj anahtarı yapar ve yayıncının sırayı korumasını sağlarım. Outbox'ın büyümesini ve yayın gecikmesini izler, yayınlanmış satırları düzenli temizlerim."
+</Mulakat>
+
+<Gezinti ders="teslim-garantileri" />

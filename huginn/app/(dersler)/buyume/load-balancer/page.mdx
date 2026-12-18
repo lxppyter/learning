@@ -1,0 +1,166 @@
+export const metadata = {
+  title: "3.2 Load balancer",
+  description: "İstekleri sunuculara dağıtan parça: dağıtma algoritmaları, sağlık kontrolü ve bağlantı boşaltma, 4. ve 7. katman load balancer, yapışkan oturumlar ve load balancer'ın kendisinin tek hata noktası olmaması.",
+};
+
+<Baslik
+  ders="load-balancer"
+  lead="Birden çok sunucu olunca biri kapıda durup her isteği bir sunucuya yönlendirmelidir. Bu ders o parçayı anlatıyor: istekleri nasıl paylaştırdığını, hasta bir sunucuyu nasıl fark ettiğini ve kendisinin nasıl tek hata noktası olmaktan çıkarıldığını."
+/>
+
+<Senaryo>
+Fincan sekiz uygulama sunucusuna geçti. İstekleri dağıtmak için en kolay yolu seçtiler: DNS kaydına sekiz sunucunun sekiz IP adresini birden yazdılar. DNS her soruya adresleri farklı sırayla veriyordu, telefonlar da ilk adresi kullanıyordu.
+
+Bir öğleden sonra 5 numaralı sunucunun diski doldu ve sunucu cevap vermez oldu. Kullanıcıların yaklaşık sekizde biri hata almaya başladı. Ekip o adresi DNS'ten hemen sildi, ama hatalar bir saat daha sürdü.
+
+Sebebi [2.2](/ag-ve-api/dns/)'den tanıdık: telefonlar ve çözümleyiciler eski cevabı TTL dolana kadar önbellekte tutuyordu. DNS, hangi sunucunun ayakta olduğunu bilmiyordu ve öğrendiğinde de bunu herkese hemen söyleyemiyordu.
+</Senaryo>
+
+## Load balancer ne yapar?
+
+**Load balancer** (yük dengeleyici), istemcilerle sunucular arasında duran ve gelen her isteği arkadaki sunuculardan birine gönderen parçadır. İstemciler yalnızca onun adresini bilir; arkada kaç sunucu olduğundan habersizdir.
+
+Üç işi vardır:
+
+1. **Dağıtmak:** istekleri sunuculara bir kurala göre paylaştırmak.
+2. **İzlemek:** hangi sunucuların sağlıklı olduğunu sürekli kontrol etmek ve hasta olanlara istek göndermemek.
+3. **Gizlemek:** sunucuların sayısını ve adreslerini istemciden saklamak. Sunucu eklemek, çıkarmak ya da güncellemek istemcilerin hiçbir şey fark etmeden yapılır.
+
+DNS'in yapamadığı ikinci iştir. Load balancer her isteği kendisi yönlendirdiği için, bir sunucunun çöktüğünü öğrendiği anda ona istek göndermeyi bırakır. Önbellekte bekleyen eski bir cevap yoktur.
+
+<Diyagram
+  baslik="Hasta sunucu devreden çıkar"
+  ipucu="sağlık kontrolü"
+  kutular={[
+    { id: "kullanici", ad: "Kullanıcılar", tur: "istemci", x: 0, y: 1 },
+    { id: "lb", ad: "Load balancer", alt: "fincan.app", tur: "sunucu", x: 1, y: 1 },
+    { id: "s1", ad: "Uygulama 1", alt: "sağlıklı", tur: "sunucu", x: 2, y: 0 },
+    { id: "s2", ad: "Uygulama 2", alt: "sağlıklı", tur: "sunucu", x: 2, y: 1 },
+    { id: "s3", ad: "Uygulama 3", alt: "cevap yok", tur: "sunucu", x: 2, y: 2 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "lb" },
+    { den: "lb", e: "s1" },
+    { den: "lb", e: "s2" },
+    { den: "lb", e: "s3", etiket: "yalnızca kontrol", kesikli: true },
+  ]}
+  vurgu={["s3"]}
+  aciklama="Load balancer her sunucuya birkaç saniyede bir sağlık kontrolü isteği gönderir. Uygulama 3 üst üste cevap vermeyince ona gerçek istek göndermeyi bırakır, yalnızca kontrol etmeye devam eder. Sunucu düzelince yeniden devreye alır."
+/>
+
+## İstekler nasıl paylaştırılır?
+
+Load balancer her istek için "bunu hangi sunucuya göndereyim?" sorusunu bir **algoritmayla** cevaplar:
+
+- **Sırayla** (round robin): 1, 2, 3, 1, 2, 3... En basitidir; sunucular ve istekler birbirine benziyorsa iyi çalışır.
+- **Ağırlıklı sırayla** (weighted round robin): güçlü sunucuya daha çok istek. 16 çekirdekli bir sunucu, 8 çekirdekliden iki kat istek alır.
+- **En az bağlantı** (least connections): o anda en az açık bağlantısı olan sunucuya. İsteklerin süresi çok farklıysa (bazısı 10 ms, bazısı 5 saniye) sıradan dağıtmaktan çok daha adildir.
+- **En hızlı cevap** (least response time): son isteklere en hızlı cevap veren sunucuya.
+- **Adrese göre** (hash): istemcinin IP adresinden ya da isteğin bir parçasından bir sayı hesaplanır ve sunucu buna göre seçilir. Aynı istemci hep aynı sunucuya gider. Sunucu sayısı değiştiğinde dağılımın çok bozulmaması için **consistent hashing** kullanılır ([4.6](/veri-katmani/consistent-hashing/)).
+
+<Hesap title="Sırayla dağıtmanın gizli adaletsizliği">
+1. Fincan'da isteklerin çoğu 20 ms sürüyor. Ama "rapor indir" isteği **4 saniye** sürüyor.
+2. Sırayla dağıtmada, kötü bir şans eseri 3 rapor isteği aynı sunucuya düştü. O sunucu 12 saniye boyunca bu üç işle meşgul; arkasına sıraya giren hızlı istekler de bekliyor.
+3. Diğer sunucular boştayken bir sunucunun kuyruğu uzuyor. Sırayla dağıtma, işin **sayısını** eşitler, **ağırlığını** eşitlemez.
+4. En az bağlantı algoritması meşgul sunucunun açık bağlantılarının çok olduğunu görür ve yeni istekleri diğerlerine yollar.
+</Hesap>
+
+## Sağlık kontrolü
+
+Load balancer sunucuların sağlığını iki yolla öğrenir:
+
+- **Etkin kontrol:** her sunucuya birkaç saniyede bir özel bir istek gönderir, örneğin `GET /saglik`. Üst üste birkaç kez başarısız olan sunucu devreden çıkarılır; üst üste birkaç kez başarılı olunca geri alınır.
+- **Edilgen kontrol:** gerçek isteklere bakar. Bir sunucu hata dönmeye ya da zaman aşımına uğramaya başlarsa onu bir süre kenara alır.
+
+<Hesap title="Kontrol aralığı kaç hatalı isteğe mal olur?">
+1. Fincan saniyede **3.000** istek alıyor, istekler 6 sunucuya eşit dağılıyor: sunucu başına **500** istek/saniye.
+2. Kontrol her **5 saniyede** bir, **3** başarısızlıktan sonra sunucu çıkarılıyor. Bir sunucu çöktüğünde fark edilmesi 15 saniyeye kadar sürebilir.
+3. Bu sürede o sunucuya giden istekler hata alır: 500 × 15 = **7.500** hatalı istek.
+4. Kontrol her **2 saniyede** bir, **2** başarısızlıkla: 4 saniye, 500 × 4 = **2.000** hatalı istek.
+5. Çok sık kontrol de bedava değil: her sunucuya saniyede onlarca kontrol isteği gider ve geçici bir yavaşlama sunucuyu gereksiz yere devreden çıkarabilir. Edilgen kontrol, gerçek hataları anında gördüğü için bu boşluğu kapatır.
+</Hesap>
+
+Bir sunucuyu bilerek kapatırken, örneğin yeni bir sürüm yüklerken, onu birdenbire kesmek yarım kalmış istekleri bozar. Bunun yerine **bağlantı boşaltma** (connection draining) yapılır: load balancer o sunucuya yeni istek göndermeyi bırakır, mevcut istekler bitene kadar bekler (örneğin en fazla 30 saniye), sonra sunucu kapatılır.
+
+## 4. katman mı, 7. katman mı?
+
+[2.1](/ag-ve-api/osi-ve-ip/)'deki katmanları hatırla. Load balancer'lar ya 4. katmanda ya 7. katmanda çalışır:
+
+<Takas title="4. ve 7. katman load balancer">
+| | 4. katman (taşıma) | 7. katman (uygulama) |
+|---|---|---|
+| Neye bakar? | IP adresi ve port | HTTP isteğinin tamamı: adres, başlıklar, çerezler |
+| Yönlendirme | Yalnızca bağlantıyı bir sunucuya verir | `/api/` buraya, `/resimler/` şuraya gibi kurallar |
+| TLS | Genellikle çözmez, şifreli trafiği olduğu gibi geçirir | Çözer; isteği okuyabilmek için bunu yapmak zorundadır |
+| Hız | Çok hızlı, çok az kaynak | Daha yavaş, daha çok işlemci |
+| İyi olduğu yer | Çok yüksek trafik, HTTP dışı protokoller | Web uygulamaları, API'ler, mikroservisler |
+</Takas>
+
+Büyük sistemlerde ikisi üst üste konur: önde trafiği kaba dağıtan bir 4. katman katmanı, arkasında istekleri içeriğine göre yönlendiren 7. katman load balancer'lar.
+
+## Yapışkan oturumlar
+
+Bazı uygulamalar bir kullanıcının bütün isteklerinin **aynı sunucuya** gitmesini ister. Load balancer bunu bir çerezle ya da IP adresiyle sağlayabilir: buna **yapışkan oturum** (sticky session) denir.
+
+Kolay bir çözüm gibi görünür ama sorun taşır: o sunucu çökünce kullanıcının oturumu kaybolur; bazı sunucular yoğun kullanıcılarla dolarken diğerleri boş kalır; sunucu eklemek mevcut yükü dağıtmaz. Yapışkan oturum genellikle **durumsuz olmayan** bir uygulamayı ayakta tutmak için kullanılan bir yamadır. Kalıcı çözüm, [3.1](/buyume/dikey-ve-yatay-olcekleme/)'de gördüğümüz gibi durumu sunucudan çıkarmaktır.
+
+## Load balancer'ı kim dengeler?
+
+Bütün trafik load balancer'dan geçiyorsa, o çökünce her şey çöker. Tek hata noktasını bir sunucudan alıp load balancer'a taşımış oluruz. Bunu önlemenin yolları:
+
+- **Aktif-pasif çift:** iki load balancer, aynı **sanal IP adresini** paylaşır. Normalde biri çalışır. O çökerse diğeri adresi üstlenir ve ağa "bu adres artık bende" der ([2.1](/ag-ve-api/osi-ve-ip/)'deki ARP duyurusu). Geçiş birkaç saniye sürer.
+- **Aktif-aktif:** birden çok load balancer aynı anda çalışır; önlerinde DNS ya da anycast ([2.2](/ag-ve-api/dns/)) trafiği aralarında paylaştırır.
+- **Bulutun yönetilen load balancer'ı:** bulut sağlayıcıları load balancer'ı zaten birden çok makinede, birden çok bölgede çalışan bir hizmet olarak sunar. Çoğu ekip için en doğru seçenek budur.
+
+<Zihin title="restoranın karşılayıcısı">
+Kalabalık bir restoranın kapısında bir karşılayıcı durur. Gelen her müşteriyi boş masası olan bir garsona yönlendirir. Bir garson hastalanıp eve gidince karşılayıcı ona müşteri göndermeyi bırakır; müşteriler bunu fark etmez bile.
+
+Karşılayıcı tek kişiyse ve o da gidince kapıda kimse kalmazsa restoran yine durur. Bu yüzden iyi restoranlarda kapıda her zaman yedek bir karşılayıcı vardır.
+</Zihin>
+
+<Tuzak>
+**Sağlık kontrolünü çok sığ yapmak.** `/saglik` yalnızca "port açık mı" diye bakıyorsa, veritabanı bağlantısı kopmuş ve her isteğe hata dönen bir sunucu "sağlıklı" görünmeye devam eder.
+
+**Sağlık kontrolünü çok derin yapmak.** Tersi de tehlikelidir. Her sunucunun sağlık kontrolü veritabanını da yokluyorsa, veritabanı birkaç saniye yavaşladığında **bütün** sunucular aynı anda "hasta" görünür ve load balancer hepsini birden devreden çıkarır. Küçük bir yavaşlama tam bir kesintiye dönüşür. Sağlık kontrolü, sunucunun **kendisinin** iş yapabilir durumda olup olmadığını ölçmeli; paylaşılan bağımlılıkların sorunu başka yerde izlenmelidir.
+</Tuzak>
+
+<KendiniSina soru="Fincan'da bazı istekler 10 ms, bazıları 3 saniye sürüyor. Sırayla dağıtma yerine hangi algoritmayı seçersin ve neden?">
+En az bağlantı. Uzun süren istekler bir sunucuda biriktiğinde o sunucunun açık bağlantı sayısı artar ve load balancer yeni istekleri daha boş sunuculara gönderir. Sırayla dağıtma yalnızca istek sayısını eşitler; hangi isteğin ne kadar ağır olduğunu görmez.
+</KendiniSina>
+
+<KendiniSina soru="Yeni sürüm yüklenirken her seferinde kısa bir süre kullanıcıların bir kısmı hata alıyor. Load balancer tarafında ne eksik olabilir?">
+Sunucular kapatılırken bağlantı boşaltma yapılmıyor. Load balancer kapanan sunucuya istek göndermeye devam ediyor ya da yarım kalan istekler kesiliyor. Doğrusu: önce sunucuyu load balancer'da devreden çıkarmak, mevcut isteklerin bitmesini beklemek, sonra kapatmak; yeni sunucuyu da sağlık kontrolünden geçtikten sonra devreye almak.
+</KendiniSina>
+
+<KendiniSina soru="Bir mülakatta 'load balancer tek hata noktası değil mi?' diye soruldu. Nasıl cevap verirsin?">
+Tek bir load balancer varsa evet. Bu yüzden ya iki load balancer aynı sanal IP'yi paylaşır ve biri çökerse diğeri devralır, ya birden çok load balancer aynı anda çalışıp önlerinde DNS ya da anycast trafiği paylaştırır, ya da bulut sağlayıcısının zaten yedekli çalışan yönetilen load balancer'ı kullanılır.
+</KendiniSina>
+
+<Ozet>
+- **Load balancer** istekleri sunuculara dağıtır, sağlıklarını izler ve onları istemciden gizler. DNS'in aksine bir sunucunun çöktüğünü anında hesaba katar.
+- Algoritmalar: **sırayla**, **ağırlıklı**, **en az bağlantı**, **en hızlı cevap**, **adrese göre (hash)**. İstek süreleri farklıysa en az bağlantı daha adildir.
+- **Sağlık kontrolü** etkin ve edilgen olur; aralık, kaç hatalı isteğin geçeceğini belirler. Kapatırken **bağlantı boşaltma** yapılır.
+- **4. katman** hızlıdır ve yalnızca adres ile porta bakar; **7. katman** HTTP isteğini okur ve içeriğe göre yönlendirir.
+- **Yapışkan oturum** bir yamadır; asıl çözüm durumsuz sunuculardır.
+- Load balancer'ın kendisi de yedeklenir: aktif-pasif çift, aktif-aktif ya da yönetilen hizmet.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Load balancer ne işe yarar?"**
+
+"Gelen istekleri birden çok sunucu arasında paylaştırır, böylece tek bir sunucu yükün tamamını taşımaz. Sunucuların sağlığını kontrol eder ve çöken bir sunucuya istek göndermeyi bırakır. İstemciler yalnızca load balancer'ın adresini bildiği için arkaya sunucu eklemek ya da çıkarmak onları etkilemez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"4. katman ve 7. katman load balancer arasında nasıl seçim yaparsın?"**
+
+"İstekleri içeriğine göre yönlendirmem gerekiyorsa, örneğin adrese göre farklı servislere ya da başlıklara göre farklı sürümlere, 7. katman kullanırım; TLS'i orada sonlandırır, istekleri okuyabilirim. Çok yüksek trafikte, HTTP dışı protokollerde ya da yalnızca bağlantıları dağıtmam gerekiyorsa 4. katman daha hızlı ve ucuzdur. Büyük sistemlerde ikisini üst üste kullanırım: önde 4. katman, arkasında 7. katman."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Sağlık kontrollerini nasıl tasarlarsın?"**
+
+"İki tür kontrolü ayırırım. Biri 'bu süreç ayakta mı ve istek alabilir mi' sorusunu cevaplar; load balancer buna bakar ve bu kontrol paylaşılan bağımlılıklara, özellikle veritabanına dokunmaz, yoksa ortak bir yavaşlama bütün sunucuları birden devreden çıkarır. Bağımlılıkların sağlığını ayrı metriklerle izlerim. Etkin kontrolün yanına gerçek isteklerdeki hataları gören edilgen kontrolü eklerim. Bir de koruma koyarım: sunucuların belli bir oranından fazlası aynı anda hasta görünüyorsa load balancer hepsini çıkarmak yerine trafiği dağıtmaya devam eder; çünkü o durumda sorun büyük olasılıkla sunucularda değil, kontrolün kendisindedir."
+</Mulakat>
+
+<Gezinti ders="load-balancer" />

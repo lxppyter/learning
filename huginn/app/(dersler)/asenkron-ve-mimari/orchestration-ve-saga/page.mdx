@@ -1,0 +1,153 @@
+export const metadata = {
+  title: "5.9 Orchestration, choreography ve saga",
+  description: "Birden çok servise yayılan bir işi tutarlı biçimde tamamlamak: dağıtık işlemlerin neden çoğu zaman kullanılmadığı, adım adım yerel işlemler ve telafi adımlarından oluşan saga, olaylarla kendiliğinden ilerleyen choreography ile merkezi bir yöneticinin yürüttüğü orchestration.",
+};
+
+<Baslik
+  ders="orchestration-ve-saga"
+  lead="Monolitte bir sipariş tek bir veritabanı işlemiydi: ya hepsi ya hiçbiri. Servislere bölündükten sonra aynı sipariş dört farklı servisin dört farklı veritabanına dokunur ve aralarında ortak bir işlem yoktur. Bu ders, böyle bir işin yarıda kaldığında ne olacağını ve bunun nasıl düzenleneceğini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'da bir sipariş dört servisten geçiyordu: stok servisi ürünü ayırıyor, ödeme servisi kartı çekiyor, kahveci servisi siparişi kahvecinin ekranına düşürüyor, kurye servisi bir kurye atıyordu.
+
+Bir gün ödeme alındıktan **sonra** kahveci servisi hata verdi: kahveci o an dükkânı kapatmıştı. Müşterinin kartından para çekilmişti, ama ortada bir sipariş yoktu. Ayrılmış stok da öylece kaldı. Destek ekibi bu durumları her sabah bir tablodan bulup elle iade ediyordu. Kampanya günlerinde tablo yüzlerce satıra çıkıyordu.
+</Senaryo>
+
+## Neden tek bir işlem yok?
+
+Birden çok veritabanını tek bir "ya hepsi ya hiçbiri" işleminde birleştirmenin klasik yolu **iki aşamalı onaydır** (two-phase commit, 2PC): bir koordinatör önce bütün katılımcılara "hazır mısın?" diye sorar, hepsi "evet" derse "onayla" der ([8.9](/dagitik-sistemler/dagitik-islemler/)). Ama servis mimarilerinde çoğu zaman kullanılmaz:
+
+- Katılımcılar koordinatörün kararını beklerken **kilitleri tutar**. Koordinatör o anda çökerse kilitler belirsiz süre kalır.
+- Bütün katılımcıların **aynı anda** ayakta olması gerekir; biri yavaşsa hepsi bekler. Erişilebilirlik düşer ([5.6](/asenkron-ve-mimari/uygulama-katmani/)).
+- Ödeme sağlayıcısı ya da kargo firması gibi **dış servisler** bu protokole katılmaz.
+
+Bu yüzden servisler arasında başka bir yaklaşım kullanılır: işi **adımlara** bölmek ve her adımın geri alınma yolunu önceden tanımlamak.
+
+## Saga
+
+**Saga**, her biri kendi servisinde ayrı bir yerel işlem olan bir dizi adımdır. Her adımın bir **telafi adımı** (compensating action) vardır: o adımın etkisini ortadan kaldıran ters işlem. Bir adım başarısız olursa, daha önce tamamlanmış adımların telafileri **ters sırayla** çalıştırılır.
+
+| Adım | İşlem | Telafisi |
+|---|---|---|
+| 1 | Stoğu ayır | Ayrılan stoğu serbest bırak |
+| 2 | Ödemeyi al | Ödemeyi iade et |
+| 3 | Siparişi kahveciye ilet | Kahveciye siparişi iptal et |
+| 4 | Kurye ata | (Son adım; başarısız olursa önceki üçü telafi edilir) |
+
+Senaryoda 3. adım başarısız oldu. Saga, 2. adımın telafisini (iade) ve 1. adımın telafisini (stoğu bırak) kendiliğinden çalıştırır; müşteriye "kahveci şu an sipariş alamıyor, ödemen iade edildi" denir.
+
+Telafi bir "geri sarma" değildir. Para çekilmiş ve müşteri bunu bankasında görmüştür; iade, ayrı ve görünür yeni bir işlemdir. Bu yüzden telafiye **anlamsal geri alma** denir: olanı silmez, etkisini dengeleyen yeni bir şey yapar ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)'teki muhasebe defteri gibi).
+
+<Hesap title="Telafi ne kadar sık çalışır?">
+1. Günde **100.000** sipariş. Her adım siparişlerin **%99,5**'inde başarılı (kahveci kapalı, stok bitti, kart reddedildi, kurye bulunamadı gibi iş hataları dahil).
+2. Dört adımın hepsinin başarılı olma ihtimali: 0,995⁴ ≈ **%98**.
+3. Yani günde yaklaşık **2.000** sipariş yarıda kalıyor ve en az bir telafi adımı gerektiriyor.
+4. Bunları elle düzeltmek bir destek ekibinin tam zamanlı işi olur ve iadeler günlerce gecikir.
+5. Telafiler ana akış kadar **önemli ve sık** çalışan bir yoldur; ayrıca tasarlanmalı, test edilmeli ve izlenmelidir.
+</Hesap>
+
+### Adımların sırası
+
+Adımlar, geri alınması **en zor** olan sona kalacak şekilde sıralanır. Stoğu ayırmak kolay geri alınır, ödeme iadesi ise para ve güven kaybettirir; bu yüzden önce stok ayrılır, sonra para çekilir. Geri alınamayan bir adım (örneğin müşteriye "siparişin yolda" SMS'i göndermek, kuryenin yola çıkması) varsa, bütün belirsiz adımlardan **sonraya** konur; o noktadan sonra saga yalnızca ileri gider ve başarısız adımlar telafi edilmez, yeniden denenir.
+
+### Yalıtım yok
+
+Saga'nın adımları ayrı işlemler olduğu için, saga sürerken ara durumlar başkalarına **görünür**. Stok ayrılmış ama ödeme henüz alınmamışken başka bir müşteri o ürünü "tükendi" görebilir; sonra ödeme başarısız olur ve ürün yeniden satışa çıkar. Bu, 4.1'deki yalıtımın kaybıdır. Pratik çözüm, ara durumları açıkça modellemektir: siparişin durumu "beklemede" olur, ayrılan stok "geçici ayrılmış" olarak işaretlenir ve belli bir süre içinde onaylanmazsa kendiliğinden serbest kalır.
+
+## Choreography ve orchestration
+
+Saga'nın adımlarını kim yürütecek? İki yol var.
+
+**Choreography** (koreografi): merkezi bir yönetici yoktur. Her servis bir olayı dinler, kendi adımını yapar ve yeni bir olay yayınlar ([5.2](/asenkron-ve-mimari/pub-sub/)). "Stok ayrıldı" olayını gören ödeme servisi kartı çeker ve "ödeme alındı" yayınlar; onu gören kahveci servisi siparişi iletir. Hata olursa "kahveci reddetti" olayını gören ödeme servisi iade yapar.
+
+**Orchestration** (orkestrasyon): bir **yönetici** (orchestrator) sagayı baştan sona yürütür. Her adımda ilgili servisi çağırır ya da ona komut gönderir, cevabını bekler, bir sonraki adıma karar verir ve hata olursa telafileri sırayla çalıştırır. Sagayı bir **durum makinesi** olarak tutar: "bu sipariş 3. adımda, ödeme alındı, kahveci cevabı bekleniyor". Temporal ve AWS Step Functions gibi araçlar bunun için kullanılır.
+
+<Diyagram
+  baslik="[Orchestration] ile sipariş sagası"
+  ipucu="akış tek bir yerde yazılı"
+  kutular={[
+    { id: "yonetici", ad: "Sipariş yöneticisi", alt: "durum makinesi", tur: "sunucu", x: 0, y: 1.5 },
+    { id: "stok", ad: "Stok", tur: "sunucu", x: 2, y: 0 },
+    { id: "odeme", ad: "Ödeme", tur: "sunucu", x: 2, y: 1 },
+    { id: "kahveci", ad: "Kahveci", tur: "sunucu", x: 2, y: 2 },
+    { id: "kurye", ad: "Kurye", tur: "sunucu", x: 2, y: 3 },
+  ]}
+  oklar={[
+    { den: "yonetici", e: "stok", etiket: "1. ayır" },
+    { den: "yonetici", e: "odeme", etiket: "2. çek / iade et" },
+    { den: "yonetici", e: "kahveci", etiket: "3. ilet" },
+    { den: "yonetici", e: "kurye", etiket: "4. ata" },
+  ]}
+  vurgu={["kahveci"]}
+  aciklama="Yönetici adımları sırayla çalıştırır ve her adımın sonucunu kaydeder. Kahveci adımı başarısız olunca, yönetici daha önce tamamlanan adımların telafilerini ters sırayla çağırır: önce ödeme iadesi, sonra stoğun serbest bırakılması."
+/>
+
+<Takas title="Choreography mi, orchestration mı?">
+| | Choreography | Orchestration |
+|---|---|---|
+| Akış nerede yazılı | Hiçbir yerde; servislere dağılmış | Yöneticinin kodunda, tek yerde |
+| Bağımlılık | Servisler yalnızca olayları tanır | Yönetici bütün servisleri tanır |
+| "Bu sipariş şu an nerede?" | Birçok servisin kaydından birleştirilir | Yöneticinin durumunda yazar |
+| Yeni adım eklemek | Yeni bir abone; ama akışın sırası değişirse birkaç servis | Yöneticide bir değişiklik |
+| Hata ve telafi | Her servis kendi telafisini olaylara göre tetikler | Yönetici merkezi olarak yürütür |
+| Uygun yer | Az adımlı, basit akışlar | Çok adımlı, dallanan, zaman aşımlı akışlar |
+</Takas>
+
+Fincan sipariş akışı için orchestration'ı seçti: dört adım, birçok hata durumu, zaman aşımları ve "kahveci 5 dakika içinde onaylamazsa iptal et" gibi kurallar vardı. Ama "sipariş tamamlandı" olayına puan, analiz ve bildirim servisleri choreography ile, kendileri abone oldular; onların sonucu siparişin başarısını etkilemiyordu.
+
+<Zihin title="düğün organizatörü ve mahalle düğünü">
+Orchestration, bir düğün organizatörüdür. Elinde bir liste vardır: önce salon, sonra yemek, sonra müzik, sonra fotoğrafçı. Her birini arar, onay alır, işaretler. Müzisyen son anda iptal ederse organizatör ne yapılacağını bilir. "Düğün hazırlığı ne durumda?" sorusunun cevabı onun listesindedir.
+
+Choreography, mahalle düğünüdür. Kimse kimseye talimat vermez; herkes ne zaman ne yapacağını bilir. Gelin evden çıkınca davulcu çalmaya başlar, davulu duyan komşular kapıya çıkar, konvoy geçince aşçılar yemeği ocağa koyar. Basit ve neşelidir. Ama bir şey ters gittiğinde kimin ne yapacağı ve düğünün tam olarak hangi aşamada olduğu belirsizdir.
+
+Telafi ise iptal edilen bir otel rezervasyonudur. Rezervasyon hiç yapılmamış olmaz; iptal edilir ve ücret iade edilir. İkisi de hesap dökümünde görünür.
+</Zihin>
+
+<Tuzak>
+**Telafilerin başarısız olabileceğini unutmak.** İade isteği de bir ağ çağrısıdır ve başarısız olabilir. Telafiler tekrar edilebilir olmalı ([5.3](/asenkron-ve-mimari/teslim-garantileri/)) ve başarılı olana kadar yeniden denenmelidir; sonunda da başarısız olursa bir insana bildirilmelidir.
+
+**Adımlara zaman aşımı koymamak.** Kahveci servisi hiç cevap vermezse saga sonsuza kadar "3. adımda" kalır; para çekilmiş, sipariş belirsiz. Her adımın bir süresi ve süre dolunca ne yapılacağı tanımlı olmalıdır.
+
+**Uzun olay zincirleri.** Choreography'de A'nın olayı B'yi, B'ninki C'yi, C'ninki yeniden A'yı tetikliyorsa, akış hiç kimsenin tam olarak bilmediği bir döngüye dönüşür. Adım sayısı arttıkça orchestration'a geç.
+</Tuzak>
+
+<KendiniSina soru="Bir seyahat sitesi uçak, otel ve araç kiralamayı tek bir pakette satıyor; her biri farklı bir firmanın sistemi. Araç kiralama başarısız olursa ne olmalı? Adımları hangi sırayla dizersin?">
+Bir saga olarak tasarlarım: araç kiralama başarısız olursa daha önce yapılan otel ve uçak rezervasyonları ters sırayla iptal edilir ve ödeme iade edilir. Sıralamada önce iptali en kolay ve ücretsiz olanları (genellikle otel ve araç), en sona iptali en pahalı ya da geri alınamaz olanı (indirimli uçak bileti) koyarım. Ödemeyi bütün rezervasyonlar onaylandıktan sonra kesinleştiririm; öncesinde yalnızca kartta tutarı bloke ederim.
+</KendiniSina>
+
+<KendiniSina soru="Choreography ile çalışan bir sistemde destek ekibi 'bu sipariş neden takıldı?' sorusuna cevap bulmakta zorlanıyor. Neden, ne önerirsin?">
+Akış hiçbir yerde tek parça halinde yazılı değil; siparişin durumu beş servisin kayıtlarına dağılmış ve hangi olayın eksik kaldığını bulmak için hepsine bakmak gerekiyor. İki seçenek var: her siparişin olaylarını tek bir kimlikle bağlayan uçtan uca izleme kurmak ya da akışı bir yöneticiye (orchestration) taşımak. Çok adımlı ve hata durumları karmaşık bir akışsa ikincisini öneririm; yönetici her siparişin hangi adımda olduğunu ve neden beklediğini doğrudan gösterir.
+</KendiniSina>
+
+<KendiniSina soru="Neden saga'daki telafi adımı 'geri alma' (rollback) ile aynı şey değildir?">
+Veritabanı işleminin geri alınmasında değişiklikler hiç kalıcı olmamıştır ve kimse onları görmemiştir. Saga'da ise her adım kendi işlemini çoktan onaylamıştır; etkisi kalıcıdır ve başkaları tarafından görülmüş olabilir (müşteri parasının çekildiğini görmüştür). Telafi, bu etkiyi dengeleyen yeni bir işlemdir: iade, iptal, serbest bırakma. Arada geçen süre boyunca ara durum görünür kalır.
+</KendiniSina>
+
+<Ozet>
+- Servisler arasında tek bir veritabanı işlemi yoktur; **iki aşamalı onay** kilitler, erişilebilirliği düşürür ve dış servislere uygulanamaz.
+- **Saga:** her biri kendi servisinde yerel bir işlem olan adımlar ve her adımın **telafisi**. Bir adım başarısız olursa önceki adımlar ters sırayla telafi edilir.
+- Telafi, olanı silmez; etkisini dengeleyen yeni bir işlemdir. Telafiler tekrar edilebilir olmalı ve yeniden denenmelidir.
+- Adımları geri alınması en zor olan sona kalacak şekilde sırala; ara durumları ("beklemede") açıkça modelle; her adıma zaman aşımı koy.
+- **Choreography:** servisler olaylarla kendiliğinden ilerler; basit akışlar için. **Orchestration:** bir yönetici akışı durum makinesi olarak yürütür; çok adımlı, karmaşık akışlar için.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Saga kalıbı nedir?"**
+
+"Birden çok servise yayılan bir işi, her biri kendi servisinde ayrı bir işlem olan adımlara bölmektir. Her adımın, etkisini ortadan kaldıran bir telafi adımı vardır. Adımlardan biri başarısız olursa daha önce tamamlanan adımların telafileri ters sırayla çalıştırılır; örneğin ödeme iade edilir ve ayrılan stok serbest bırakılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Choreography ile orchestration arasındaki fark nedir, hangisini ne zaman seçersin?"**
+
+"Choreography'de merkezi bir yönetici yoktur; her servis bir olayı dinleyip kendi adımını yapar ve yeni bir olay yayınlar. Servisler birbirinden bağımsızdır ama akış hiçbir yerde tek parça halinde görünmez. Orchestration'da bir yönetici her adımı sırayla çalıştırır, sonuçlarını kaydeder ve hata olursa telafileri yürütür; akış tek bir yerde okunur ve izlenir. Az adımlı, basit akışlar için choreography, çok adımlı, dallanan ve zaman aşımı içeren iş akışları için orchestration seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sipariş sagasını üretim ortamında güvenilir hale getirmek için neler yaparsın?"**
+
+"Yöneticinin durumunu kalıcı bir depoda, her adımdan önce ve sonra kaydederim ki yönetici çöküp yeniden başladığında kaldığı adımdan devam edebilsin. Her adım ve her telafi tekrar edilebilir olur; servislere saga kimliğinden türetilmiş anahtarlar gönderirim. Adımları geri alınması zor olan sona kalacak şekilde sıralar, ödemede önce bloke edip sonra kesinleştiririm. Her adımın bir zaman aşımı ve süre dolunca uygulanacak bir kuralı vardır. Telafiler artan beklemeyle yeniden denenir; sonunda başarısız olanlar bir insanın bakacağı bir kuyruğa düşer ve alarm üretir. Ara durumları kullanıcıya açıkça gösteririm. İzlediğim şeyler: adım başına başarısızlık ve telafi oranı, belirli bir adımda bekleyen saga sayısı ve en eski bekleyen saganın yaşı."
+</Mulakat>
+
+<Gezinti ders="orchestration-ve-saga" />

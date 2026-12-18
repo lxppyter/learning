@@ -1,0 +1,176 @@
+export const metadata = {
+  title: "5.1 Message queue, task queue ve back pressure",
+  description: "Uzun işleri kullanıcıyı bekletmeden arka planda yapmak: üretici, kuyruk ve işçi; mesajın onaylanması, yeniden deneme ve ölü mesaj kuyruğu; ani yükü kuyrukta biriktirmenin hesabı ve kuyruk sınırsız büyümesin diye back pressure.",
+};
+
+<Baslik
+  ders="kuyruklar-ve-back-pressure"
+  lead="Bir isteğin içinde yapılan her iş, kullanıcının beklediği süreye eklenir. Kuyruk, kullanıcının beklemesi gerekmeyen işleri bir kenara bırakıp sonra yapmanın yoludur. Bu ders kuyruğun nasıl çalıştığını, ani yükü nasıl emdiğini ve kuyruğun kendisinin nasıl bir soruna dönüşebileceğini anlatıyor."
+/>
+
+<Senaryo>
+Bir kahveci fotoğraf yüklediğinde Fincan'ın sunucusu, isteğin içinde şunları yapıyordu: fotoğrafı dört farklı boyuta küçültmek, uygunsuz içerik kontrolüne göndermek, kahvecinin takipçilerine bildirim atmak. Bütün bunlar **8 saniye** sürüyordu. Kahveciler bekliyor, bazen bağlantı zaman aşımına uğruyor ve yeniden yüklüyordu.
+
+Ekip bu işleri bir kuyruğa taşıdı ve yükleme yarım saniyeye indi. Sonra bir kampanya günü yüz binlerce kullanıcı aynı anda profil fotoğrafı değiştirdi. Kuyrukta **2 milyon** iş birikti; bir fotoğrafın işlenmesi **üç saat** sürdü ve kuyruk sunucusunun belleği doldu.
+</Senaryo>
+
+## Hemen yapmak ya da sonra yapmak
+
+Bir istek geldiğinde yapılacak işler iki türlüdür:
+
+- **Cevabın parçası olan işler:** kullanıcı onların sonucunu görmeden devam edemez. Sipariş verirken stoktan düşmek ve ödemeyi onaylamak gibi.
+- **Cevabı beklemeyen işler:** kullanıcıya "tamam" dendikten sonra da yapılabilir. Fotoğrafı küçültmek, e-posta göndermek, istatistik güncellemek gibi.
+
+İkinci türü isteğin içinde yapmak, kullanıcıyı gereksiz bekletir ve dış servislerin yavaşlığını doğrudan kullanıcıya yansıtır. Bunun yerine iş bir **kuyruğa** yazılır ve hemen cevap dönülür.
+
+<Diyagram
+  baslik="Kuyruk ile arka plan işleri"
+  ipucu="hızlı cevap ver, işi sonra yap"
+  kutular={[
+    { id: "kullanici", ad: "Kahveci", tur: "istemci", x: 0, y: 0.5 },
+    { id: "app", ad: "Uygulama", alt: "üretici", tur: "sunucu", x: 1, y: 0.5 },
+    { id: "kuyruk", ad: "Kuyruk", tur: "kuyruk", x: 2, y: 0.5 },
+    { id: "isci", ad: "İşçiler", alt: "tüketiciler", tur: "sunucu", x: 3, y: 0.5 },
+    { id: "dlq", ad: "Ölü mesajlar", alt: "hep başarısız", tur: "kuyruk", x: 3, y: 1.5 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "app", etiket: "yükle" },
+    { den: "app", e: "kuyruk", etiket: "ekle" },
+    { den: "kuyruk", e: "isci", etiket: "al" },
+    { den: "isci", e: "dlq", kesikli: true },
+  ]}
+  aciklama="Uygulama işi kuyruğa ekler ve kullanıcıya hemen cevap döner. İşçiler kuyruktan işleri kendi hızlarında alır ve tamamlar. Defalarca denenip yine başarısız olan işler ayrı bir kuyruğa ayrılır ki diğerlerini tıkamasın."
+/>
+
+Üç rol var:
+
+- **Üretici** (producer): işi kuyruğa ekleyen taraf. Burada uygulama sunucusu.
+- **Kuyruk:** işleri sırayla ve kalıcı olarak tutan ara depo.
+- **Tüketici** ya da **işçi** (consumer, worker): kuyruktan iş alıp yapan süreç.
+
+Üretici ile tüketici birbirini tanımaz ve aynı anda ayakta olmak zorunda değildir. İşçiler beş dakikalığına çökse bile yüklemeler devam eder; işler kuyrukta bekler.
+
+## Message queue ve task queue
+
+İki ad sık karıştırılır:
+
+- **Message queue** (mesaj kuyruğu): içinde **mesajlar**, yani olmuş bir şeyin ya da yapılacak bir işin tarifi durur: "fotoğraf 9182 yüklendi". Mesajın nasıl işleneceğine tüketici karar verir. RabbitMQ, Amazon SQS ve Redis üzerindeki listeler bu iş için kullanılır.
+- **Task queue** (iş kuyruğu): mesaj kuyruğunun üzerine kurulmuş, doğrudan **çalıştırılacak bir işi** tutan bir katmandır: "şu fonksiyonu şu parametrelerle çalıştır". Yeniden deneme, zamanlanmış işler, öncelik ve işçi yönetimi gibi kolaylıklar sunar. Python'da Celery, Ruby'de Sidekiq bunun örneğidir.
+
+Fark çoğu zaman bir soyutlama farkıdır; ikisinin altındaki fikir aynıdır.
+
+## Bir mesajın hayatı: onay ve yeniden deneme
+
+Bir işçi kuyruktan bir mesaj aldığında, mesaj hemen silinmez; bir süreliğine diğer işçilerden **gizlenir**. İşçi işi bitirince kuyruğa **onay** (ack) gönderir ve mesaj ancak o zaman silinir.
+
+İşçi işi yaparken çökerse onay hiç gelmez. Gizlenme süresi (visibility timeout) dolunca mesaj yeniden görünür olur ve başka bir işçi onu alır. Böylece çöken bir işçi işi kaybettirmez.
+
+Bunun iki sonucu var:
+
+1. **Bir iş birden fazla kez yapılabilir.** İşçi işi bitirip onay göndermeden hemen önce çökerse, iş ikinci kez yapılır. Bu yüzden işler **tekrar edildiğinde zarar vermeyecek** biçimde yazılmalıdır ([2.8](/ag-ve-api/api-tasarimi/), [5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+2. **Bozuk bir mesaj sonsuza kadar dönebilir.** İçindeki veri hatalı olduğu için her denemede işçiyi çökerten bir mesaj (zehirli mesaj) defalarca kuyruğa geri döner. Bunu önlemek için deneme sayısı sınırlanır; sınırı aşan mesajlar **ölü mesaj kuyruğuna** (dead letter queue) taşınır. Oradakiler incelenir, düzeltilir ve gerekirse yeniden gönderilir.
+
+Yeniden denemeler arasında giderek artan bir bekleme konur (örneğin 1, 2, 4, 8 saniye). Böylece geçici olarak çökmüş bir dış servis, aynı anda gelen binlerce yeniden denemeyle ezilmez ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+
+## Kuyruk ani yükü emer
+
+Kuyruğun en büyük faydalarından biri, gelen işin hızı ile işleme hızını birbirinden ayırmasıdır. İşçiler ortalama yüke göre boyutlandırılır, ani yük kuyrukta bekler.
+
+<Hesap title="Kampanya sabahı">
+1. İşçiler saniyede **1.000** fotoğraf işleyebiliyor. Normal günde saniyede **400** fotoğraf geliyor; kuyruk hep boş.
+2. Kampanya başlayınca **10 dakika** boyunca saniyede **3.000** fotoğraf geliyor.
+3. Bu sürede kuyrukta biriken: (3.000 − 1.000) × 600 saniye = **1,2 milyon** iş.
+4. Kampanyadan sonra gelen hız saniyede **500**'e düşüyor. Kuyruk saniyede 1.000 − 500 = 500 iş eriyor: 1.200.000 / 500 = 2.400 saniye, yani **40 dakika**.
+5. Kuyruk olmasaydı, saniyede 3.000 isteği eşzamanlı işlemeye çalışan sunucular çökerdi. Kuyrukla sistem çalışmaya devam etti; yalnızca fotoğraflar **40 dakikaya kadar** gecikmeyle işlendi.
+</Hesap>
+
+Bu iyi bir takastır; ama yalnızca gecikme **kabul edilebilir** sınırlar içindeyse. Senaryoda kampanya saatlerce sürdü ve kuyruk hiç erimedi.
+
+### Kuyrukta bekleme süresi
+
+Bir kuyrukta ortalama kaç iş beklediğini, işlerin geliş hızı ile ne kadar beklediğini birbirine bağlayan basit bir ilişki var (**Little yasası**):
+
+**kuyruktaki iş sayısı = geliş hızı × ortalama bekleme süresi**
+
+Kuyrukta 1,2 milyon iş varsa ve işler saniyede 1.000 hızla çıkıyorsa, yeni gelen bir iş sırası gelene kadar 1.200.000 / 1.000 = **20 dakika** bekler. Kuyruğun uzunluğu, aslında kullanıcının ne kadar bekleyeceğinin bir ölçüsüdür. Bu yüzden izlenecek en önemli metrik, kuyruktaki iş sayısından çok **en eski işin yaşıdır**.
+
+## Back pressure: kuyruk sonsuz değil
+
+Senaryonun ikinci yarısında sorun şuydu: işler, işlenebildiğinden **sürekli daha hızlı** geliyordu. Bu durumda kuyruk büyümeyi hiç bırakmaz. Önce bekleme süreleri saatlere çıkar, sonra kuyruğun belleği ya da diski dolar ve kuyruk çöker; o zaman biriken her şey risk altındadır.
+
+**Back pressure** (geri basınç), aşağı akıştaki bir bileşenin "yavaşla, daha fazlasını alamıyorum" diyebilmesidir. Seçenekler:
+
+1. **Kuyruğu sınırla.** Kuyruğa bir üst sınır koy. Sınır dolduğunda yeni iş kabul edilmez ve üretici bunu hemen öğrenir.
+2. **Üreticiye geri bildir.** Kuyruk doluysa uygulama kullanıcıya "şu an çok yoğunuz, birazdan tekrar dene" der (HTTP 503 ya da 429). Kötü haber hızlı verilir; saatlerce sessizce bekletmekten iyidir.
+3. **İşçileri artır.** Kuyruk büyüdükçe işçi sayısını otomatik artır ([3.1](/buyume/dikey-ve-yatay-olcekleme/)). Ama işçiler de bir veritabanına ya da dış servise yazıyorsa, darboğaz oraya kayar.
+4. **Yükü bırak** (load shedding): önemsiz işleri at ya da ertele. Profil fotoğrafının küçük boyutları beklerken siparişlerin bildirimleri öne alınır; bunun için işlere **öncelik** verilir ya da ayrı kuyruklar kullanılır.
+
+Back pressure, kuyruklarla sınırlı bir fikir değildir: sınırsız büyüyebilen her tampon (bağlantı havuzları, bellek içi listeler, iş parçacığı havuzları) aynı tehlikeyi taşır. Aşırı yükün bütün sistemi nasıl zincirleme çökertebileceği [9.4](/ileri-seviye/asiri-yuk/)'te ele alınacak.
+
+<Takas title="İsteğin içinde mi, kuyrukta mı?">
+| | İsteğin içinde | Kuyrukta |
+|---|---|---|
+| Kullanıcının beklemesi | İşin tamamı kadar | Yalnızca işi kuyruğa eklemek kadar |
+| Ani yük | Sunucuları doğrudan ezer | Kuyrukta birikir, zamana yayılır |
+| Dış servis yavaşlarsa | Kullanıcı da yavaşlar | Yalnızca işçiler yavaşlar |
+| Sonucu hemen bilmek | Evet | Hayır; durum ayrıca takip edilir |
+| Hata yönetimi | Kullanıcıya hata döner | Yeniden deneme, ölü mesaj kuyruğu |
+| Karmaşıklık | Az | Kuyruk, işçiler, izleme, tekrar edilebilir işler |
+</Takas>
+
+<Zihin title="mutfaktaki fiş rayı">
+Kalabalık bir restoranda garson siparişi alır, fişe yazar ve mutfaktaki raya asar. Masaya "siparişiniz alındı" der ve başka masalara geçer. Aşçılar fişleri raydan sırayla alır, yemeği hazırlar ve fişi kaldırır. Garson aşçıyı beklemez, aşçı garsonu tanımaz: üretici, kuyruk ve tüketici.
+
+Bir aşçı yemeğin yarısında mutfaktan çıkarsa fiş rayda kalır ve başka bir aşçı onu alır; ama bazen aynı yemek iki kez yapılır. Okunamayan bir fiş sonsuza kadar elden ele dolaşmasın diye müdürün masasına konur: ölü mesaj kuyruğu.
+
+Ray sınırsız değildir. Fişler rayın sonuna kadar dolunca akıllı bir müdür kapıya "şu an 45 dakika bekleme var" yazar ya da yeni müşteri almayı bırakır. Bu back pressure'dır. Aptal bir müdür fişleri yere istiflemeye devam eder; müşteriler üç saat sonra soğuk yemek alır.
+</Zihin>
+
+<Tuzak>
+**İşi yapmadan önce onaylamak.** Mesajı alır almaz onay gönderip sonra işi yapan bir işçi çökerse, mesaj kuyruktan silinmiş ama iş yapılmamış olur. Onay, iş **bittikten sonra** gönderilir.
+
+**Tekrar edilemeyen işler.** "Kullanıcıya 50 puan ekle" işi iki kez çalışırsa kullanıcı 100 puan alır. Her işe benzersiz bir kimlik ver ve aynı kimlikle ikinci kez gelen işi tanı.
+
+**Sınırsız kuyruk ve izlenmeyen yaş.** Kuyruğun uzunluğunu ve en eski işin yaşını izlemeyen bir ekip, sorunu ancak kullanıcılar "fotoğrafım saatlerdir işleniyor" dediğinde öğrenir.
+</Tuzak>
+
+<KendiniSina soru="Bir uygulama her siparişten sonra fatura PDF'i üretip e-postayla gönderiyor ve bu işlem isteğin içinde 3 saniye sürüyor. Ne önerirsin, kullanıcıya ne söylenir?">
+Siparişi kaydettikten sonra "fatura üret ve gönder" işini kuyruğa eklerim ve kullanıcıya hemen "siparişin alındı, faturan e-postana gelecek" derim. İşçiler PDF'i üretip gönderir. İş tekrar edilirse aynı fatura iki kez gönderilmesin diye sipariş numarasını kimlik olarak kullanır, gönderilmiş faturaları işaretlerim. Başarısız gönderimler yeniden denenir, sürekli başarısız olanlar ölü mesaj kuyruğuna düşer ve bir alarm üretir.
+</KendiniSina>
+
+<KendiniSina soru="Kuyruğa saniyede 2.000 iş geliyor, işçiler saniyede 2.500 iş işleyebiliyor. Bir arıza yüzünden işçiler 15 dakika durdu. Arıza bitince kuyruğun erimesi ne kadar sürer?">
+15 dakikada biriken: 2.000 × 900 = **1,8 milyon** iş. İşçiler geri gelince kuyruk saniyede 2.500 − 2.000 = 500 iş eriyor: 1.800.000 / 500 = 3.600 saniye, yani **bir saat**. İşçi kapasitesinin ortalama yükün ne kadar üstünde olduğu, arızalardan ne kadar hızlı toparlanılacağını belirler. Arızadan sonra işçileri geçici olarak artırmak bu süreyi kısaltır.
+</KendiniSina>
+
+<KendiniSina soru="Bir ekip 'kuyruğumuz hiç dolmaz, diski çok büyük' diyor. Back pressure açısından neyi gözden kaçırıyorlar?">
+Disk dolmasa da bekleme süresi sınırsız büyür: kuyrukta milyonlarca iş varsa yeni bir iş saatler sonra işlenir ve kullanıcı açısından iş kaybolmuş gibidir. Ayrıca biriken işlerin bir kısmı işlendiğinde artık anlamsız olabilir (süresi geçmiş bildirimler gibi). Kuyruğa bir sınır ve en eski işin yaşı için bir eşik koymak, aşıldığında üreticiyi yavaşlatmak ya da önemsiz işleri bırakmak gerekir.
+</KendiniSina>
+
+<Ozet>
+- Kullanıcının sonucunu beklemesi gerekmeyen işler **kuyruğa** konur: üretici ekler, işçiler kendi hızlarında işler.
+- **Message queue** mesajları taşır; **task queue** bunun üzerine çalıştırılacak işleri, yeniden denemeyi ve zamanlamayı ekler.
+- Mesaj iş **bittikten sonra onaylanır**; işçi çökerse mesaj yeniden görünür. Bu yüzden işler tekrar edilebilir olmalıdır.
+- Defalarca başarısız olan mesajlar **ölü mesaj kuyruğuna** ayrılır; yeniden denemeler artan beklemeyle yapılır.
+- Kuyruk ani yükü emer; ama işler sürekli işlenebildiğinden hızlı geliyorsa sınırsız büyür.
+- **Back pressure:** kuyruğu sınırla, üreticiye geri bildir, işçileri artır, önemsiz yükü bırak. **En eski işin yaşını** izle.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Neden mesaj kuyruğu kullanırız?"**
+
+"Uzun süren ya da kullanıcının hemen sonucunu görmesi gerekmeyen işleri isteğin dışına almak için. Uygulama işi kuyruğa ekler ve kullanıcıya hemen cevap döner; ayrı işçiler işi arka planda yapar. Böylece cevaplar hızlanır, ani yük kuyrukta birikip zamana yayılır ve işçilerden biri çökse bile işler kaybolmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir işçi mesajı işlerken çökerse ne olur, bunu nasıl güvenli hale getirirsin?"**
+
+"Mesaj alındığında silinmez, bir süre diğer işçilerden gizlenir; işçi işi bitirince onay gönderir ve mesaj o zaman silinir. İşçi çökerse onay gelmez, süre dolunca mesaj tekrar görünür ve başka bir işçi alır. Bu, bir işin birden fazla kez yapılabileceği anlamına gelir; bu yüzden işleri tekrar edilebilir yazarım, örneğin her işe bir kimlik verip yapılmış olanları kaydederim. Sürekli başarısız olan mesajlar için deneme sınırı ve ölü mesaj kuyruğu kurarım; gizlenme süresini de işin normal süresinden uzun tutarım ki yavaş ama sağlıklı işler gereksiz yere ikinci kez alınmasın."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir kuyruk tabanlı sistemde aşırı yükü nasıl yönetirsin?"**
+
+"Önce kapasiteyi ve hedef gecikmeyi tanımlarım: bu tür bir işin en fazla ne kadar bekleyebileceği. Kuyruğa bu gecikmeye karşılık gelen bir uzunluk sınırı koyarım; Little yasasıyla işleme hızı çarpı kabul edilebilir bekleme kadar. Sınıra yaklaşıldığında önce işçileri otomatik artırırım, ama işçilerin yazdığı veritabanının ya da dış servisin sınırını da bilirim; darboğaz oraya kayıyorsa işçi eklemek sorunu büyütür. Sınır aşılırsa üreticiye hızlıca ret döner, istemcilere artan beklemeyle yeniden denemelerini söylerim. İşleri önceliklerine göre ayrı kuyruklara ayırır, aşırı yükte önce önemsizleri bırakırım. İzlediğim metrikler: geliş ve işleme hızı, en eski mesajın yaşı, yeniden deneme oranı ve ölü mesaj kuyruğunun büyümesi."
+</Mulakat>
+
+<Gezinti ders="kuyruklar-ve-back-pressure" />

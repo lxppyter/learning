@@ -1,0 +1,234 @@
+export const metadata = {
+  title: "6.1 Tasarım yöntemi",
+  description: "Belirsiz bir tasarım sorusunu adım adım çözmek: gereksinimleri netleştirmek, kabaca hesap, API, veri modeli, üst düzey tasarım, derinleşme ve darboğazlar ile takaslar. Mülakatta zamanı nasıl bölüştüreceğin ve her adımda görüşmecinin neye baktığı.",
+};
+
+<Baslik
+  ders="yontem"
+  lead="Buraya kadar parçaları tek tek öğrendik: load balancer, cache, replikasyon, kuyruk, saga. Bu aşamadan itibaren onları birleştirip bütün bir sistem tasarlayacağız. Bu ders, her problemde kullanacağımız yolu anlatıyor: belirsiz bir cümleden, gerekçeleri açık bir tasarıma nasıl gidilir."
+/>
+
+<Senaryo>
+Ayşe, Fincan için ilk mühendis alımını yapıyordu. Adaylara aynı soruyu sordu: "Kahveciler için yorum ve puan sistemi tasarla."
+
+İlk aday soruyu duyar duymaz tahtaya kutular çizmeye başladı. On dakika sonra yorumlar için Cassandra, arama için Elasticsearch, bildirimler için Kafka vardı. Ayşe sordu: "Günde kaç yorum yazılıyor sence?" Aday durdu; hiç düşünmemişti. Fincan'da günde yaklaşık iki bin yorum yazılıyordu. Tek bir PostgreSQL tablosu yeterdi.
+
+İkinci aday önce sorular sordu: kim yorum yazabiliyor, yorumlar düzenlenebiliyor mu, puan ortalaması ne kadar güncel olmalı? Beş dakika hesap yaptı, sonra basit bir tasarım çizdi ve "asıl zor kısım şu" diyerek tek bir noktaya indi. Daha az teknoloji adı söyledi, ama işe alınan oydu.
+</Senaryo>
+
+## Neden bir yönteme ihtiyaç var?
+
+Bir tasarım sorusu kasıtlı olarak belirsizdir. "Bir URL kısaltıcı tasarla" cümlesi; günde bin linki de, bir milyar linki de; reklam takibini de, hiçbir şeyi de kapsayabilir. Yöntemin amacı, bu belirsizliği adım adım daraltmak ve her kararın bir önceki adımın sonucuna dayanmasını sağlamaktır.
+
+Mülakatta görüşmeci doğru cevabı değil, **düşünme biçimini** ölçer. İşte ise aynı adımlar bir tasarım dokümanının bölümleri olur ([1.1](/temeller/sistem-tasarimi-nedir/)).
+
+<Diyagram
+  baslik="Yedi adım"
+  ipucu="her adım bir öncekine dayanır"
+  kutular={[
+    { id: "g", ad: "1. Gereksinimler", alt: "ne, kim, ne kadar", tur: "istemci", x: 0, y: 0 },
+    { id: "h", ad: "2. Kabaca hesap", alt: "QPS, depolama", tur: "sunucu", x: 1, y: 0 },
+    { id: "a", ad: "3. API", alt: "dışarıdan görünen", tur: "sunucu", x: 2, y: 0 },
+    { id: "v", ad: "4. Veri modeli", alt: "neyi nasıl saklarız", tur: "veri", x: 3, y: 0 },
+    { id: "u", ad: "5. Üst düzey", alt: "kutular ve oklar", tur: "sunucu", x: 3, y: 1.3 },
+    { id: "d", ad: "6. Derinleşme", alt: "zor kısım", tur: "sunucu", x: 2, y: 1.3 },
+    { id: "t", ad: "7. Darboğaz, takas", alt: "neyi kaybettik", tur: "sunucu", x: 1, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "g", e: "h" },
+    { den: "h", e: "a" },
+    { den: "a", e: "v" },
+    { den: "v", e: "u" },
+    { den: "u", e: "d" },
+    { den: "d", e: "t" },
+    { den: "t", e: "g", etiket: "gerekirse geri dön", kesikli: true },
+  ]}
+  aciklama="Adımlar sırayla ilerler ama tek yönlü değildir. Derinleşirken bir gereksinimin eksik olduğu fark edilirse geri dönülür ve tasarım güncellenir."
+/>
+
+Adımları, senaryodaki soru üzerinden tek tek yürüyelim: **kahveciler için yorum ve puan sistemi**.
+
+## 1. Gereksinimleri netleştir
+
+Kimse "her şeyi" tasarlayamaz. İlk iş, neyi tasarladığını ve neyi **tasarlamadığını** söylemektir.
+
+**Fonksiyonel gereksinimler** (sistem ne yapar):
+
+- Sipariş vermiş bir müşteri, o kahveciye 1-5 arası puan ve isteğe bağlı bir yorum yazabilir.
+- Kahvecinin sayfasında ortalama puan ve en yeni yorumlar görünür.
+- Müşteri yorumunu düzenleyebilir ya da silebilir.
+
+**Kapsam dışı** (açıkça söyle): yorumlara fotoğraf eklemek, yorumlara cevap yazmak, sahte yorum tespiti. "Bunları şimdilik dışarıda bırakıyorum, istersen sonra dönebiliriz" demek, görüşmeciye kontrolün sende olduğunu gösterir.
+
+**Fonksiyonel olmayan gereksinimler** (sistem nasıl yapar):
+
+- Kahveci sayfası çok okunur; hızlı olmalı (isteklerin %99'u 200 ms altında).
+- Ortalama puanın birkaç dakika gecikmesi kabul edilebilir (nihai tutarlılık yeterli, [5.13](/asenkron-ve-mimari/buyuk-takaslar/)).
+- Bir müşterinin bir siparişe yalnızca bir yorumu olmalı (bu ise kesin bir kural).
+
+Sorulacak sorular her problemde benzerdir: **kim** kullanıyor, **ne kadar** kullanıyor, okuma mı yazma mı ağır, veri ne kadar süre saklanıyor, ne kadar **güncel** olmalı, kesinti ne kadar kabul edilebilir?
+
+## 2. Kabaca hesap
+
+Amaç kesin sayılar değil, **büyüklük sırasıdır**: bu bir sunuculuk iş mi, yüz sunuculuk mu? ([1.5](/temeller/kabaca-hesap/))
+
+<Hesap title="Yorum sistemi ne büyüklükte?">
+1. Günlük aktif kullanıcı: **2 milyon**. Günde 400.000 sipariş; siparişlerin %5'i yorumlanıyor: günde **20.000** yorum.
+2. Yazma: 20.000 / 86.400 ≈ saniyede **0,25**; tepe saatte 10 katı bile olsa saniyede 2-3 yazma. Yazma yükü önemsiz.
+3. Okuma: her kullanıcı günde ortalama 5 kahveci sayfası açıyor: günde 10 milyon, saniyede ≈ **120**; akşam tepesinde **500-600**.
+4. Depolama: bir yorum metni ve alanlarıyla yaklaşık **1 KB**. 20.000 × 365 × 1 KB ≈ **7,3 GB/yıl**. Beş yılda bile tek bir veritabanına sığar.
+5. Sonuç: **okuma ağırlıklı** (okuma/yazma oranı yüzlerce kat), küçük veri. Asıl iş, okumaları hızlı ve ucuz yapmak.
+</Hesap>
+
+Bu beş satır, senaryodaki ilk adayın Cassandra ve Kafka'sını gereksiz kılar. Hesap, tasarımın **ne kadar karmaşık olması gerektiğini** söyler.
+
+## 3. API
+
+Sistemin dışarıya nasıl göründüğünü yaz. Bu adım, fonksiyonel gereksinimlerin somut ve eksiksiz olduğunu kontrol etmenin en hızlı yoludur ([2.8](/ag-ve-api/api-tasarimi/)).
+
+```
+POST   /kahveciler/{kahveci_id}/yorumlar     { siparis_id, puan, metin }  → 201 { yorum_id }
+PUT    /yorumlar/{yorum_id}                  { puan, metin }              → 200
+DELETE /yorumlar/{yorum_id}                                               → 204
+GET    /kahveciler/{kahveci_id}/yorumlar?imlec=...&boyut=20              → 200 { yorumlar, sonraki_imlec }
+GET    /kahveciler/{kahveci_id}/puan                                      → 200 { ortalama, sayi }
+```
+
+Burada bile kararlar var: listeleme **imleçle** sayfalanıyor (yeni yorumlar eklenirken sayfa kaymasın diye), kullanıcı kimliği adreste değil **token'da** ([5.10](/asenkron-ve-mimari/kimlik-ve-yetki/)), düzenleme ve silmede sahiplik kontrolü yapılacak.
+
+## 4. Veri modeli
+
+Hangi varlıkları, hangi alanlarla, nerede saklıyoruz ve en sık hangi sorguyla okuyoruz?
+
+```
+yorumlar
+  yorum_id      (birincil anahtar)
+  kahveci_id    (indeksli: kahveci_id, olusturma_zamani azalan)
+  kullanici_id
+  siparis_id    (benzersiz: bir siparişe bir yorum)
+  puan          1-5
+  metin
+  olusturma_zamani, guncelleme_zamani
+
+kahveci_puanlari
+  kahveci_id    (birincil anahtar)
+  puan_toplami, yorum_sayisi
+```
+
+İki karar dikkat çekiyor:
+
+- **Benzersiz `siparis_id`**: "bir siparişe bir yorum" kuralını uygulama koduna değil veritabanına emanet ettik. Aynı anda gelen iki istek de olsa ikincisi reddedilir ([4.1](/veri-katmani/acid-ve-izolasyon/)).
+- **Ayrı bir özet tablosu**: ortalama puanı her sayfa açılışında binlerce yorumu toplayarak hesaplamak yerine, toplamı ve sayıyı hazır tutuyoruz. Bu bir denormalizasyondur ([4.4](/veri-katmani/federation-ve-denormalization/)).
+
+Okuma ağırlıklı, küçük ve ilişkisel bir veri; işlem ve benzersizlik kuralı gerekiyor: **SQL** doğal seçim ([4.8](/veri-katmani/sql-mi-nosql-mi/)).
+
+## 5. Üst düzey tasarım
+
+Şimdi kutular. Önce **en basit çalışan** tasarımı çiz; her kutunun neden orada olduğunu söyleyebilmelisin.
+
+- İstemci → load balancer → durumsuz uygulama sunucuları ([3.2](/buyume/load-balancer/)).
+- Uygulama → PostgreSQL (bir ana sunucu, okumalar için bir iki kopya, [4.3](/veri-katmani/replikasyon/)).
+- Kahveci sayfasının ilk sayfa yorumları ve puanı için bir cache ([3.5](/buyume/cache-stratejileri/)).
+- Yorum yazıldığında özet tablosunu güncelleyen bir kuyruk ve işçi ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+Sonra bir isteği baştan sona yürüt: "müşteri bir yorum yazıyor" ve "başka bir müşteri kahveci sayfasını açıyor". Her adımda veri nereden nereye gidiyor?
+
+## 6. Derinleşme
+
+Bütün tasarımı aynı derinlikte anlatmaya zaman yetmez. Problemin **asıl zor** bir iki noktasını seç ve orada derine in. Görüşmeci bir noktaya yönlendirirse oraya git.
+
+Bu problemde iki aday nokta var:
+
+- **Puan ortalamasının güncellenmesi.** Her yorumda özet satırını doğrudan güncellemek, popüler bir kahvecide aynı satıra yoğun yazma demektir ([4.1](/veri-katmani/acid-ve-izolasyon/)'deki sıcak satır). Ama hesapta tepe yazma saniyede 2-3 idi; bu ölçekte sorun yok. Daha büyük ölçekte değişiklikler kuyrukta toplanıp kahveci başına birkaç saniyede bir toplu olarak yazılabilir. Düzenleme ve silmede eski puan çıkarılıp yenisi eklenir; işçi aynı mesajı iki kez alırsa toplam bozulmasın diye işlem tekrar edilebilir olmalıdır ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+- **Cache'in tazeliği.** Yeni bir yorum yazıldığında o kahvecinin cache'teki ilk sayfası silinir. Ama yorumu yazan müşteri, sayfayı yenilediğinde kendi yorumunu görmezse "yorumum kayboldu" sanır. Çözüm: yazan kullanıcıya kendi yorumunu ana veritabanından ya da istemcide ekleyerek göstermek (kendi yazdığını okuma).
+
+## 7. Darboğazlar ve takaslar
+
+Tasarımı bitirmeden kendi tasarımına eleştirel bak:
+
+- **Tek hata noktası** var mı? Ana veritabanı çökerse yorum yazılamaz ama okuma kopyalardan ve cache'ten devam eder ([1.6](/temeller/erisilebilirlik-ve-spof/)).
+- **Yük on katına çıkarsa** ilk ne kırılır? Muhtemelen cache'te olmayan uzun sayfalamalar; ilk sayfaları önbellekte tutmak çoğunu karşılar.
+- **Hangi takasları yaptın?** Ortalama puan birkaç saniye gecikebilir (tazelikten verdik, basitlik ve hız aldık). Özet tablo ile yorumlar geçici olarak tutarsız olabilir (gece çalışan bir doğrulama işi farkı düzeltir).
+
+## Zamanı bölüştürmek
+
+45 dakikalık bir mülakatta kaba bir dağılım:
+
+| Adım | Süre | Görüşmecinin baktığı |
+|---|---|---|
+| Gereksinimler | 5 dk | Doğru soruları soruyor mu, kapsamı daraltıyor mu? |
+| Kabaca hesap | 5 dk | Büyüklükleri tasarıma bağlıyor mu? |
+| API ve veri modeli | 5-8 dk | Somut düşünüyor mu, kısıtları veriye mi emanet ediyor? |
+| Üst düzey tasarım | 10 dk | Basit ve çalışan bir bütün kurabiliyor mu? |
+| Derinleşme | 10-15 dk | Zor kısmı bulup orada derinleşebiliyor mu? |
+| Darboğaz ve takaslar | 5 dk | Kendi tasarımının zayıflıklarını görüyor mu? |
+
+Süreler katı değildir. Ama gereksinimlere 20 dakika harcayıp derinleşmeye hiç vakit bırakmamak da, 2 dakikada kutu çizmeye başlamak da sık yapılan hatalardır.
+
+<Takas title="Seviyeye göre beklenti">
+| | Junior | Mid | Senior |
+|---|---|---|---|
+| Gereksinimler | Sorulduğunda netleştirir | Kendisi sorar, kapsamı daraltır | Gizli gereksinimleri bulur (yasal, güvenlik, işletme) |
+| Hesap | Yönlendirmeyle yapar | Kendisi yapar, sonucu tasarıma bağlar | Maliyet ve büyüme tahmini de ekler |
+| Tasarım | Çalışan bir bütün | Takaslarını söyleyerek | Alternatifleri karşılaştırarak, evrimini planlayarak |
+| Derinleşme | Görüşmeci yönlendirir | Zor kısmı kendisi bulur | Birden çok noktada, hata durumlarıyla |
+| İşletme | Yok | Kısmen | İzleme, alarmlar, sürüm, kesinti senaryoları |
+</Takas>
+
+<Zihin title="mimar ve ev">
+Bir mimara "bana bir ev çiz" dediğinde, iyi bir mimar hemen çizmeye başlamaz. Önce sorar: kaç kişi yaşayacak, çocuk var mı, bütçe ne, arsa nerede, eğimli mi? (Gereksinimler.) Sonra hesaplar: bu bütçe ve arsa kaç metrekareye yeter? (Kabaca hesap.) Sonra odaları ve kapıları, yani evin dışarıdan nasıl kullanılacağını çizer (API), malzemeleri seçer (veri modeli) ve bir kaba plan yapar (üst düzey).
+
+Sonra zor kısma iner: eğimli arsada temel nasıl atılacak? (Derinleşme.) En sonunda da müşteriye dürüstçe söyler: "Bu bütçeyle bodrum olmuyor; ama ileride üstüne bir kat çıkılabilir." (Darboğazlar ve takaslar.)
+</Zihin>
+
+<Tuzak>
+**Sorulmamış bir problemi çözmek.** Gereksinimleri netleştirmeden çizilen tasarım, görüşmecinin aklındaki problemle başka bir problemi çözüyor olabilir. İlk beş dakika en ucuz düzeltme anıdır.
+
+**Hesabı yapıp kullanmamak.** "Saniyede 500 okuma" bulup sonra yine her şeye sharding koymak, hesabı süs yapar. Her sayıdan bir sonuç çıkar: "bu yüzden tek veritabanı yeter", "bu yüzden cache şart".
+
+**Her şeyi aynı derinlikte anlatmak.** Load balancer'ın algoritmasını beş dakika anlatıp asıl zor kısma vakit bırakmamak. Bilinen parçaları bir cümleyle geç, zamanı problemin özüne harca.
+
+**Sessizce düşünmek.** Görüşmeci kafanın içini göremez. Bir seçeneği neden elediğini söylemezsen, hiç düşünmemişsin gibi görünür.
+</Tuzak>
+
+<KendiniSina soru="Bir mülakatta 'Bir fotoğraf paylaşım uygulaması tasarla' sorusu geldi. İlk beş dakikada hangi soruları sorarsın?">
+Kim kullanıyor ve kaç kişi (günlük aktif kullanıcı)? Temel işlevler neler: yükleme, takip etme, akış, beğeni, yorum; hangileri kapsamda? Kullanıcı başına günde kaç fotoğraf yükleniyor, ortalama boyutu ne? Okuma/yazma oranı nedir (fotoğraf görüntüleme yüklemeden çok fazla mı)? Akış ne kadar güncel olmalı? Fotoğraflar ne kadar süre saklanıyor? Küresel mi, tek bölge mi? Sonra kapsam dışını söylerim: örneğin video, hikâyeler ve reklamlar.
+</KendiniSina>
+
+<KendiniSina soru="Hesapta yazma yükünün saniyede 3, okuma yükünün saniyede 50.000 olduğunu buldun. Bu tasarımına ne söyler?">
+Sistem çok okuma ağırlıklı. Yazma tarafı basit kalabilir: tek bir ana veritabanı yeter. Okumalar için cache, okuma kopyaları ve mümkünse CDN gerekir; asıl tasarım çabası okuma yolunu hızlı ve ucuz yapmaya gider. Okumaları hızlandırmak için denormalizasyon ya da önceden hesaplanmış sonuçlar kullanmak da makul olur, çünkü yazma maliyetindeki artış önemsizdir.
+</KendiniSina>
+
+<KendiniSina soru="Neden veri modelinden önce API'yi yazarız?">
+API, sistemin dışarıdan nasıl kullanılacağını, yani gereksinimlerin somut halini gösterir. Hangi sorguların yapılacağını API'den öğreniriz; veri modeli de bu sorgulara göre şekillenir: hangi alanlar, hangi indeksler, hangi tablo yapısı. Önce veri modelini kurarsak, ihtiyaç duyulmayan alanlar ya da yanlış sorgulara göre seçilmiş indekslerle karşılaşabiliriz.
+</KendiniSina>
+
+<Ozet>
+- Tasarım soruları kasıtlı olarak belirsizdir; yöntem bu belirsizliği adım adım daraltır.
+- Yedi adım: **gereksinimler → kabaca hesap → API → veri modeli → üst düzey tasarım → derinleşme → darboğazlar ve takaslar**.
+- Gereksinimlerde kapsam dışını açıkça söyle; fonksiyonel olmayan gereksinimleri sayıyla belirt.
+- Her hesap bir sonuca bağlanır: tasarımın ne kadar karmaşık olması gerektiğini söyler.
+- Önce en basit çalışan tasarım; sonra problemin **asıl zor** noktasında derinleş.
+- Kendi tasarımını eleştir: tek hata noktaları, on kat yükte ilk kırılan yer, yaptığın takaslar.
+- Mülakatta düşünceni yüksek sesle anlat; zamanı bilinen parçalara değil, problemin özüne harca.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir tasarım sorusuna nasıl yaklaşırsın?"**
+
+"Önce soruyu netleştiririm: kimler kullanacak, temel işlevler neler, ne kadar yük var ve neler kapsam dışı. Sonra kabaca bir hesapla büyüklükleri çıkarırım. Ardından API'yi ve veri modelini yazar, basit ve çalışan bir üst düzey tasarım çizerim. Sonra en zor kısma iner ve en sonunda tasarımın zayıf noktalarını ve yaptığım takasları söylerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Tasarımında derinleşeceğin noktayı nasıl seçersin?"**
+
+"Hesap ve gereksinimlerin işaret ettiği yere bakarım: sistemin en çok zorlanacağı ya da hata yapmanın en pahalı olacağı nokta. Okuma ağırlıklı bir sistemde cache ve tazelik, yazma ağırlıklı bir sistemde bölme ve sıcak anahtarlar, para içeren bir sistemde tutarlılık ve tekrar edilebilirlik. Görüşmeciye 'en ilginç kısım bence şu, oraya inmemi ister misin?' diye sorarak yönünü de teyit ederim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İşte bir tasarım dokümanı yazarken bu yöntemi nasıl uygularsın?"**
+
+"Doküman aynı sırayı izler ama bazı bölümler eklenir. Bağlam ve hedeflerle başlarım: neden şimdi, başarı neyle ölçülecek, neler hedef dışı. Gereksinimlere güvenlik, gizlilik, maliyet ve işletme gereksinimlerini de koyarım. Kabaca hesap bugünü ve iki yıllık büyümeyi içerir. Önerilen tasarımın yanında değerlendirdiğim alternatifleri ve neden elediğimi yazarım. Geçiş ve yayına alma planı, geri dönüş yolu, izleme ve alarmlar, hata senaryoları ve açık sorular ayrı bölümlerdir. Dokümanı ilgili ekiplerin gözden geçirmesine açar, kararları ve gerekçelerini kayıt altına alırım."
+</Mulakat>
+
+<Gezinti ders="yontem" />

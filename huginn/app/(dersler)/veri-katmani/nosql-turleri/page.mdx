@@ -1,0 +1,179 @@
+export const metadata = {
+  title: "4.7 NoSQL türleri",
+  description: "İlişkisel olmayan veritabanlarının dört ana ailesi: anahtar-değer, doküman, geniş sütunlu ve graf. Her biri hangi veriye ve hangi sorgulara uyar, neyi bilerek bırakır; NoSQL'de veriyi sorgulardan başlayarak modellemek.",
+};
+
+<Baslik
+  ders="nosql-turleri"
+  lead="NoSQL tek bir teknoloji değil; ilişkisel modelin bir şeyini bilerek bırakıp başka bir şeyde çok iyi olan birkaç farklı veritabanı ailesinin ortak adıdır. Bu ders dört ana aileyi, her birinin hangi soruya cevap olduğunu ve hangi soruyu zorlaştırdığını anlatıyor."
+/>
+
+<Senaryo>
+Fincan'da dört yeni özellik planlanıyordu:
+
+1. Oturumları ve "sepette ne var" bilgisini milisaniyeler içinde okumak.
+2. Her kahvecinin menüsünü, açılış saatlerini ve özel notlarını esnek bir yapıda tutmak; çünkü her kahvecinin menüsü farklı biçimdeydi.
+3. Kullanıcıların uygulamadaki her hareketini saklamak: günde **yüz milyonlarca** küçük kayıt.
+4. "Bu kahveciyi sevenlerin arkadaşları şunları da seviyor" önerisi.
+
+Bir toplantıda biri "hepsini MongoDB'ye taşıyalım" dedi, bir başkası "PostgreSQL her şeyi yapar" dedi. İkisi de bu dört ihtiyacın birbirinden ne kadar farklı olduğunu konuşmuyordu.
+</Senaryo>
+
+## NoSQL ne demek?
+
+Ad "SQL değil" gibi okunsa da genellikle "**yalnızca SQL değil**" anlamında kullanılır. Bu veritabanlarının çoğu ilişkisel modelin bazı özelliklerinden **bilerek** vazgeçer:
+
+- Tablolar arası **join**'ler zayıftır ya da yoktur.
+- Çoklu kayıt **işlemleri** sınırlıdır.
+- Şema veritabanında değil, uygulamada tanımlanır.
+
+Karşılığında çoğu şunlardan birinde çok iyidir: yatay ölçeklenmek ([4.5](/veri-katmani/partitioning-ve-sharding/)), çok yüksek yazma hızı, esnek veri yapısı ya da belirli bir sorgu türü. Eskiden bu takas çoğu zaman **BASE** diye özetlenirdi: "temelde erişilebilir, geçici olarak tutarsız olabilir, sonunda tutarlı olur". Bugün birçok NoSQL veritabanı ayarlanabilir tutarlılık ve sınırlı işlemler sunuyor; ama aile farkları hâlâ geçerli.
+
+<Diyagram
+  baslik="Fincan'ın dört ihtiyacı"
+  ipucu="her veri türü kendi deposunda"
+  kutular={[
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 0, y: 1.5 },
+    { id: "kv", ad: "Anahtar-değer", alt: "oturum, sepet", tur: "cache", x: 2, y: 0 },
+    { id: "dok", ad: "Doküman", alt: "kahveci menüleri", tur: "veri", x: 2, y: 1 },
+    { id: "sutun", ad: "Geniş sütunlu", alt: "etkinlik kayıtları", tur: "veri", x: 2, y: 2 },
+    { id: "graf", ad: "Graf", alt: "kim neyi seviyor", tur: "veri", x: 2, y: 3 },
+  ]}
+  oklar={[
+    { den: "app", e: "kv" },
+    { den: "app", e: "dok" },
+    { den: "app", e: "sutun" },
+    { den: "app", e: "graf" },
+  ]}
+  aciklama="Her ihtiyacın veri biçimi ve sorgusu farklı. Büyük sistemler çoğu zaman tek bir veritabanı yerine birkaç farklı türü yan yana kullanır; ama her yeni tür, işletilmesi gereken yeni bir sistem demektir."
+/>
+
+## 1. Anahtar-değer
+
+En basit model: her değerin bir **anahtarı** vardır ve değer yalnızca o anahtarla okunur ya da yazılır. Veritabanı değerin içine bakmaz. Bir sözlük ya da hash tablosu gibi.
+
+- **İyi olduğu:** anahtar biliniyorsa son derece hızlı okuma ve yazma; kolay bölünme. Oturumlar, sepetler, cache, sayaçlar, kullanıcı ayarları.
+- **Zayıf olduğu:** "puanı 4'ten yüksek kahveciler" gibi değerin içine bakan sorgular. Bunun için ya bütün veriyi taramak ya da ayrı bir indeks tutmak gerekir.
+- **Örnekler:** Redis (bellekte), Amazon DynamoDB, etcd.
+
+## 2. Doküman
+
+Her kayıt, iç içe alanlar ve listeler içerebilen bir **doküman**dır, genellikle JSON biçiminde. Dokümanlar bir **koleksiyonda** durur ve aynı koleksiyondaki dokümanların yapısı birbirinden farklı olabilir.
+
+```
+{
+  "kahveci_id": 42,
+  "ad": "Köşe Kahve",
+  "menu": [
+    { "urun": "Filtre", "fiyat": 70 },
+    { "urun": "Cortado", "fiyat": 85, "sut": ["inek", "yulaf"] }
+  ],
+  "saatler": { "hafta_ici": "08-20", "pazar": "kapalı" }
+}
+```
+
+- **İyi olduğu:** birlikte okunan veri tek bir dokümanda durur; kahveci sayfası **tek bir okumayla** gelir, join yoktur. Yapısı kayıttan kayda değişen veriler. Dokümanın içindeki alanlarda indeks ve sorgu desteği çoğu zaman güçlüdür.
+- **Zayıf olduğu:** dokümanlar arası ilişkiler. Bir kullanıcının siparişleri, siparişlerdeki ürünler, ürünlerin kahvecileri gibi birbirine çok bağlı verilerde ya veri tekrar edilir ([4.4](/veri-katmani/federation-ve-denormalization/)) ya da uygulama join'leri kendisi yapar.
+- **Örnekler:** MongoDB, Couchbase, Firestore.
+
+## 3. Geniş sütunlu
+
+Veri, bir **satır anahtarı** ve o satırın altında sıralı tutulan, satırdan satıra sayısı değişebilen sütunlar şeklinde saklanır. Bir satırın milyonlarca sütunu olabilir. Bunlar genellikle LSM-Tree üzerinde çalışır ([4.2](/veri-katmani/indeks-btree-lsm/)) ve baştan çok sayıda makineye bölünmek için tasarlanmıştır.
+
+- **İyi olduğu:** saniyede yüz binlerce yazma; zaman serileri ve etkinlik kayıtları gibi "bir anahtarın altında zamana göre sıralı çok kayıt". "Kullanıcı 42'nin son 100 hareketi" tek bir satırın başından okunur.
+- **Zayıf olduğu:** önceden planlanmamış sorgular. Model **sorguya göre** kurulur: farklı bir soruyu sormak için çoğu zaman verinin başka bir anahtarla düzenlenmiş ikinci bir kopyası tutulur.
+- **Örnekler:** Apache Cassandra, ScyllaDB, HBase, Google Bigtable.
+
+<Hesap title="Etkinlik kayıtları ne kadar yazma demek?">
+1. Günde **10 milyon** aktif kullanıcı, her biri günde ortalama **30** hareket: günde **300 milyon** kayıt.
+2. Ortalama saniyede 300 × 10⁶ / 86.400 ≈ **3.500**; yoğun saatlerde bunun 3-5 katı, yani saniyede **15.000** civarı yazma.
+3. Her kayıt **200 bayt**: günde 60 GB, yılda yaklaşık **22 TB**. Kopyalarla üç katı.
+4. Bu hacim tek bir ilişkisel veritabanı liderini zorlar ve yıllar içinde tek makineye sığmaz. Kayıtlar neredeyse hiç güncellenmez, hep eklenir ve hep "bir kullanıcının son kayıtları" diye okunur: geniş sütunlu bir depo için ideal bir iş yükü.
+</Hesap>
+
+## 4. Graf
+
+Veri **düğümler** (kullanıcı, kahveci, kahve türü) ve aralarındaki **kenarlar** (arkadaşı, sevdi, ziyaret etti) olarak tutulur. Sorgular kenarlar boyunca **yürür**.
+
+- **İyi olduğu:** derinliği önceden bilinmeyen ilişki sorguları: "arkadaşlarımın sevdiği ama benim gitmediğim kahveciler", "iki kullanıcı arasındaki en kısa bağlantı", dolandırıcılık halkaları. İlişkisel veritabanında her adım bir join'dir ve adım sayısı arttıkça sorgu hızla ağırlaşır; graf veritabanında her adım komşu kenarları izlemektir.
+- **Zayıf olduğu:** büyük toplu taramalar ve hesaplamalar; çok büyük grafları makineler arasında bölmek (iyi bir bölme çizgisi bulmak zordur).
+- **Örnekler:** Neo4j, Amazon Neptune.
+
+### Özel amaçlı diğerleri
+
+Bu dört ailenin dışında da sık karşılaşacağın türler var: metin araması ve filtreleme için **arama motorları** (Elasticsearch, OpenSearch), metrikler için **zaman serisi veritabanları** ve büyük raporlar için **sütun tabanlı analiz veritabanları**. Bunlar genellikle asıl veritabanının **yanında**, ondan beslenen ikincil sistemler olarak kullanılır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+
+<Takas title="Hangi aile neye uyar?">
+| | Anahtar-değer | Doküman | Geniş sütunlu | Graf |
+|---|---|---|---|---|
+| Veri biçimi | Anahtar → opak değer | İç içe JSON dokümanları | Satır anahtarı → sıralı sütunlar | Düğümler ve kenarlar |
+| En iyi sorgu | Anahtarla oku/yaz | Bir dokümanı bütün olarak oku; içindeki alanlarla filtrele | Bir anahtarın altındaki sıralı aralığı oku | İlişkiler boyunca yürü |
+| Zayıf yan | Değerin içine bakan sorgular | Dokümanlar arası ilişkiler | Önceden planlanmamış sorgular | Toplu taramalar, bölme |
+| Fincan'da | Oturum, sepet | Kahveci menüleri | Etkinlik kayıtları | Öneriler |
+</Takas>
+
+## Sorgudan başlayarak modellemek
+
+İlişkisel tasarımda önce **veri** modellenir (normalizasyon), sorgular sonra yazılır; join'ler her soruyu sonradan sormayı mümkün kılar. NoSQL'de, özellikle anahtar-değer ve geniş sütunlu depolarda, sıra tersine döner: önce **hangi soruların sorulacağı** listelenir, veri bu soruları tek bir okumayla cevaplayacak şekilde düzenlenir.
+
+Fincan'ın etkinlik kayıtları için soru "bir kullanıcının son hareketleri" ise satır anahtarı `kullanici_id`, sıralama `zaman` olur. Yarın "bir kahvecinin son ziyaretçileri" sorusu gelirse, aynı veri `kahveci_id` anahtarıyla **ikinci bir tabloya** da yazılır. Veri tekrar edilir; ama her soru tek bir okumayla cevaplanır.
+
+<Zihin title="dört farklı dolap">
+Anahtar-değer bir **anahtarlık panosudur**: her anahtarın bir çengeli vardır; çengel numarasını biliyorsan anahtarı anında alırsın, ama "kırmızı etiketli anahtarlar hangileri?" diye sormak için bütün panoya bakarsın.
+
+Doküman bir **dosya klasörüdür**: her müşterinin bütün kâğıtları kendi klasöründedir; klasörü açınca her şey önündedir. Ama "bu iki müşterinin ortak tedarikçileri" sorusu için klasörler arasında gidip gelirsin.
+
+Geniş sütunlu bir **kasa defteridir**: her sayfa bir hesaba ayrılmıştır ve satırlar tarih sırasıyla eklenir; son işlemleri okumak çok kolaydır, eskisini silmek ya da düzeltmek alışılmış bir iş değildir.
+
+Graf bir **dedektif panosudur**: fotoğraflar raptiyeyle tutturulmuş, aralarında kırmızı ipler gerilmiştir. "Bu kişiden üç ip ötede kimler var?" sorusunun cevabı ipleri izleyerek bulunur.
+</Zihin>
+
+<Tuzak>
+**"Şemasız" sanmak.** Doküman veritabanı şemayı zorlamaz; ama uygulama yine her alanın ne olduğunu varsayar. Şema veritabanından koda taşınır ve eski biçimdeki dokümanlar yıllarca kodun bir köşesinde "bu alan yoksa şunu yap" diye yaşar. Şema değişikliklerini yine planlaman gerekir.
+
+**Ölçek için erken NoSQL.** Tek bir iyi ayarlanmış ilişkisel veritabanı, çoğu uygulamanın yıllarca ihtiyacını karşılar. İlişkisel modelin join'lerini, işlemlerini ve esnek sorgularını, henüz yaşanmamış bir ölçek sorunu için bırakmak pahalı bir takastır ([4.8](/veri-katmani/sql-mi-nosql-mi/)).
+
+**Birbirine çok bağlı veriyi doküman veritabanına koymak.** Siparişler, ürünler, kullanıcılar ve stok gibi sürekli birlikte sorgulanan ve tutarlı güncellenmesi gereken veriler, doküman modelinde ya çok fazla tekrar ya da uygulama tarafında çok fazla join demektir.
+</Tuzak>
+
+<KendiniSina soru="Bir oyun şirketi oyuncuların oturum bilgilerini (oyuncu numarası → son durum) saniyede 200.000 kez okuyup yazıyor. Hangi aile, neden?">
+Anahtar-değer. Her erişim oyuncu numarasıyla yapılıyor ve değerin içinde arama yapılmıyor. Anahtar-değer depoları bu erişimi çok düşük gecikmeyle yapar ve kolayca bölünür. Durum kaybedilemeyecek kadar önemliyse kalıcılık ve kopyalama ayarlarına dikkat ederim; bellekteki bir deponun çökme anında son yazmaları kaybedebileceğini bilerek.
+</KendiniSina>
+
+<KendiniSina soru="Bir içerik yönetim sisteminde her makalenin farklı alanları var: bazısında video, bazısında anket, bazısında kaynakça. Makaleler hep bütün olarak okunuyor. İlişkisel mi, doküman mı?">
+Doküman modeli iyi bir uyum: her makale yapısı farklı olabilen tek bir doküman olarak saklanır ve tek okumayla gelir. İlişkisel modelde her içerik türü için ayrı tablolar ve join'ler, ya da çok sayıda boş sütun gerekirdi. Bununla birlikte, PostgreSQL gibi ilişkisel veritabanlarının JSON sütunları da bu ihtiyacı karşılayabilir; makaleler kullanıcılar ve yetkilerle sıkı ilişkiliyse ikisini birlikte düşünürüm.
+</KendiniSina>
+
+<KendiniSina soru="Geniş sütunlu bir veritabanında 'kullanıcının son siparişleri' için tasarlanmış bir tablo var. Ürün ekibi şimdi 'bir ürünü son 7 günde kimler aldı?' sorusunu istiyor. Ne yaparsın?">
+Mevcut tablo kullanıcıya göre düzenlendiği için bu soru bütün veriyi taramadan cevaplanamaz. Sipariş verisini ürün numarasını satır anahtarı, zamanı sıralama anahtarı yapan ikinci bir tabloya da yazarım. Her sipariş iki tabloya yazılır; yeni tabloyu geçmiş verilerle bir kez doldururum. Bu, sorgudan başlayan modellemenin olağan bedelidir.
+</KendiniSina>
+
+<Ozet>
+- **NoSQL**, ilişkisel modelin bazı özelliklerini (join, çoklu işlem, sabit şema) bırakıp başka bir şeyde çok iyi olan veritabanı ailelerinin ortak adıdır.
+- **Anahtar-değer:** anahtarla çok hızlı okuma/yazma; oturum, cache, sayaç.
+- **Doküman:** iç içe ve esnek yapılı kayıtlar, tek okumayla bütün nesne; dokümanlar arası ilişkilerde zayıf.
+- **Geniş sütunlu:** çok yüksek yazma hızı, anahtar altında sıralı kayıtlar; sorguya göre modellenir.
+- **Graf:** düğümler ve kenarlar; derin ilişki sorguları.
+- NoSQL'de veri **sorgulardan başlayarak** modellenir; farklı sorular için veri tekrar edilir.
+- Şema ortadan kalkmaz, koda taşınır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"NoSQL veritabanı türlerini sayar mısın?"**
+
+"Dört ana tür var. Anahtar-değer depoları, değeri yalnızca anahtarıyla okuyup yazar; Redis gibi. Doküman veritabanları, iç içe alanlar içeren JSON benzeri kayıtlar tutar; MongoDB gibi. Geniş sütunlu veritabanları, bir satır anahtarı altında çok sayıda sıralı sütun tutar ve çok yüksek yazma hızına göre tasarlanmıştır; Cassandra gibi. Graf veritabanları da düğümleri ve aralarındaki ilişkileri tutar; Neo4j gibi."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sosyal ağda 'arkadaşlarımın arkadaşları' önerisi için neden graf veritabanı düşünülür?"**
+
+"İlişkisel veritabanında her arkadaşlık adımı arkadaşlık tablosunun kendisiyle bir join'idir. İki adımda bir kullanıcının yüzlerce arkadaşının yüzlerce arkadaşı, yani on binlerce satır birleştirilir; üç adımda milyonlara çıkar. Graf veritabanı her düğümün komşularını doğrudan tutar ve sorgu kenarları izleyerek ilerler; maliyet tablonun büyüklüğüne değil, gezilen komşu sayısına bağlıdır. Yine de yalnızca iki adımlık ve önceden hesaplanabilen öneriler için ilişkisel veritabanı ve bir cache de yeterli olabilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemde birden çok veritabanı türü kullanmanın bedeli nedir, nasıl yönetirsin?"**
+
+"Her yeni tür; kurulum, yedekleme, izleme, güvenlik, sürüm yükseltme ve o sistemi derinlemesine bilen insanlar demektir. Ayrıca aynı veri birden çok depoda yaşarsa aralarındaki tutarlılık bir sorun olur. Bu yüzden bir asıl kaynak belirlerim, genellikle ilişkisel bir veritabanı, ve diğer depoları onun değişiklik akışından beslenen türetilmiş görünümler olarak kurarım; böylece her biri yeniden üretilebilir. Yeni bir tür ekleme kararını, mevcut veritabanının o iş yükünü ölçülebilir biçimde karşılayamadığı ve ekibin onu işletebileceği durumda veririm. Çoğu zaman yönetilen servisleri tercih ederim ki işletme yükü ekipte kalmasın."
+</Mulakat>
+
+<Gezinti ders="nosql-turleri" />

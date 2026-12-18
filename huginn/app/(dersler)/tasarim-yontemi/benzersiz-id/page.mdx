@@ -1,0 +1,217 @@
+export const metadata = {
+  title: "6.3 Benzersiz ID üretici",
+  description: "Birçok sunucuda, birbirine sormadan, çakışmayan ve zamana göre sıralanabilen kimlikler üretmek: veritabanı sayacı, adımlı sayaçlar, UUID, bilet sunucusu ve zaman damgalı 64 bitlik kimlikler (Snowflake düzeni); saat geri kayınca ne olacağı ve makine numaralarının nasıl dağıtılacağı.",
+};
+
+<Baslik
+  ders="benzersiz-id"
+  lead="Tek bir veritabanında her yeni satır kendiliğinden 1, 2, 3 diye numaralanır ve kimse bunu düşünmez. Veritabanı birden çok parçaya bölündüğünde ve saniyede on binlerce kayıt birçok sunucuda aynı anda oluştuğunda, bu basit sayı birden zor bir probleme dönüşür. Bu ders o problemi yedi adımla çözüyor."
+/>
+
+<Senaryo>
+Fincan sipariş tablosunu dört parçaya böldükten ([4.5](/veri-katmani/partitioning-ve-sharding/)) bir hafta sonra destek ekibi garip bir şikâyet aldı: bir müşteri "siparişim 1048213" diyordu, ama bu numarada **dört farklı** sipariş vardı. Her parça kendi sayacını 1'den başlatmıştı.
+
+Hızlı çözüm olarak her siparişe rastgele bir UUID verildi. Çakışma bitti, ama iki yeni sorun çıktı: siparişleri "en yeniden eskiye" sıralamak için ayrı bir zaman sütununa indeks gerekti ve sipariş tablosunun indeksleri bir ayda **iki katına** çıktı. Bir de müşteri hizmetleri telefonda `3f1e9c2a-7b44-4d1e-9a0c-58e2b1d07f63` okumaktan bıkmıştı.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Her çağrıda **benzersiz** bir kimlik üret; aynı kimlik asla iki kez verilmesin.
+- Kimlikler **sayısal** ve **64 bit** olsun (veritabanlarında ve dillerde yerleşik tamsayı türüne sığsın).
+- Kimlikler **zamana göre sıralanabilsin**: daha sonra üretilen kimlik genellikle daha büyük olsun. "Aynı milisaniye içinde kesin sıra" gerekmiyor.
+
+**Fonksiyonel olmayan:**
+
+- Saniyede en az **10.000** kimlik, gelecekte bunun on katı.
+- Üretim çok hızlı olmalı: kimlik almak bir ağ çağrısı gerektirmemeli ya da çok nadiren gerektirmeli.
+- Üretici çökerse sipariş alınamaz hale gelmemeli: **merkezi bir tek nokta olmamalı**.
+
+## 2. Kabaca hesap
+
+<Hesap title="64 bit yeter mi?">
+1. 2⁶⁴ ≈ **1,8 × 10¹⁹** farklı değer. Saniyede 100.000 kimlik üretsek bile tükenmesi 5 milyon yıl sürer. Sayı alanı sorun değil; sorun, **birbirine sormadan** çakışmamak.
+2. Kimlik başına bellek: 64 bit = **8 bayt**; UUID **16 bayt**.
+3. 5 yılda 1 milyar sipariş: yalnızca birincil anahtar için 8 GB'a karşı 16 GB. Ama birçok veritabanında her ikincil indeks de birincil anahtarı içerir; 5 ikincil indeksle fark **40 GB**'ı geçer ve bunun belleğe sığması gerekir.
+</Hesap>
+
+## 3. API
+
+Bu bir ağ servisi olmak zorunda değil; çoğu zaman uygulamanın içindeki bir kütüphanedir:
+
+```
+yeni_kimlik() → 64 bitlik tamsayı
+kimligi_coz(kimlik) → { zaman, veri_merkezi, makine, sira }
+```
+
+İkinci fonksiyon hata ayıklarken çok işe yarar: bir kimliğe bakıp "bu sipariş 14 Ocak 20:31:07'de, 3 numaralı makinede oluşmuş" diyebilmek.
+
+## 4. Seçenekler
+
+### Veritabanı sayacı
+
+Tek bir veritabanının otomatik artan sütunu. Basit ve kesin sıralı; ama her kimlik bir veritabanı yazması gerektirir ve veritabanı tek nokta olur. Senaryodaki gibi bölünmüş bir sistemde her parçanın kendi sayacı çakışır.
+
+### Adımlı sayaçlar
+
+N tane veritabanı varsa, her biri farklı bir sayıdan başlar ve N'er N'er artar. İki sunucuda biri tek sayıları (1, 3, 5...), diğeri çift sayıları (2, 4, 6...) verir. Çakışma yok; ama yeni bir sunucu eklemek bütün adımların değiştirilmesi demektir, ve farklı sunuculardan gelen kimlikler zamana göre sıralı değildir: yavaş sunucu hâlâ 1.001 verirken hızlı sunucu 5.002'ye gelmiş olabilir.
+
+### UUID
+
+128 bitlik, rastgele üretilen kimlikler. Rastgele kısmı 122 bittir.
+
+- **Artısı:** hiçbir koordinasyon yok; her makine kendi başına üretir. Çakışma ihtimali pratikte sıfırdır: yüzde 50 ihtimalle tek bir çakışma görmek için yaklaşık **2,7 × 10¹⁸** kimlik üretmek gerekir.
+- **Eksisi:** 64 bite sığmaz; sayısal değil; ve en önemlisi **sırasızdır**. Rastgele anahtarlar B-Tree indeksinin her yerine dağılır: her yeni kayıt indeksin rastgele bir sayfasına yazılır, sayfalar bölünür ve sıcak sayfalar bellekte tutulamaz ([4.2](/veri-katmani/indeks-btree-lsm/)). Senaryodaki indeks şişmesi buydu.
+
+Zamanla başlayan UUID türleri (UUIDv7, ULID gibi) sıralanabilirlik sorununu çözer, ama hâlâ 128 bittir.
+
+### Bilet sunucusu
+
+Kimlik üretmek için ayrı, küçük bir veritabanı ("bilet sunucusu") kurulur; bütün sunucular kimliği oradan alır. Sunucular her seferinde tek bir kimlik yerine **bir aralık** (örneğin 1.000'lik bir blok) isterse, bilet sunucusuna gidilme sıklığı bin kat azalır. İki bilet sunucusu adımlı sayaçlarla çalıştırılarak tek nokta sorunu hafifletilir.
+
+Basit ve sayısaldır; ama aralıklar yüzünden kimlikler zamana göre tam sıralı değildir ve bilet sunucuları hâlâ işletilmesi gereken bir parçadır.
+
+### Zaman damgalı 64 bitlik kimlik (Snowflake düzeni)
+
+Twitter'ın yaygınlaştırdığı düzen: 64 biti bölümlere ayır, her bölüme bir anlam ver.
+
+| Bit | Uzunluk | İçerik |
+|---|---|---|
+| 63 | 1 | İşaret biti, hep 0 (sayı pozitif kalsın) |
+| 62-22 | 41 | Seçilen bir başlangıç anından beri geçen **milisaniye** |
+| 21-17 | 5 | **Veri merkezi** numarası (32 veri merkezi) |
+| 16-12 | 5 | **Makine** numarası (veri merkezi başına 32 makine) |
+| 11-0 | 12 | Aynı milisaniye içindeki **sıra** numarası (0-4095) |
+
+Zaman en yüksek bitlerde olduğu için kimlikler **zamana göre sıralanır**. Veri merkezi ve makine numarası her üreticiyi ayırdığı için **koordinasyon gerekmez**. Sıra numarası aynı makinede aynı milisaniyede üretilen kimlikleri ayırır.
+
+<Hesap title="Bu bitler ne kadar dayanır?">
+1. **Zaman:** 2⁴¹ milisaniye ≈ 2,2 × 10¹² ms ≈ **69,7 yıl**. Başlangıç anı 1970 değil, sistemin kurulduğu gün seçilirse (örneğin 1 Ocak 2026), kimlikler 2095'e kadar yeter.
+2. **Sıra:** 12 bit = milisaniyede **4.096** kimlik, yani makine başına saniyede **4 milyondan fazla**. Hedefimiz saniyede 10.000.
+3. **Makine:** 32 × 32 = **1.024** üretici aynı anda çalışabilir.
+4. Bir makine aynı milisaniyede 4.096'yı aşarsa, bir sonraki milisaniyeyi bekler; bu yalnızca çok uç bir yükte olur.
+5. Bitler ihtiyaca göre yeniden bölünebilir: veri merkezi yoksa 10 biti doğrudan makineye, çok yoğun makineler varsa daha fazlasını sıraya ver.
+</Hesap>
+
+## 5. Üst düzey tasarım
+
+Fincan Snowflake düzenini seçti: 64 bit, sayısal, zamana göre sıralı ve koordinasyonsuz. Üretici her uygulama sunucusunun içinde bir kütüphane olarak çalışır; ağ çağrısı yoktur.
+
+<Diyagram
+  baslik="Koordinasyonsuz üretim"
+  ipucu="tek koordinasyon: makine numarası"
+  kutular={[
+    { id: "zk", ad: "Koordinasyon servisi", alt: "makine numaraları", tur: "veri", x: 0, y: 1 },
+    { id: "a1", ad: "Sipariş sunucusu", alt: "makine 1", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "a2", ad: "Sipariş sunucusu", alt: "makine 2", tur: "sunucu", x: 1.5, y: 1 },
+    { id: "a3", ad: "Sipariş sunucusu", alt: "makine 3", tur: "sunucu", x: 1.5, y: 2 },
+    { id: "db", ad: "Sipariş deposu", alt: "bölünmüş", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "a1", e: "zk", etiket: "açılışta", kesikli: true },
+    { den: "a2", e: "zk", kesikli: true },
+    { den: "a3", e: "zk", kesikli: true },
+    { den: "a1", e: "db" },
+    { den: "a2", e: "db" },
+    { den: "a3", e: "db" },
+  ]}
+  aciklama="Her sunucu açılırken koordinasyon servisinden boş bir makine numarası kiralar. Bundan sonra kimlikleri kendi saatinden, kendi numarasından ve kendi sayacından, kimseye sormadan üretir."
+/>
+
+## 6. Derinleşme
+
+### Makine numaraları nasıl dağıtılır?
+
+Bütün düzen, **iki makinenin aynı numarayı asla taşımamasına** dayanır. Aynı numarayla çalışan iki makine aynı milisaniyede aynı sıra numarasını üretirse, kimlikler çakışır ve bu sessizce olur.
+
+Numaraları ayar dosyasına elle yazmak, otomatik ölçeklenen ve sürekli yeniden başlatılan sunucularda kırılgandır ([5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)). Bunun yerine her sunucu açılışta bir koordinasyon servisinden (ZooKeeper, etcd, [8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)) boş bir numarayı **süreli olarak kiralar** ve çalıştığı sürece kirayı yeniler. Sunucu kirayı yenileyemezse (koordinasyon servisinden koptuysa) kimlik üretmeyi durdurur; çünkü numarası başkasına verilmiş olabilir.
+
+### Saat geri kayarsa?
+
+Sunucuların saatleri ağ üzerinden düzenli olarak düzeltilir. Bir düzeltme saati **geri** alırsa, sunucu daha önce kullandığı bir milisaniyeyi yeniden görür ve aynı sıra numaralarıyla **çakışan kimlikler** üretebilir.
+
+Kural: üretici, son kullandığı zamanı bellekte tutar. Şimdiki zaman ondan küçükse:
+
+- Fark birkaç milisaniyeyse, saat yetişene kadar **bekler**.
+- Fark büyükse, **üretmeyi reddeder** ve alarm verir. Yanlış bir kimlik vermektense hiç vermemek daha iyidir.
+
+Sunucuların saat düzeltmelerini geri sıçrayarak değil, saati yavaşça kaydırarak yapacak şekilde ayarlanması da bu durumu çok azaltır.
+
+### Sıralama ne kadar kesin?
+
+Farklı makinelerin saatleri birkaç milisaniye farklı olabilir. Bu yüzden iki farklı makinede neredeyse aynı anda üretilmiş iki kimliğin sırası, gerçek olayların sırasını yansıtmayabilir. Gereksinim zaten "**kabaca** zamana göre sıralı" idi: "en yeni siparişler" listesi için yeterlidir, ama "hangisi önce geldi" sorusunun kesin cevabı gereken yerlerde (borsa emirleri, [9.14](/ileri-seviye/borsa/)) başka mekanizmalar gerekir ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)).
+
+## 7. Darboğazlar ve takaslar
+
+- **Tek nokta yok:** kimlik üretimi her sunucunun içinde. Koordinasyon servisi yalnızca açılışta ve kira yenilerken gerekir; birkaç dakikalık kesintisi çalışan sunucuları etkilemez.
+- **Bilgi sızıntısı:** kimlikten oluşma zamanı ve kabaca hacim okunabilir. Bir rakip, gün içinde iki sipariş verip kimlikleri karşılaştırarak Fincan'ın kaç sipariş aldığını tahmin edebilir. Kimlikler dışarıya gösterilecekse ya ayrı, rastgele bir dış kimlik kullanılır ya da bu bilgi sızıntısı bilinçli olarak kabul edilir.
+- **Telefonda okunabilirlik:** 64 bitlik bir sayı 19 haneye kadar çıkar. Müşteriye gösterilen sipariş numarası için ayrı, kısa ve okunabilir bir kod (örneğin günlük sıra numarası ve kahveci kodu) kullanılabilir.
+
+<Takas title="Kimlik üretme yolları">
+| | Veritabanı sayacı | Adımlı sayaçlar | UUID | Bilet sunucusu | Snowflake düzeni |
+|---|---|---|---|---|---|
+| Boyut | 64 bit | 64 bit | 128 bit | 64 bit | 64 bit |
+| Zamana göre sıralı | Evet | Hayır | Hayır (v7 hariç) | Kabaca | Kabaca |
+| Koordinasyon | Her kimlikte | Her kimlikte | Yok | Her aralıkta | Yalnızca makine numarası |
+| Tek nokta | Evet | Kısmen | Hayır | Kısmen | Hayır |
+| Ölçek | Düşük | Orta | Sınırsız | Yüksek | Çok yüksek |
+| Dikkat | Bölünemez | Sunucu eklemek zor | İndeks şişmesi | Ayrı parça | Saat ve makine numarası |
+</Takas>
+
+<Zihin title="otoparktaki bilet makineleri">
+Büyük bir AVM otoparkının birçok girişi var. Her girişte bir bilet makinesi duruyor. Biletlerin benzersiz olması gerekiyor, ama makineler birbirine kablo ile bağlı değil.
+
+Çözüm: her bilet üç şey taşır. Önce giriş zamanı, saniyesine kadar. Sonra makinenin numarası: "Kuzey kapı, 3 numaralı makine". En son, o saniye içinde o makineden kaçıncı biletin çıktığı. Aynı saniyede iki makineden bilet çıksa bile numaraları farklıdır; aynı makineden iki bilet çıksa sıra numaraları farklıdır. Biletler giriş zamanıyla başladığı için, sıralayınca otoparka giriş sırası da kabaca ortaya çıkar.
+
+Tek risk, iki makineye yanlışlıkla aynı numaranın verilmesi ya da bir makinenin saatinin geri alınmasıdır. Bu yüzden numaraları otopark yönetimi tek bir defterden dağıtır, ve saati geri giden bir makine, düzeltilene kadar bilet basmayı durdurur.
+</Zihin>
+
+<Tuzak>
+**Rastgele UUID'yi kümelenmiş birincil anahtar yapmak.** Kayıtlar diskte birincil anahtar sırasıyla tutuluyorsa, rastgele anahtarlar her yazmayı diskin rastgele bir yerine gönderir, sayfaları böler ve önbelleği verimsiz kılar. Zamanla başlayan kimlikler yeni kayıtları hep indeksin sonuna ekler.
+
+**Makine numarasını elle ya da IP adresinden türetmek.** IP adresinin son haneleri gibi kısayollar, bir gün iki makinenin aynı numarayı almasına ve sessizce çakışan kimliklere yol açar. Numaralar süreli kiralarla tek bir yerden dağıtılmalıdır.
+
+**Kimliği güvenlik için kullanmak.** Zaman damgalı ya da sıralı kimlikler tahmin edilebilir. Bir kaynağa erişimi yalnızca "kimliği bilen erişebilir" mantığıyla korumak, yetki kontrolünün yerini tutmaz ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+</Tuzak>
+
+<KendiniSina soru="Snowflake düzeninde 41 bitlik zaman alanı yaklaşık 70 yıl dayanıyor. Neden başlangıç anını 1970 yerine sistemin kurulduğu gün seçmek mantıklı?">
+Standart Unix zamanı 1970'ten başlar; 41 bit 1970'ten itibaren yalnızca 2039'a kadar yeter ve sistem kurulmadan önceki 56 yılı boşa harcar. Başlangıç anını sistemin kurulduğu gün, örneğin 2026 seçmek, 70 yılın tamamını sistemin ömrüne ayırır: kimlikler 2095'e kadar yeter. Başlangıç anı bir kez seçildikten sonra asla değiştirilmemelidir.
+</KendiniSina>
+
+<KendiniSina soru="Bir sunucunun saati 2 saniye geri alındı ve üretici hiçbir kontrol yapmıyor. Ne olur?">
+Sunucu, 2 saniye boyunca daha önce kullandığı milisaniyeleri yeniden kullanır. Aynı makine numarasıyla ve sıra sayacı her milisaniyede sıfırlandığı için, o 2 saniyede ürettiği kimliklerin çoğu daha önce ürettiği kimliklerle birebir aynı olur. Veritabanında benzersizlik kısıtı varsa yazmalar hata verir; yoksa iki farklı sipariş aynı kimliği taşır. Bu yüzden üretici son kullandığı zamanı tutmalı ve saat geri gittiğinde beklemeli ya da üretmeyi reddetmelidir.
+</KendiniSina>
+
+<KendiniSina soru="Bir ekip her mesaja UUIDv4 veriyor ve mesajları zamana göre sıralamak için ayrı bir zaman sütunu indeksliyor. Snowflake düzenine geçmek onlara ne kazandırır?">
+Kimlik 128 bitten 64 bite iner; birincil anahtar ve onu içeren bütün indeksler küçülür. Yeni kayıtlar indeksin rastgele yerlerine değil sonuna eklenir; sayfa bölünmeleri azalır ve sıcak sayfalar bellekte kalır. Kimlik zaten zamana göre sıralı olduğu için çoğu sorguda ayrı zaman indeksine gerek kalmaz: "en yeni 50 mesaj" birincil anahtara göre ters sırayla okunabilir.
+</KendiniSina>
+
+<Ozet>
+- Bölünmüş sistemlerde her parçanın kendi sayacı **çakışır**; tek merkezi sayaç ise **tek noktadır**.
+- **UUID** koordinasyonsuz ve güvenli ama 128 bit ve sırasız; indeksleri şişirir.
+- **Bilet sunucusu** aralıklarla basit ve sayısal, ama ayrı bir parça.
+- **Snowflake düzeni:** 41 bit zaman + 10 bit makine + 12 bit sıra; 64 bit, kabaca zamana göre sıralı, koordinasyonsuz; makine başına saniyede 4 milyondan fazla.
+- İki kritik nokta: **makine numaraları** süreli kiralarla tek yerden dağıtılmalı; **saat geri kayarsa** beklemeli ya da üretmeyi reddetmeli.
+- Zaman damgalı kimlikler hacim ve zaman bilgisini sızdırır ve tahmin edilebilir; yetki kontrolünün yerini tutmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Neden veritabanının otomatik artan kimliğini her yerde kullanamayız?"**
+
+"Tek bir veritabanında sorun yoktur. Ama veri birden çok veritabanına bölündüğünde her birinin sayacı 1'den başlar ve aynı kimlikler farklı parçalarda tekrar eder. Tek bir merkezi sayaç kullanırsak da her kayıt için ona gitmek gerekir; hem yavaşlar hem de o sayaç çökerse sistem kayıt oluşturamaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Dağıtık bir sistemde benzersiz ve sıralanabilir kimlikleri nasıl üretirsin?"**
+
+"64 biti zaman, makine numarası ve sıra numarası olarak bölerim. En üstteki 41 bit, sistemin başlangıç anından beri geçen milisaniyedir; böylece kimlikler zamana göre sıralanır. Ortadaki 10 bit üreticiyi, alttaki 12 bit aynı milisaniyedeki sırayı belirtir. Her üretici kimlikleri kendi içinde, kimseye sormadan üretir. Makine numaralarını koordinasyon servisinden süreli kiralarla dağıtırım; saat geri giderse üretici bekler ya da üretmeyi reddeder."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu kimlik düzenini şirket çapında standart yapmak istiyorsun. Nelere dikkat edersin?"**
+
+"Bit düzenini ve başlangıç anını bir kez, uzun vadeli düşünerek belirler ve değiştirilemez kabul ederim; gelecekteki bölge ve makine sayısına pay bırakırım. Üretici kütüphanesini bütün dillerde aynı davranacak şekilde sağlar ve ortak testlerle doğrularım. Makine numarası kiralamasını merkezi bir servis olarak sunar, kira kaybında üretimi durduran davranışı zorunlu kılarım. Saat düzeltmelerini kaydırarak yapacak şekilde sunucu ayarlarını standartlaştırır, saat farkını izleyip alarm koyarım. Kimliklerin dışarıya gösterildiği yerlerde hacim ve zaman bilgisinin sızmasını bir güvenlik ve iş kararı olarak ele alır, gerekirse ayrı bir dış kimlik tanımlarım. Son olarak 64 bitlik tamsayıyı doğru taşıyamayan istemciler için kimlikleri API'de metin olarak döndürürüm; bazı dillerde büyük sayılar yuvarlanır."
+</Mulakat>
+
+<Gezinti ders="benzersiz-id" />

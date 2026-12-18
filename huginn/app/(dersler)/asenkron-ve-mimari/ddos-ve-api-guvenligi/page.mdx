@@ -1,0 +1,213 @@
+export const metadata = {
+  title: "5.12 DDoS, botlar ve API güvenliği",
+  description: "Sistemi kötü niyetli trafiğe karşı korumak: ağ katmanı ve uygulama katmanı DDoS saldırıları, anycast ile saldırıyı dağıtmak, iyi ve kötü botlar, CAPTCHA'nın yeri ve API'lerde en sık görülen hatalar: yetkisiz nesne erişimi, fazla veri döndürmek ve sınırsız kaynak tüketimi.",
+};
+
+<Baslik
+  ders="ddos-ve-api-guvenligi"
+  lead="Şimdiye kadar trafiğin hep iyi niyetli olduğunu varsaydık: çok kullanıcı vardı ama hepsi kahve istiyordu. Gerçek internette trafiğin önemli bir kısmı sistemi çökertmeye, verisini toplamaya ya da açığını bulmaya çalışır. Bu ders, bu trafiğin türlerini ve her birine karşı hangi katmanda nasıl durulacağını anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın büyük bir kampanyası başladığı sabah sitenin trafiği **yüz katına** çıktı ve site durdu. İlk tahmin "kampanya çok tuttu" oldu. Kayıtlara bakılınca isteklerin çoğunun dünyanın dört bir yanındaki on binlerce farklı adresten geldiği ve hepsinin **arama sayfasını**, her seferinde farklı rastgele kelimelerle çağırdığı görüldü. Arama sonuçları önbellekte hiç bulunmuyor, her istek veritabanında ağır bir sorgu çalıştırıyordu.
+
+Aynı hafta başka bir şey fark edildi: bir rakip uygulama, Fincan'daki bütün kahvecilerin menülerini ve fiyatlarını **her saat** kopyalıyordu. Ve mobil uygulamanın kullandığı bir uç nokta, bir kahvecinin bilgilerini dönerken veritabanındaki satırın tamamını, sahibinin telefon numarası ve banka hesabının son hanelerini de dahil ederek gönderiyordu. Uygulama bunları ekranda göstermiyordu; ama trafiği okuyan herkes görebiliyordu.
+</Senaryo>
+
+## DDoS nedir?
+
+**DoS** (denial of service, hizmet engelleme), bir sistemi gerçek kullanıcılara hizmet veremeyecek hale getirme saldırısıdır. **DDoS** (distributed DoS), bunun binlerce ya da milyonlarca farklı makineden aynı anda yapılanıdır. Bu makineler çoğu zaman sahiplerinin haberi olmadan ele geçirilmiş bilgisayarlar, modemler ve kameralardır; bunlardan oluşan ağa **botnet** denir.
+
+Dağıtık olması, saldırıyı tek bir adresi engelleyerek durdurmayı imkânsız kılar. Saldırılar hedef aldıkları katmana göre iki büyük gruba ayrılır.
+
+### Ağ katmanı saldırıları
+
+Amaç, hedefin **bant genişliğini ya da bağlantı kapasitesini** doldurmaktır. İsteğin içeriği önemsizdir; önemli olan miktardır.
+
+- **Hacim saldırıları:** saniyede yüzlerce gigabit, hatta terabitlerce anlamsız trafik. Sunucuya ulaşan bağlantının kendisi tıkanır.
+- **Yansıtma ve büyütme:** saldırgan, kurbanın adresini kaynak adres gibi yazarak açık DNS ya da benzeri sunuculara küçük sorular gönderir; sunucular kurbana **çok daha büyük** cevaplar yollar. 60 baytlık bir soru 3.000 baytlık bir cevap üretiyorsa, saldırgan gücünü 50 katına çıkarmış olur ([2.3](/ag-ve-api/tcp-ve-udp/)).
+- **Bağlantı tüketme:** TCP bağlantısı kurmaya başlayıp bitirmeyen milyonlarca istek; sunucu her biri için yer ayırır ve yeni bağlantı kabul edemez hale gelir.
+
+Bu saldırılara kendi sunucunda karşı koymak neredeyse imkânsızdır: senin bağlantın 10 gigabit ise, 500 gigabitlik bir sel sunucuna varmadan yolu tıkar. Savunma, trafiğin sana **ulaşmadan önce** emildiği yerde yapılır.
+
+### Uygulama katmanı saldırıları
+
+Amaç, az sayıda ama **pahalı** istekle uygulamanın kendisini yormaktır. Senaryodaki saldırı budur. Her istek tamamen geçerli bir HTTP isteği gibi görünür; tek tek bakıldığında normal bir kullanıcıdan ayırt edilemez.
+
+<Hesap title="Pahalı bir uç nokta ne kadar saldırıya dayanır?">
+1. Ana sayfa önbellekten **1 ms**'de dönüyor. Arama ise önbellekte bulunmayan her kelime için veritabanında yaklaşık **200 ms** işlemci süresi harcıyor.
+2. Veritabanı sunucularının toplam kapasitesi saniyede yaklaşık **40 işlemci saniyesi** (40 çekirdek).
+3. Saniyede 40 / 0,2 = **200** önbellekte olmayan arama, veritabanını tamamen doldurur.
+4. Saldırgan 10.000 makineden her birinin **50 saniyede bir** arama yapmasını sağlasa bu kadar trafik üretir. Bu tek tek bakıldığında normal bir kullanıcıdan bile yavaştır; hiçbir adres başına sınır bunu yakalamaz.
+5. Aynı saldırgan ana sayfaya saldırsaydı, aynı yükü yaratmak için saniyede **200 kat** fazla istek göndermesi gerekirdi.
+6. Saldırganlar en pahalı uç noktayı arar: arama, rapor üretme, dosya dışa aktarma, parola doğrulama ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)'deki bilerek yavaş hash).
+</Hesap>
+
+## Katman katman savunma
+
+<Diyagram
+  baslik="Kötü trafik nerede durur?"
+  ipucu="her katman bir şeyi süzer"
+  kutular={[
+    { id: "saldiri", ad: "Botnet", alt: "milyonlarca istek", tur: "istemci", x: 0, y: 0 },
+    { id: "kullanici", ad: "Gerçek kullanıcı", tur: "istemci", x: 0, y: 1.2 },
+    { id: "uc", ad: "Anycast uç ağı", alt: "hacmi emer", tur: "dis", x: 1, y: 0.6 },
+    { id: "waf", ad: "WAF ve bot yönetimi", alt: "kötü istekleri ayıklar", tur: "sunucu", x: 2, y: 0.6 },
+    { id: "gw", ad: "API gateway", alt: "kullanıcı başına sınır", tur: "sunucu", x: 3, y: 0 },
+    { id: "app", ad: "Uygulama", alt: "yetki, sayfa sınırı", tur: "sunucu", x: 3, y: 1.2 },
+  ]}
+  oklar={[
+    { den: "saldiri", e: "uc" },
+    { den: "kullanici", e: "uc" },
+    { den: "uc", e: "waf" },
+    { den: "waf", e: "gw" },
+    { den: "gw", e: "app" },
+  ]}
+  vurgu={["uc"]}
+  aciklama="Ağ katmanı seli, yüzlerce şehre dağılmış bir uç ağında emilir ve sunucuya hiç ulaşmaz. Kalan HTTP istekleri bir güvenlik duvarı ve bot yönetimi katmanında süzülür. Gateway kimliği bilinen kullanıcıları sınırlar; uygulama da her istekte yetkiyi ve istenen veri miktarını kontrol eder."
+/>
+
+### Anycast ile saldırıyı dağıtmak
+
+**Anycast**, aynı IP adresinin dünyanın birçok yerindeki veri merkezlerinden aynı anda duyurulmasıdır. İnternet, her paketi o adresin **en yakın** kopyasına götürür ([2.2](/ag-ve-api/dns/), [3.7](/buyume/cdn/)). Normalde bu kullanıcılara düşük gecikme sağlar; saldırı anında ise çok daha önemli bir iş görür: dünyaya dağılmış bir botnetin trafiği de dünyaya dağılmış yüzlerce veri merkezine **bölünür**.
+
+<Hesap title="Anycast bir seli nasıl böler?">
+1. Saldırı toplam **1,5 terabit/saniye**.
+2. Tek bir veri merkezi, diyelim ki 100 gigabit/saniye karşılayabiliyor: saldırının yalnızca **%7**'sini. Veri merkezinin önündeki bağlantı tıkanır, oradaki her şey durur.
+3. Aynı adres **300** şehirden duyuruluyorsa ve botnet dünyaya yayılmışsa, her şehre ortalama 1.500 / 300 = **5 gigabit/saniye** düşer.
+4. Bu her bir şehrin rahatça emebileceği ve ayıklayabileceği bir miktardır. Saldırı hiçbir yerde tek bir darboğaz bulamaz.
+5. Pratikte dağılım eşit değildir: botların yoğun olduğu bölgelere yakın şehirler daha çok alır. Ama hiçbiri toplamın yakınına bile yaklaşmaz.
+</Hesap>
+
+Büyük CDN ve DDoS koruma sağlayıcıları bu yüzden onlarca terabitlik toplam kapasiteyle ve yüzlerce şehirde çalışır. Kendi başına bu kapasiteyi kurmak birkaç şirket dışında kimse için mantıklı değildir; korumayı bu sağlayıcılardan almak standart yoldur. Bir şart: asıl sunucuların gerçek adresleri **gizli** kalmalıdır. Saldırgan uç ağı atlayıp doğrudan asıl sunucunun adresine saldırabiliyorsa, bütün koruma boşa gider; asıl sunucular yalnızca koruma sağlayıcısından gelen trafiği kabul etmelidir ([2.9](/ag-ve-api/guvenlik-duvari-ve-ozel-aglar/)).
+
+### Uygulama katmanında savunma
+
+Uygulama katmanı saldırısı her istekte geçerli görünür; bu yüzden onu durdurmak, iyi trafikle kötü trafiği **ayırt etmeyi** gerektirir:
+
+- **WAF** (web application firewall, web uygulaması güvenlik duvarı): bilinen saldırı kalıplarını (veritabanı sorgusuna kod sızdırma girişimleri gibi) ve şüpheli istekleri kurallarla engeller.
+- **İstek sınırlama:** yalnızca adres başına değil, kullanıcı, oturum, API anahtarı ve **uç nokta** başına. Pahalı uç noktalara daha sıkı sınır ([6.4](/tasarim-yontemi/rate-limiter/)).
+- **Pahalı işi ucuzlatmak:** sık arananları önbelleğe almak, aramaya en az karakter şartı koymak, ağır raporları kuyruğa atıp sonra teslim etmek ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+- **Kendini korumak:** aşırı yükte isteklerin bir kısmını erken reddetmek, böylece kalanların hizmet almasını sağlamak ([9.4](/ileri-seviye/asiri-yuk/)).
+- **Bot yönetimi:** aşağıda.
+
+## Botlar: iyi, kötü ve ikisinin arası
+
+Trafiğin önemli bir kısmı insan değil, programdır. Hepsi kötü değildir:
+
+- **İyi botlar:** arama motorlarının tarayıcıları ([7.4](/orta-problemler/web-crawler/)), site izleme hizmetleri, ortakların anlaşmalı entegrasyonları. Kendilerini dürüstçe tanıtırlar ve kurallara uyarlar.
+- **Kötü botlar:** çalınmış parola listelerini denemek (credential stuffing), içerik ve fiyat kazımak (scraping), sahte hesap açmak, sınırlı stoklu ürünleri saniyeler içinde toplamak, DDoS.
+
+Kötü botlar kendilerini tarayıcı gibi tanıtır; yalnızca "ben botum" diyen botları engellemek yeterli değildir. Bot yönetimi birçok işarete birlikte bakar:
+
+- **İtibar:** isteğin geldiği adres bilinen bir botnetin, bir veri merkezinin ya da anonimleştirme hizmetinin mi?
+- **Tutarlılık:** "ben Chrome'um" diyen istemcinin TLS el sıkışması ve başlıkları gerçekten Chrome'a benziyor mu?
+- **Davranış:** fare hareketleri, sayfalar arası geçiş hızı, bir oturumda kaç farklı ürünün ziyaret edildiği. Bir insan saniyede beş sayfa açmaz.
+- **İstemci testleri:** tarayıcıya küçük bir hesaplama yaptırmak; gerçek bir tarayıcı bunu fark ettirmeden yapar, basit bir betik yapamaz.
+
+### CAPTCHA'nın yeri
+
+**CAPTCHA**, "insan mısın?" sorusunu soran bir testtir. Güçlü bir araçtır ama bir bedeli vardır: gerçek kullanıcıyı yorar, bazılarını vazgeçirir ve görme ya da hareket güçlüğü olan kullanıcılar için engel olabilir. Üstelik çözüm hizmetleri ve gelişmiş botlar onları da aşabilir.
+
+Bu yüzden CAPTCHA her yerde değil, yalnızca **şüphe yüksek olduğunda ve kritik noktalarda** gösterilir: art arda başarısız giriş denemelerinden sonra, toplu hesap açılışında, itibarı kötü bir adresten gelen ödeme denemesinde. Modern çözümler çoğu kullanıcıya hiçbir şey göstermeden arka planda karar verir; yalnızca belirsiz durumlarda bir test çıkarır.
+
+## API güvenliği: en sık görülen hatalar
+
+API'ler sitenin arkasındaki asıl kapıdır ve saldırganlar uygulamanın ekranını değil, doğrudan API'yi hedef alır. OWASP adlı güvenlik topluluğunun API'ler için yayınladığı en sık hatalar listesinin başında gelen üçü:
+
+### 1. Yetkisiz nesne erişimi
+
+Bir uç nokta, adresteki numaraya bakarak nesneyi döndürür ve bu nesnenin **isteği yapana ait olup olmadığını** kontrol etmez. `/siparisler/1042` yerine `/siparisler/1043` yazmak başkasının siparişini açar. [5.10](/asenkron-ve-mimari/kimlik-ve-yetki/)'daki kahveci açığı tam olarak budur ve API açıklarının en yaygınıdır.
+
+Savunma: her nesneye erişimde sahiplik kontrolü, sorguda kullanıcı kimliğinin token'dan alınması ve bunu her uç nokta için doğrulayan otomatik testler. Sıralı numaralar yerine tahmin edilemez kimlikler kullanmak ([6.3](/tasarim-yontemi/benzersiz-id/)) tahmin etmeyi zorlaştırır ama yetki kontrolünün **yerini tutmaz**.
+
+### 2. Gereğinden fazla veri döndürmek
+
+Uç nokta veritabanındaki satırın tamamını döndürür ve hangi alanların gösterileceğine **istemcinin** karar vermesini bekler. Senaryodaki kahveci uç noktası buydu. Ekranda görünmeyen veri, ağ trafiğini okuyan herkes için görünür.
+
+Benzer bir hata ters yönde olur: istemciden gelen bütün alanları olduğu gibi veritabanına yazmak. Profil güncelleme isteğine `"rol": "yonetici"` eklemek, kullanıcıyı yönetici yapabilir.
+
+Savunma: her uç nokta için **açıkça tanımlanmış** cevap ve istek biçimleri. Yalnızca o ekranın ihtiyaç duyduğu alanlar döner; yalnızca değiştirilmesine izin verilen alanlar kabul edilir.
+
+### 3. Sınırsız kaynak tüketimi
+
+API, bir isteğin ne kadar kaynak tüketebileceğini sınırlamaz:
+
+- `?sayfa_boyutu=1000000` ile bir milyon kayıt istemek,
+- yüzlerce megabaytlık dosya yüklemek,
+- bir istekte binlerce işlem göndermek,
+- her biri para tutan işlemleri (SMS doğrulama kodu göndermek gibi) sınırsız tetiklemek.
+
+Savunma: sayfa boyutuna, dosya boyutuna, istek gövdesine, tek istekteki işlem sayısına ve çalışma süresine üst sınır; para tutan işlemlere kullanıcı ve numara başına sıkı sınırlar ([2.8](/ag-ve-api/api-tasarimi/)).
+
+<Takas title="Hangi tehdide hangi katman?">
+| Tehdit | Nerede durdurulur | Araç |
+|---|---|---|
+| Hacim seli, yansıtma | Uç ağda, sunucuya ulaşmadan | Anycast, sağlayıcının DDoS koruması |
+| Bağlantı tüketme | Uç ağda ve load balancer'da | Bağlantı süzme, zaman aşımları |
+| Pahalı uç noktaya HTTP seli | WAF, bot yönetimi, gateway | Uç nokta başına sınır, önbellek, erken reddetme |
+| Parola deneme, sahte hesap | Bot yönetimi, kimlik servisi | Davranış analizi, şüphede CAPTCHA, deneme sınırı |
+| İçerik kazıma | Bot yönetimi | İtibar, davranış, sınırlar |
+| Yetkisiz nesne erişimi | Uygulamada, her istekte | Sahiplik kontrolü, testler |
+| Fazla veri, fazla alan | Uygulamada | Açık cevap ve istek biçimleri |
+| Sınırsız kaynak tüketimi | Gateway ve uygulamada | Boyut, sayı ve süre sınırları |
+</Takas>
+
+Fincan, alan adını bir DDoS koruma sağlayıcısının anycast ağının arkasına aldı ve asıl sunucuların yalnızca oradan gelen trafiği kabul etmesini sağladı. Aramaya en az üç karakter şartı ve sık aramalar için önbellek ekledi; arama uç noktasına oturum başına ayrı bir sınır koydu. Kazıma için bot yönetimini açtı, yalnızca şüpheli istemcilere test gösterdi. Kahveci uç noktası için yalnızca uygulamanın gösterdiği alanları içeren ayrı bir cevap biçimi tanımladı ve bütün uç noktalara sahiplik testleri ekledi.
+
+<Zihin title="stadyum girişi">
+Bir derbi maçında stadyuma girmek isteyen kalabalığı düşün. Bütün kalabalık tek bir kapıya yığılırsa kapı tıkanır ve biletli taraftar da giremez: tek veri merkezine gelen hacim seli. Stadyumun her tarafında onlarca kapı varsa ve herkes en yakın kapıya yönlendiriliyorsa, kalabalık bölünür: anycast.
+
+Kapılardaki görevliler bilete, üstte aranacak bir şey olup olmadığına ve kişinin davranışına bakar: WAF ve bot yönetimi. Şüphelendikleri birini kenara çekip kimlik sorarlar, ama herkesi sorguya çekmezler; yoksa maç başlar ve kimse içeri giremez: yalnızca şüphede gösterilen CAPTCHA.
+
+İçeri girdikten sonra da kurallar sürer: herkes yalnızca biletinde yazan koltuğa oturabilir (sahiplik kontrolü), soyunma odasına giremez (fazla alan yazma) ve büfedeki bütün yiyecekleri tek başına satın alamaz (kaynak sınırı).
+</Zihin>
+
+<Tuzak>
+**Asıl sunucunun adresini açıkta bırakmak.** Koruma sağlayıcısının arkasına alınan bir site, eski bir DNS kaydı, bir e-posta başlığı ya da bir alt alan adı üzerinden asıl adresini sızdırırsa, saldırgan korumayı tamamen atlar. Asıl sunucular yalnızca koruma ağından gelen trafiği kabul etmelidir.
+
+**Yalnızca adres başına sınır.** Dağıtık bir saldırıda her adres çok az istek gönderir ve adres başına sınırların hepsinin altında kalır. Uç nokta başına toplam sınırlar, kullanıcı ve oturum başına sınırlar ve pahalı işlemlerin kendisini ucuzlatmak gerekir.
+
+**Güvenliği istemciye bırakmak.** "Uygulama o alanı göstermiyor", "uygulama o düğmeyi yalnızca yöneticilere gösteriyor" bir güvenlik önlemi değildir. Saldırgan uygulamayı kullanmaz, API'yi doğrudan çağırır. Her kontrol sunucuda yapılır.
+</Tuzak>
+
+<KendiniSina soru="Bir sitenin giriş sayfasına günde milyonlarca başarısız giriş denemesi geliyor; her biri farklı bir adresten ve farklı bir e-posta-parola çiftiyle. Adres başına sınır işe yaramıyor. Ne yapıyor olabilirler, nasıl korursun?">
+Başka sitelerden sızmış e-posta-parola listelerini deniyorlar (credential stuffing); aynı parolayı birden çok yerde kullanan kullanıcıların hesaplarına girmeyi umuyorlar. Bot yönetimiyle istemcinin gerçek bir tarayıcı olup olmadığına ve adres itibarına bakarım; şüpheli denemelerde CAPTCHA gösteririm; hesap başına art arda başarısız denemeleri sınırlar ve yavaşlatırım; bilinen sızmış parolaları kullanan hesapları parola değiştirmeye yönlendiririm; iki adımlı doğrulamayı teşvik ederim; yeni bir cihazdan girişlerde ek doğrulama isterim. Parola doğrulama bilerek yavaş olduğu için bu uç noktaya toplam bir sınır da koyarım ki saldırı veritabanını ve işlemcileri boğmasın.
+</KendiniSina>
+
+<KendiniSina soru="Bir API'nin '/urunler?sayfa_boyutu=' parametresi hiçbir üst sınır kontrol etmiyor. Bu neden bir güvenlik sorunu?">
+Bir istemci tek bir istekte bütün ürün tablosunu isteyebilir. Bu, veritabanında ve uygulama sunucusunda büyük bellek ve işlemci tüketir; birkaç eşzamanlı istek servisi çökertebilir (sınırsız kaynak tüketimi). Ayrıca bütün veriyi tek seferde kazımayı kolaylaştırır. Sayfa boyutuna makul bir üst sınır koyar (örneğin 100), daha büyük değerleri reddeder ya da sınıra indiririm; derin sayfalamayı imleç tabanlı yaparım ([2.8](/ag-ve-api/api-tasarimi/)).
+</KendiniSina>
+
+<KendiniSina soru="Ağ katmanı DDoS saldırısı ile uygulama katmanı DDoS saldırısı arasındaki fark nedir? Neden ikincisini fark etmek daha zordur?">
+Ağ katmanı saldırısı, içeriği önemsiz olan devasa miktarda trafikle bağlantıyı ya da bağlantı kapasitesini doldurur; hacmi çok büyüktür ve anlamsız paketlerden oluştuğu için ayırt edilmesi görece kolaydır, ama karşılamak için büyük kapasite gerekir. Uygulama katmanı saldırısı ise geçerli görünen ama pahalı HTTP istekleriyle uygulamayı yorar; istek sayısı az olabilir ve her biri tek başına normal bir kullanıcı isteğinden ayırt edilemez. Bu yüzden onu fark etmek davranışa, dağılıma ve istemcinin tutarlılığına bakmayı gerektirir.
+</KendiniSina>
+
+<Ozet>
+- **DDoS**, binlerce makineden gelen ve tek adresle engellenemeyen hizmet engelleme saldırısıdır.
+- **Ağ katmanı** saldırıları hacimle bağlantıyı tıkar; **uygulama katmanı** saldırıları az sayıda pahalı ve geçerli görünen istekle uygulamayı yorar.
+- **Anycast**, aynı adresi yüzlerce şehirden duyurarak dağıtık bir saldırıyı dağıtık bir ağa böler. Asıl sunucuların adresi gizli kalmalıdır.
+- Uygulama katmanında savunma: WAF, uç nokta ve kullanıcı başına sınırlar, pahalı işi ucuzlatmak, erken reddetmek ve **bot yönetimi**.
+- Botların bir kısmı iyidir; kötü botlar itibar, tutarlılık ve davranışla ayıklanır. **CAPTCHA** yalnızca şüphede ve kritik noktalarda kullanılır.
+- API'lerde en sık hatalar: **yetkisiz nesne erişimi**, **gereğinden fazla veri** döndürmek ya da kabul etmek, **sınırsız kaynak tüketimi**. Güvenlik her zaman sunucuda sağlanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"DDoS saldırısı nedir?"**
+
+"Bir sistemi, çok sayıda farklı makineden aynı anda gönderilen trafikle gerçek kullanıcılara hizmet veremeyecek hale getirme saldırısıdır. Saldırı birçok farklı adresten geldiği için tek bir adresi engelleyerek durdurulamaz. Genellikle büyük bir dağıtık ağa sahip DDoS koruma sağlayıcılarıyla, trafik sunucuya ulaşmadan önce süzülerek korunulur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir API'yi kötüye kullanıma karşı nasıl korursun?"**
+
+"Önce her uç noktada kimlik doğrulama ve sahiplik dahil yetki kontrolü yaparım; kullanıcının yalnızca kendi verisine eriştiğini testlerle doğrularım. Cevap ve istek biçimlerini açıkça tanımlar, yalnızca gereken alanları döndürür ve yalnızca değiştirilebilir alanları kabul ederim. Sayfa boyutu, gövde boyutu ve işlem sayısı gibi kaynak sınırları koyarım. Gateway'de kullanıcı, API anahtarı ve uç nokta başına istek sınırları uygular, pahalı uç noktalara daha sıkı sınırlar veririm. Önüne bir DDoS koruma ve WAF katmanı koyar, bot yönetimiyle kazıma ve parola deneme saldırılarını ayıklarım. Bütün bunları reddedilen isteklerin metrikleri ve alarmlarıyla izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir uygulama katmanı DDoS saldırısı sırasında ne yaparsın ve sistemi buna nasıl hazırlarsın?"**
+
+"Saldırı sırasında önce hangi uç noktanın ve hangi kaynağın dolduğunu bulurum; trafiğin hangi işaretlerde, örneğin istemci parmak izinde, coğrafyada ya da istek kalıbında normalden ayrıştığına bakar ve koruma katmanında o işaretlere göre geçici kurallar ya da şüpheli trafiğe zorunlu testler koyarım. Hedeflenen pahalı işlevi geçici olarak kısıtlar ya da önbellekten eski sonuçla sunarım; kritik akışların, yani giriş ve siparişin, ayrı kapasiteyle korunmasını sağlarım. Hazırlık için asıl sunucuları yalnızca koruma ağından trafik kabul edecek şekilde kapatırım; her uç noktanın maliyetini bilir, pahalı olanlara ayrı sınırlar ve önbellekler koyarım; aşırı yükte erken reddetme ve önceliklendirme mekanizmaları kurarım. Normal trafiğin taban çizgisini ölçer, sapmalara alarm koyarım ve bu senaryo için bir olay müdahale planını önceden yazıp tatbikatla denerim."
+</Mulakat>
+
+<Gezinti ders="ddos-ve-api-guvenligi" />

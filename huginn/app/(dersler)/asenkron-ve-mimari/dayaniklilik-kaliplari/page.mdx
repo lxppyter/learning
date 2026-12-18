@@ -1,0 +1,157 @@
+export const metadata = {
+  title: "5.8 Timeout, retry ve circuit breaker",
+  description: "Bağımlılıkları yavaşlayan ya da çöken bir servisin ayakta kalması: doğru zaman aşımı, artan bekleme ve rastgelelikle yeniden deneme, yeniden denemelerin katlanması, circuit breaker, bölmelere ayırma ve zarif bozulma.",
+};
+
+<Baslik
+  ders="dayaniklilik-kaliplari"
+  lead="Servisler birbirini çağırdığı anda bir servisin sorunu diğerlerine bulaşabilir hale gelir. Bu ders, bir bağımlılık yavaşladığında ya da çöktüğünde sorunu orada tutmanın kalıplarını anlatıyor: ne kadar bekleneceği, ne zaman yeniden deneneceği, ne zaman denemekten vazgeçileceği."
+/>
+
+<Senaryo>
+Bir cuma akşamı kampanya servisinin veritabanında bir sorgu yavaşladı. Kampanya servisi cevap vermeyi bırakmadı; yalnızca her isteğe **30 saniye** sonra cevap vermeye başladı.
+
+Sipariş servisi her siparişte kampanya servisine "bu kullanıcıya indirim var mı?" diye soruyordu. Sipariş servisinin bütün iş parçacıkları kampanya servisinin cevabını beklemeye başladı ve iki dakika içinde sipariş servisi **hiçbir** isteğe cevap veremez oldu. Kampanyası olmayan kullanıcılar bile sipariş veremiyordu.
+
+Veritabanı sorunu çözüldüğünde de kampanya servisi toparlanamadı. Sipariş servisi ve mobil uygulama başarısız istekleri otomatik olarak yeniden deniyordu; kampanya servisine gelen trafik normalin **dokuz katıydı**.
+</Senaryo>
+
+## Yavaş, ölüden kötüdür
+
+Bir bağımlılık tamamen çökerse, bağlantı hemen reddedilir ve çağıran taraf hemen hata alır. Ama yavaşlarsa, çağıran taraf **bekler**. Beklerken bir iş parçacığını, bir bağlantıyı, belleği tutar. Bekleyenler biriktikçe çağıran servisin kaynakları biter ve o da yavaşlar; onu çağıranlar da beklemeye başlar. Sorun zincir boyunca yukarı doğru yayılır. Buna **zincirleme çöküş** (cascading failure) denir ([9.4](/ileri-seviye/asiri-yuk/)).
+
+## Timeout: ne kadar beklenecek?
+
+İlk savunma, her ağ çağrısına bir **zaman aşımı** (timeout) koymaktır. Pek çok kütüphanenin varsayılan zaman aşımı ya çok uzundur ya da hiç yoktur.
+
+<Hesap title="İş parçacıkları ne kadar sürede biter?">
+1. Sipariş servisinin her kopyasında **200** iş parçacığı var. Kopya başına saniyede **100** sipariş geliyor; her biri kampanya servisini çağırıyor.
+2. Kampanya servisi normalde **20 ms**'de cevap veriyor: aynı anda yaklaşık 100 × 0,02 = **2** iş parçacığı bekliyor (Little yasası, [5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+3. Kampanya servisi 30 saniyeye çıkınca ve zaman aşımı 30 saniye olunca: aynı anda 100 × 30 = **3.000** iş parçacığı gerekir. 200 iş parçacığı **2 saniyede** tükenir.
+4. Zaman aşımı **300 ms** olsaydı: aynı anda en fazla 100 × 0,3 = **30** iş parçacığı bekler. Kampanya sorgusu hata verir, ama sipariş servisinin kalan 170 iş parçacığı çalışmaya devam eder.
+5. Zaman aşımı, bir bağımlılığın sorununun seni ne kadar etkileyebileceğinin üst sınırıdır.
+</Hesap>
+
+Zaman aşımı nasıl seçilir? Bağımlılığın normal cevap sürelerine bakılır: isteklerin %99,9'u 120 ms'de cevaplanıyorsa, zaman aşımı bunun biraz üstünde, örneğin 300 ms seçilir. Çok kısa olursa sağlıklı ama biraz yavaş istekler boşuna iptal edilir; çok uzun olursa yukarıdaki hesap işler.
+
+İki kural daha:
+
+- **Dıştaki katman, içtekinden uzun beklemelidir.** Kullanıcının isteği 2 saniyede zaman aşımına uğruyorsa, arkadaki çağrıların toplamı bunu aşmamalıdır ([3.3](/buyume/load-balancer-ve-reverse-proxy/)).
+- **Kalan süreyi aktar.** Kullanıcı isteğinin 2 saniyelik süresinin 1,8 saniyesi harcandıysa, bir sonraki servise "en fazla 200 ms'n var" bilgisini geçir. Zaten vazgeçilmiş bir isteğin üzerinde çalışmak boşa kaynak harcamaktır.
+
+## Retry: yeniden denemek
+
+Ağdaki pek çok hata geçicidir: bir paket kaybolur, bir kopya yeniden başlar. Bu hataları yeniden denemek çoğu zaman sorunu kullanıcı fark etmeden çözer. Ama yeniden deneme, yanlış yapıldığında senaryonun ikinci yarısındaki gibi bir felakete dönüşür.
+
+Doğru yeniden denemenin kuralları:
+
+1. **Yalnızca tekrar edilebilir işlemleri yeniden dene.** Ödeme gibi işlemlerde yeniden deneme, aynı tekrar edilebilirlik anahtarıyla yapılmalıdır ([2.8](/ag-ve-api/api-tasarimi/), [5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+2. **Yalnızca geçici hataları yeniden dene.** Bağlantı hatası ve "şu an meşgulüm" (503) yeniden denenir; "bu istek hatalı" (400) ya da "yetkin yok" (403) denenmez; sonuç değişmeyecektir.
+3. **Artan beklemeyle dene** (exponential backoff): 100 ms, 200 ms, 400 ms... Böylece zorlanan bir servise nefes alacak zaman verilir.
+4. **Rastgelelik ekle** (jitter): binlerce istemci aynı anda hata alıp aynı anda yeniden denerse, yeniden denemeler yine aynı anda gelir. Her beklemeye rastgele bir pay eklemek onları zamana yayar ([3.6](/buyume/eviction-ve-invalidation/)'daki TTL rastgeleliğinin aynısı).
+5. **Sınırla.** Deneme sayısını (örneğin en fazla 3) ve toplam yeniden deneme oranını sınırla: "isteklerin en fazla %10'u yeniden deneme olabilir" gibi bir **yeniden deneme bütçesi**.
+
+<Hesap title="Yeniden denemeler nasıl katlanır?">
+1. Bir istek üç katmandan geçiyor: mobil uygulama → sipariş servisi → kampanya servisi.
+2. Her katman başarısız bir çağrıyı **3** kez deniyor (1 asıl + 2 yeniden deneme).
+3. Kampanya servisi tamamen başarısızken bir kullanıcı isteği için kampanya servisine giden çağrı sayısı: mobil 3 kez sipariş servisini çağırır, sipariş servisi her seferinde 3 kez kampanya servisini çağırır: 3 × 3 = **9**.
+4. Bir katman daha olsaydı 27. Zorlanan servise gelen yük, tam toparlanmaya çalıştığı anda **katlanır**. Senaryodaki dokuz kat buydu.
+5. Kural: yeniden denemeyi **tek bir katmanda** yap (genellikle hataya en yakın olanda); diğer katmanlar yeniden denemez ya da çok sınırlı dener.
+</Hesap>
+
+## Circuit breaker: denemekten vazgeçmek
+
+Bir bağımlılık bariz biçimde çökmüşse, her isteğin onu tekrar tekrar deneyip zaman aşımını beklemesi anlamsızdır. **Circuit breaker** (devre kesici), evdeki elektrik sigortası gibi çalışır: hata oranı bir eşiği aşınca devreyi açar ve bir süre o bağımlılığa **hiç istek göndermez**.
+
+<Diyagram
+  baslik="[Circuit breaker] durumları"
+  ipucu="üç durum"
+  kutular={[
+    { id: "kapali", ad: "Kapalı", alt: "istekler geçer", tur: "sunucu", x: 0, y: 0 },
+    { id: "acik", ad: "Açık", alt: "istekler reddedilir", tur: "sunucu", x: 3, y: 0 },
+    { id: "yari", ad: "Yarı açık", alt: "birkaç deneme isteği", tur: "sunucu", x: 1.5, y: 1.2 },
+  ]}
+  oklar={[
+    { den: "kapali", e: "acik", etiket: "hata oranı eşiği aştı" },
+    { den: "acik", e: "yari", etiket: "bekleme bitti" },
+    { den: "yari", e: "kapali", etiket: "denemeler başarılı" },
+  ]}
+  vurgu={["acik"]}
+  aciklama="Kapalı durumda istekler normal geçer ve hatalar sayılır. Hata oranı eşiği aşınca kesici açılır: istekler bağımlılığa hiç gitmeden hemen hata alır. Bir süre sonra yarı açık duruma geçer ve birkaç deneme isteğinin geçmesine izin verir; başarılı olurlarsa kapanır, başarısız olurlarsa yeniden açılır."
+/>
+
+Kazançlar:
+
+- **Hızlı hata:** açık durumda çağıran taraf zaman aşımını beklemez; hata milisaniyeler içinde gelir ve kaynaklar serbest kalır.
+- **Toparlanma fırsatı:** çöken bağımlılık, yeniden denemelerle ezilmek yerine sessizce toparlanır.
+- **Yedek cevaba geçiş:** kesici açıkken çağıran taraf bir **yedek davranış** (fallback) uygulayabilir.
+
+## Bölmeler ve zarif bozulma
+
+**Bölmelere ayırma** (bulkhead): gemilerin gövdesi su geçirmez bölmelere ayrılır ki bir bölme su alınca gemi batmasın. Servislerde de her bağımlılık için **ayrı** bir iş parçacığı ya da bağlantı havuzu kullanılır. Kampanya servisine yalnızca 20 iş parçacığı ayrılmışsa, o servis ne kadar yavaşlarsa yavaşlasın sipariş servisinin geri kalan kaynaklarına dokunamaz.
+
+**Zarif bozulma** (graceful degradation): bir bağımlılık yokken bütün isteği başarısız saymak yerine, onsuz bir cevap üretmek. Kampanya servisi cevap vermiyorsa sipariş **indirimsiz** alınır ve "kampanyalar şu an gösterilemiyor" denir. Öneri servisi çöktüyse ana ekranda en popüler kahveciler gösterilir. Hangi bağımlılığın **kritik** (onsuz cevap verilemez: ödeme) ve hangisinin **isteğe bağlı** (onsuz da olur: öneriler, kampanyalar) olduğunu önceden belirlemek, tasarımın bir parçasıdır.
+
+<Takas title="Hangi kalıp neye karşı?">
+| Kalıp | Neye karşı korur | Bedeli |
+|---|---|---|
+| Timeout | Yavaş bir bağımlılığın kaynakları tüketmesine | Sağlıklı ama yavaş istekler de iptal olur |
+| Retry | Geçici hatalara | Yükü katlayabilir; tekrar edilebilirlik ister |
+| Circuit breaker | Çökmüş bir bağımlılığa boşuna istek göndermeye | Eşikleri ayarlamak gerekir; sağlıklı isteklerin bir kısmı da reddedilebilir |
+| Bulkhead | Bir bağımlılığın sorununun bütün servise yayılmasına | Kaynaklar parçalanır, bazıları boşta kalır |
+| Fallback | Kullanıcıya hata göstermeye | Eksik ya da eski bir cevap; ayrıca test edilmesi gereken bir yol |
+</Takas>
+
+<Zihin title="sigorta kutusu ve gemi bölmeleri">
+Evdeki çamaşır makinesi kısa devre yaptığında sigorta atar ve yalnızca o hattın elektriği kesilir. Sigorta olmasaydı kablolar ısınır, bütün ev yanardı. Bir süre sonra sigortayı kaldırıp denersin; sorun geçtiyse elektrik gelir, geçmediyse sigorta yine atar. Circuit breaker budur.
+
+Sigortaların ayrı ayrı olması, mutfaktaki arızanın yatak odasının ışıklarını söndürmemesi ise bölmelere ayırmadır. Elektrik kesikken mumla da akşam yemeği yenebilir: zarif bozulma. Ve elektrik kesilince her beş saniyede bir bütün düğmeleri birden açıp kapatmak, şebekeye ilk geldiği anda yeniden çökertecek bir yük bindirmektir: rastgelelik eklenmemiş yeniden denemeler.
+</Zihin>
+
+<Tuzak>
+**Varsayılan zaman aşımına güvenmek.** Birçok HTTP istemcisinin ve veritabanı sürücüsünün varsayılan zaman aşımı dakikalarca ya da sonsuzdur. Her ağ çağrısı için zaman aşımını bilinçli olarak ayarla.
+
+**Her katmanda yeniden denemek.** Katman sayısı arttıkça yeniden denemeler çarpılır ve zorlanan servisi toparlanamaz hale getirir. Tek bir katmanda dene, bütçeyle sınırla.
+
+**Hiç denenmemiş yedek yollar.** Fallback kodu yalnızca bir şey bozulduğunda çalışır ve çoğu zaman o güne kadar hiç çalışmamıştır. Bağımlılıkları bilerek kapatıp yedek yolların çalıştığını düzenli olarak dene.
+</Tuzak>
+
+<KendiniSina soru="Bir bağımlılığın cevap sürelerinin %99'u 80 ms, %99,9'u 250 ms. Zaman aşımını 10 saniye mi, 50 ms mi, yoksa başka bir değer mi seçersin?">
+10 saniye çok uzun: bağımlılık yavaşlarsa iş parçacıkları hızla tükenir. 50 ms çok kısa: sağlıklı isteklerin önemli bir kısmı boşuna iptal edilir. %99,9'luk değerin biraz üstünde, örneğin **300-400 ms** seçerim; bu sağlıklı isteklerin neredeyse hepsini geçirir ve yavaşlamanın etkisini sınırlar. Kullanıcı isteğinin toplam süresinden kalan payı da hesaba katarım.
+</KendiniSina>
+
+<KendiniSina soru="Bir ödeme servisi, ödeme sağlayıcısından zaman aşımı alınca isteği hemen 5 kez yeniden deniyor. Hangi iki sorunu görüyorsun?">
+Birincisi, zaman aşımı ödemenin başarısız olduğu anlamına gelmez; sağlayıcı ödemeyi almış ama cevabı geç kalmış olabilir. Tekrar edilebilirlik anahtarı olmadan yeniden denemek müşteriden birden çok kez para çekebilir. İkincisi, beklemesiz ve rastgeleliksiz beş deneme, zaten zorlanan sağlayıcıya yükü katlayarak bindirir. Aynı anahtarla, artan ve rastgele beklemelerle, sınırlı sayıda denerim; sonucu bilinmeyen ödemeler için sağlayıcıya durum sorgusu yaparım.
+</KendiniSina>
+
+<KendiniSina soru="Ana ekran; kullanıcı bilgisi, yakındaki kahveciler ve kişisel öneriler servislerinden besleniyor. Öneri servisi çöktüğünde bütün ana ekran hata veriyor. Ne değiştirirsin?">
+Öneri servisini isteğe bağlı bir bağımlılık olarak işaretlerim: ona kısa bir zaman aşımı ve bir circuit breaker koyarım; kesici açıkken ya da hata olunca öneri bölümünü popüler kahvecilerle doldururum ya da hiç göstermem. Öneri servisine ayrı bir bağlantı havuzu ayırırım ki yavaşlaması diğer çağrıları etkilemesin. Kullanıcı bilgisi ve yakındaki kahveciler ise kritik bağımlılıklardır; onlar için yedek yolları ayrıca düşünürüm.
+</KendiniSina>
+
+<Ozet>
+- **Yavaş bir bağımlılık, çökmüş olandan tehlikelidir:** kaynakları tüketir ve sorun zincir boyunca yayılır.
+- **Timeout** her ağ çağrısına konur; bağımlılığın normal cevap sürelerinin biraz üstünde seçilir. Dıştaki katman içtekinden uzun bekler; kalan süre aşağı aktarılır.
+- **Retry** yalnızca tekrar edilebilir işlemlerde ve geçici hatalarda; **artan bekleme + rastgelelik**, sınırlı sayı ve bütçe ile. Yeniden denemeler katmanlar boyunca **çarpılır**; tek katmanda dene.
+- **Circuit breaker** hata oranı yükselince bağımlılığa istek göndermeyi keser: kapalı, açık, yarı açık.
+- **Bulkhead** her bağımlılığa ayrı kaynak ayırır; **fallback** bağımlılık yokken eksik ama işe yarar bir cevap üretir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Retry yaparken nelere dikkat edersin?"**
+
+"Yalnızca tekrar yapıldığında zarar vermeyecek işlemleri ve geçici hataları yeniden denerim. Denemeler arasında giderek artan bir bekleme ve biraz rastgelelik bırakırım ki zorlanan servisi aynı anda gelen isteklerle ezmeyeyim. Deneme sayısını da sınırlarım."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Circuit breaker nasıl çalışır?"**
+
+"Bir bağımlılığa yapılan çağrıların hata oranını izler. Normalde kapalıdır ve istekler geçer. Hata oranı bir eşiği aşınca açılır ve belirli bir süre boyunca istekleri bağımlılığa hiç göndermeden hemen hatayla döner; böylece çağıran taraf zaman aşımı beklemez ve çöken servis toparlanma fırsatı bulur. Süre dolunca yarı açık duruma geçer, birkaç deneme isteğinin geçmesine izin verir; başarılı olurlarsa kapanır, olmazlarsa yeniden açılır. Kesici açıkken genellikle bir yedek cevap döneriz."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir servisin bağımlılıklarına karşı dayanıklılığını uçtan uca nasıl tasarlarsın?"**
+
+"Önce her bağımlılığı kritik ya da isteğe bağlı diye sınıflandırır, isteğe bağlı olanlar için yedek cevapları ürün ekibiyle birlikte tanımlarım. Her çağrıya, bağımlılığın gecikme dağılımına ve kullanıcı isteğinin toplam süre bütçesine göre bir zaman aşımı koyar, kalan süreyi aşağı aktarırım. Yeniden denemeyi tek bir katmanda, artan ve rastgele beklemeyle, istek başına sınırla ve servis genelinde bir bütçeyle yaparım. Her bağımlılığa ayrı bağlantı havuzu ve bir circuit breaker koyarım. Kendi servisimi de korurum: aşırı yükte isteklerin bir kısmını erken reddederim ki geri kalanlar iyi hizmet alsın. Bunların hepsini metriklerle izler ve düzenli olarak bağımlılıkları bilerek bozan tatbikatlarla dener, gerçek bir olayda çalıştıklarından emin olurum."
+</Mulakat>
+
+<Gezinti ders="dayaniklilik-kaliplari" />

@@ -1,0 +1,145 @@
+export const metadata = {
+  title: "3.5 Cache stratejileri",
+  description: "Cache ile veritabanının birlikte nasıl okunup yazılacağı: cache-aside, read-through, write-through, write-behind ve write-around; TTL; güncellemeden sonra cache'i güncellemek yerine silmenin nedeni.",
+};
+
+<Baslik
+  ders="cache-stratejileri"
+  lead="Cache'i koymak işin kolay kısmıdır. Zor kısım şu iki soruyu cevaplamaktır: okurken cache'te yoksa ne olacak, yazarken cache ile veritabanı nasıl uyumlu kalacak? Bu ders bu soruların beş yaygın cevabını ve hangisinin ne zaman seçildiğini anlatıyor."
+/>
+
+<Senaryo>
+Kahveciler fiyatlarını Fincan'ın yönetim panelinden güncelliyordu. Bir sabah bir kahveci filtre kahvenin fiyatını 60 liradan 70 liraya çıkardı.
+
+Bir saat boyunca uygulamada eski fiyat görünmeye devam etti. Müşteriler 60 lira bekleyerek geldi, kasada 70 lira ödedi; kahveciye şikâyet yağdı. Veritabanında fiyat doğruydu. Ama menü bir saatliğine cache'e konmuştu ve kimse fiyat değişince cache'e haber vermeyi düşünmemişti.
+
+Ekip düzeltmek için iki şey denedi: önce fiyat değişince cache'teki menüyü yeni fiyatla **güncellediler**. Birkaç gün sonra bazı menüler yine yanlış fiyat göstermeye başladı. Üstelik bu kez veritabanı da cache de güncellenmişti; kimse yanlış fiyatın nereden geldiğini bulamadı.
+</Senaryo>
+
+## Okurken: cache-aside
+
+En yaygın yöntem **cache-aside**'dır (lazy loading, tembel yükleme diye de anılır). Cache'i uygulamanın kendisi yönetir:
+
+1. Uygulama önce cache'e sorar.
+2. Varsa (isabet) onu döner.
+3. Yoksa (ıska) veritabanından okur, sonucu cache'e yazar ve döner.
+
+<Diyagram
+  baslik="[Cache-aside] ile okuma"
+  ipucu="uygulama cache'i kendisi doldurur"
+  kutular={[
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 0, y: 0.5 },
+    { id: "cache", ad: "Cache", alt: "1. önce buraya bak", tur: "cache", x: 2, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "2. yoksa buradan oku", tur: "veri", x: 2, y: 1 },
+  ]}
+  oklar={[
+    { den: "app", e: "cache", etiket: "oku / 3. yaz", cift: true },
+    { den: "app", e: "db", etiket: "ıskada", kesikli: true },
+  ]}
+  aciklama="Cache'te ne varsa, onu bir zamanlar bir okuma isteği oraya koymuştur. Hiç istenmeyen veri cache'e hiç girmez; cache bozulsa ya da boşalsa bile uygulama veritabanından okuyarak çalışmaya devam eder."
+/>
+
+Güçlü yanları: yalnızca **gerçekten istenen** veri cache'e girer; cache çökerse sistem yavaşlar ama çalışır. Zayıf yanı: her ıska üç adım sürer (cache'e bak, veritabanını oku, cache'e yaz) ve veritabanında değişen veri, cache'teki kopya silinene kadar eski kalır.
+
+**Read-through** aynı fikrin, işi cache'in kendisine bırakan halidir: uygulama yalnızca cache'e sorar; cache'te yoksa veritabanına gidip getiren cache'in kendisidir. Uygulama kodu sadeleşir, ama cache katmanının veritabanını tanıması gerekir.
+
+## Yazarken: üç seçenek
+
+Okumanın tek bir doğal yolu var; yazmanın ise üç:
+
+- **Write-through:** yazma önce cache'e, cache de hemen veritabanına yazar. İkisi de yazıldıktan sonra işlem tamamlanır. Cache her zaman günceldir; ama her yazma iki yere yapıldığı için yavaştır ve hiç okunmayacak veri de cache'e girer.
+- **Write-behind** (write-back): yazma yalnızca cache'e yapılır ve hemen tamamlanır; cache biriktirdiği yazmaları biraz sonra toplu halde veritabanına aktarır. Çok hızlıdır. Bedeli: cache veritabanına aktarmadan çökerse o yazmalar **kaybolur**.
+- **Write-around:** yazma doğrudan veritabanına yapılır, cache'e hiç dokunulmaz (ya da cache'teki eski kopya silinir). Sonraki okuma ıskalar ve güncel veriyi cache-aside ile getirir. En yaygın kullanılan yöntem budur.
+
+<Hesap title="Write-behind ne kadar veri kaybettirebilir?">
+1. Fincan'da beğeni sayaçları saniyede **2.000** kez artıyor.
+2. Write-behind cache, yazmaları **5 saniyede bir** toplu olarak veritabanına aktarıyor.
+3. Cache sunucusu aktarmadan hemen önce çökerse kaybolan yazmalar: 2.000 × 5 = **10.000**.
+4. Beğeni sayısında 10.000'lik bir kayıp kabul edilebilir: kimse fark etmez ve veritabanına giden yazma sayısı saniyede 2.000'den **5 saniyede bir** toplu yazmaya iner.
+5. Aynı hesap ödemeler için yapılsaydı, 10.000 kayıp ödeme kabul edilemezdi. Write-behind'ın yeri, **kaybedilmesi göze alınabilen ve çok sık yazılan** veridir.
+</Hesap>
+
+<Takas title="Hangi strateji ne zaman?">
+| Strateji | Okuma | Yazma | Veri kaybı riski | Eski veri riski | Uygun yer |
+|---|---|---|---|---|---|
+| Cache-aside + write-around | Iskada yavaş | Normal hız | Yok | Silinene ya da süresi dolana kadar | Çoğu uygulama; varsayılan seçim |
+| Read-through | Iskada yavaş | Yazma yöntemine bağlı | Yok | Süresi dolana kadar | Cache kütüphanesi işi üstlenebiliyorsa |
+| Write-through | Hep hızlı | Yavaş (iki yer) | Yok | Çok düşük | Yazıldıktan hemen sonra okunan veri |
+| Write-behind | Hep hızlı | Çok hızlı | **Var** | Düşük | Sayaçlar, metrikler, kaybı önemsiz yoğun yazmalar |
+</Takas>
+
+## TTL: her kaydın bir son kullanma tarihi
+
+Cache'e konan her kayda bir **TTL** (time to live, yaşam süresi) verilir: "bu kayıt 10 dakika sonra kendiliğinden silinsin." TTL bir güvenlik ağıdır. Ne kadar dikkatli olursan ol, bir gün bir güncellemede cache'i silmeyi unutursun; TTL, o hatanın en fazla ne kadar süreceğini sınırlar.
+
+TTL'i seçmek bir takastır: kısa TTL veriyi taze tutar ama ıskaları artırır; uzun TTL isabeti artırır ama eski veriyi daha uzun gösterir. Doğru değer verinin doğasına göre seçilir: fiyatlar ve stok için birkaç dakika, kahveci açıklamaları için bir saat, şehir listesi için bir gün.
+
+## Güncelle değil, sil
+
+Senaryodaki ikinci soruna dönelim. Ekip fiyat değişince cache'teki menüyü yeni fiyatla **güncelliyordu**. Neden bazen yanlış fiyat kalıyordu?
+
+İki yönetici aynı menüyü neredeyse aynı anda değiştirdi:
+
+1. Yönetici A veritabanına **70 TL** yazdı.
+2. Yönetici B veritabanına **75 TL** yazdı. Veritabanındaki son değer: 75.
+3. Yönetici B'nin isteği cache'e **75**'i yazdı.
+4. Yönetici A'nın isteği biraz gecikmişti; cache'e **70**'i yazdı.
+
+Veritabanı 75 diyor, cache 70 diyor. Ve cache'teki değer, TTL dolana kadar öyle kalacak. İki isteğin cache'e yazma sırası, veritabanına yazma sırasıyla aynı olmak zorunda değil.
+
+Çözüm: güncellemede cache'e yeni değeri **yazmak** yerine cache'teki kaydı **silmek**. Silme işleminin sırası önemli değildir; iki istek de silerse sonuç yine "boş"tur. Bir sonraki okuma ıskalar ve veritabanındaki son değeri, yani 75'i getirir.
+
+Doğru sıra da önemlidir: **önce veritabanına yaz, sonra cache'i sil.** Ters sırada, sildikten hemen sonra gelen bir okuma veritabanındaki **eski** değeri bulup cache'e geri yazabilir.
+
+<Zihin title="vitrindeki fiyat etiketi">
+Fiyat değişince iki şey yapabilirsin. Birincisi, vitrindeki etiketin üzerine yeni fiyatı yazmak. Ama iki çalışan aynı anda farklı fiyatları yazmaya kalkarsa en son kimin kalemi değdiyse o kalır; kasadaki fiyatla uyuşmayabilir.
+
+İkincisi, vitrindeki etiketi kaldırmak. Bir sonraki müşteri fiyatı sorduğunda çalışan kasaya bakar ve doğru fiyatı yeni bir etikete yazar. İki çalışan aynı anda etiketi kaldırsa da sorun olmaz: kaldırılmış bir etiket, kaldırılmış bir etikettir.
+</Zihin>
+
+<Tuzak>
+**Önce cache'i silip sonra veritabanına yazmak.** Sildiğin an ile yazdığın an arasında gelen bir okuma, veritabanındaki eski değeri cache'e geri koyar. Eski değer bu sefer TTL boyunca kalır. Sıra: önce veritabanı, sonra cache.
+
+**TTL'siz cache.** "Güncellemelerde zaten siliyoruz" diye TTL koymamak, unutulan tek bir silmenin verinin sonsuza kadar yanlış kalması demektir. TTL, kendi hatalarına karşı alınan sigortadır.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcı profil fotoğrafını değiştirdi ve hemen sayfayı yeniledi. Eski fotoğrafı gördü. Sistem cache-aside kullanıyor. Ne eksik?">
+Fotoğraf güncellenirken cache'teki eski profil kaydı silinmemiş. Okuma cache'te kaydı bulduğu için veritabanına hiç gitmiyor ve eski fotoğrafı TTL dolana kadar göstermeye devam ediyor. Güncellemeden sonra, önce veritabanına yazıp ardından cache'teki kaydı silmek gerekir.
+</KendiniSina>
+
+<KendiniSina soru="Bir oyunda oyuncuların puanları saniyede yüz binlerce kez değişiyor ve her değişikliği veritabanına yazmak sistemi boğuyor. Hangi stratejiyi düşünürsün, neyi göze almış olursun?">
+Write-behind: puanlar önce cache'te güncellenir ve belli aralıklarla toplu olarak veritabanına aktarılır. Veritabanına giden yazma sayısı büyük ölçüde azalır. Göze alınan şey, cache aktarmadan önce çökerse son birkaç saniyenin puan değişikliklerinin kaybolmasıdır. Puanlar için bu çoğu zaman kabul edilebilir; para gibi bir şey için değil.
+</KendiniSina>
+
+<KendiniSina soru="Neden güncellemelerde cache'e yeni değeri yazmak yerine kaydı silmek daha güvenlidir?">
+Çünkü eşzamanlı iki güncellemenin cache'e yazma sırası, veritabanına yazma sırasından farklı olabilir; bu durumda cache'te veritabanıyla uyuşmayan bir değer kalır. Silme işleminin sırası önemli değildir: hangisi önce gelirse gelsin sonuç boş bir kayıttır ve bir sonraki okuma veritabanındaki son değeri getirir.
+</KendiniSina>
+
+<Ozet>
+- **Cache-aside:** uygulama önce cache'e bakar, yoksa veritabanından okuyup cache'e yazar. Yalnızca istenen veri cache'e girer; cache çökerse sistem yavaşlar ama çalışır. Varsayılan seçimdir.
+- **Read-through:** aynı iş, cache katmanının kendisi tarafından yapılır.
+- **Write-through:** her yazma hem cache'e hem veritabanına; cache hep günceldir, yazmalar yavaştır.
+- **Write-behind:** yazma önce cache'e, sonra toplu olarak veritabanına; çok hızlıdır ama çökmede veri kaybettirir.
+- **Write-around:** yazma doğrudan veritabanına, cache'teki kopya silinir.
+- Her kayda **TTL** ver; güncellemede cache'i **güncelleme, sil**; sıra: **önce veritabanı, sonra cache.**
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Cache-aside nasıl çalışır?"**
+
+"Uygulama bir veri istediğinde önce cache'e bakar. Varsa doğrudan onu kullanır. Yoksa veritabanından okur, bir sonraki sefer için cache'e koyar ve kullanıcıya döner. Veri değiştiğinde de veritabanına yazar ve cache'teki eski kopyayı siler."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Write-through ve write-behind arasındaki fark nedir? Hangisini ne zaman seçersin?"**
+
+"Write-through'da yazma hem cache'e hem veritabanına yapılır ve ikisi de tamamlanınca işlem biter; veri kaybolmaz ama yazmalar yavaşlar. Write-behind'da yazma yalnızca cache'e yapılır ve veritabanına daha sonra toplu aktarılır; çok hızlıdır ama cache çökerse aktarılmamış yazmalar kaybolur. Kaybın kabul edilemeyeceği veri için write-through ya da doğrudan veritabanına yazmayı, sayaç ve metrik gibi çok sık yazılan ve küçük kayıpların önemsiz olduğu veri için write-behind'ı seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Cache ile veritabanı arasında tutarlılığı nasıl sağlarsın?"**
+
+"Tam tutarlılığı garanti etmenin pahalı olduğunu kabul ederek başlarım ve her veri için ne kadar eskiliğin kabul edilebilir olduğunu belirlerim. Temel kurallar: önce veritabanına yaz sonra cache'i sil, cache'i güncelleme; her kayda TTL ver. Silmenin kendisi başarısız olabilir; bunu kapatmak için silme işlemini yeniden denenen bir kuyruğa koyarım ya da cache'i doğrudan veritabanının değişiklik akışından, yani change data capture ile ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)) temizlerim. Okuma ile silmenin yarıştığı nadir durumlar için kısa bir gecikmeyle ikinci bir silme yapmak ya da kayıtlara sürüm numarası koyup eski sürümü cache'e yazmayı reddetmek de mümkündür. Hangisini seçeceğim, o verinin eski görünmesinin maliyetine bağlıdır."
+</Mulakat>
+
+<Gezinti ders="cache-stratejileri" />

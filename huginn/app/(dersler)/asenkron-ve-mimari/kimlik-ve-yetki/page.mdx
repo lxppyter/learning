@@ -1,0 +1,168 @@
+export const metadata = {
+  title: "5.10 Kimlik doğrulama ve yetkilendirme",
+  description: "'Sen kimsin?' ile 'bunu yapmaya iznin var mı?' arasındaki fark: sunucuda tutulan oturumlar ve imzalı token'lar (JWT), kısa ömürlü erişim ve yenileme token'ları, OAuth 2.0 ve OpenID Connect, servisler arası kimlik, rol ve sahiplik kontrolleri.",
+};
+
+<Baslik
+  ders="kimlik-ve-yetki"
+  lead="Bir isteği işlemeden önce iki soru sorulur: bu isteği kim gönderdi, ve o kişinin bunu yapmaya izni var mı? İki soru birbirine çok benzer ama farklı mekanizmalarla cevaplanır ve güvenlik açıklarının büyük kısmı ikincisinin unutulmasından doğar. Bu ders ikisini de ölçekli bir sistemde nasıl kurulacağıyla birlikte anlatıyor."
+/>
+
+<Senaryo>
+Bir kahveci, yönetim panelindeki sipariş sayfasının adresinde bir sayı fark etti: `/kahveci/1042/siparisler`. Merakla sayıyı 1043 yaptı ve **başka bir kahvecinin** bütün siparişlerini, müşteri adları ve adresleriyle gördü. Sistem kahvecinin giriş yapmış olduğunu kontrol ediyordu; ama hangi kahveciye ait verileri görebileceğini kontrol etmiyordu.
+
+Aynı ay bir müşteri telefonunu kaybetti ve parolasını değiştirdi. Kaybolan telefondaki uygulama **30 gün** daha onun hesabıyla sipariş vermeye devam edebildi.
+</Senaryo>
+
+## İki farklı soru
+
+- **Kimlik doğrulama** (authentication): "Sen kimsin ve bunu nasıl kanıtlıyorsun?" Parola, tek kullanımlık kod, parmak izi ya da bir başka sağlayıcının onayı ile cevaplanır.
+- **Yetkilendirme** (authorization): "Kim olduğunu biliyorum; şu işi, şu veri üzerinde yapmaya iznin var mı?"
+
+Senaryonun ilk yarısı, birincinin yapılıp ikincinin unutulmasıdır. Kahveci kim olduğunu doğru kanıtlamıştı; ama 1043 numaralı kahvecinin verisine erişme izni yoktu ve kimse bunu sormadı.
+
+## Girişten sonra: kim olduğunu nasıl hatırlarız?
+
+Kullanıcı parolasını bir kez girer; sonraki her istekte yeniden girmez. Sunucunun her istekte "bu yine o kullanıcı" diyebilmesi için iki yaygın yol var.
+
+### Sunucuda tutulan oturum
+
+Giriş başarılı olunca sunucu rastgele, tahmin edilemez bir **oturum kimliği** üretir ve "bu kimlik kullanıcı 42'ye ait" bilgisini bir oturum deposunda (örneğin Redis) tutar. Kimlik tarayıcıya bir çerezle gönderilir. Her istekte sunucu çerezdeki kimliği depoda arar.
+
+- **Güçlü yanı:** oturumu iptal etmek kolaydır; depodan silmek yeter. Parola değişince kullanıcının bütün oturumları anında silinebilir.
+- **Bedeli:** her istekte depoya bir sorgu. Uygulama sunucuları durumsuz kalır ama oturum deposu kritik bir bağımlılık olur ([3.1](/buyume/dikey-ve-yatay-olcekleme/)).
+
+### İmzalı token (JWT)
+
+Giriş başarılı olunca kimlik servisi, içinde kullanıcı numarası, rolleri ve son geçerlilik zamanı yazan küçük bir belge hazırlar ve bunu **imzalar**. Bu belgeye **token** denir; en yaygın biçimi **JWT**'dir (JSON Web Token). İstemci token'ı her istekte gönderir. Sunucu yalnızca imzayı kontrol eder: imza geçerliyse içindekine güvenir; **hiçbir depoya sormaz**.
+
+- **Güçlü yanı:** doğrulama yereldir ve çok hızlıdır; bütün servisler, kimlik servisine sormadan token'ı doğrulayabilir.
+- **Bedeli:** token bir kez verildikten sonra **geri alınamaz**; süresi dolana kadar geçerlidir. Senaryonun ikinci yarısı buydu: 30 gün geçerli bir token, parola değişse de 30 gün çalıştı.
+
+Token'ın içi şifreli değil, yalnızca imzalıdır: herkes içini okuyabilir, ama kimse değiştiremez. İçine gizli bilgi konmaz.
+
+### İkisinin birleşimi: kısa erişim, uzun yenileme
+
+Pratikte en yaygın düzen şudur:
+
+1. **Erişim token'ı** (access token): kısa ömürlü, örneğin **15 dakika**. Her istekte gönderilir ve yerel olarak doğrulanır.
+2. **Yenileme token'ı** (refresh token): uzun ömürlü, örneğin 30 gün. Yalnızca kimlik servisine, erişim token'ı süresi dolunca yenisini almak için gönderilir. Kimlik servisi bunu **kendi deposunda** tutar ve iptal edebilir.
+
+Parola değişince yenileme token'ları silinir; çalınan telefon en fazla 15 dakika daha çalışır.
+
+<Hesap title="Oturum deposu mu, token mu?">
+1. Fincan'a yoğun saatte saniyede **20.000** istek geliyor.
+2. **Sunucuda oturum:** her istek Redis'e bir sorgu, aynı veri merkezinde yaklaşık **0,5 ms**. Saniyede 20.000 sorgu; birkaç Redis sunucusu rahatça taşır. Redis erişilemezse kimse giriş yapmış sayılmaz.
+3. **JWT:** her istekte bir imza doğrulaması, birkaç on **mikrosaniye** işlemci; dış bağımlılık yok.
+4. **İptal penceresi:** oturumda sıfır. 15 dakikalık erişim token'ıyla en fazla **15 dakika**. 30 günlük tek bir token'la **30 gün**.
+5. Ölçek her iki yöntemle de sorun değil; asıl karar, ne kadar hızlı iptal edebilmen gerektiğine göre verilir.
+</Hesap>
+
+## Başka bir sağlayıcıyla giriş: OAuth ve OpenID Connect
+
+"Google ile giriş yap" düğmesinin arkasında iki standart vardır:
+
+- **OAuth 2.0**, bir uygulamaya kullanıcının **parolasını vermeden** belirli bir izin vermenin yoludur: "Fincan, Google takvimime etkinlik ekleyebilsin." Kullanıcı Google'ın kendi sayfasında giriş yapar ve izni onaylar; Fincan'a parolanın kendisi değil, yalnızca o izni taşıyan bir token verilir.
+- **OpenID Connect** (OIDC), OAuth'un üzerine **kimlik** ekler: Fincan'a ayrıca "bu kişi, şu e-postaya sahip Google kullanıcısıdır" diyen imzalı bir kimlik token'ı verilir. "Google ile giriş" budur.
+
+Mobil ve tarayıcı uygulamalarında akış, araya biri girip kodu çalmasın diye bir doğrulama adımıyla (PKCE) korunur. Ayrıntılar kütüphanelere bırakılır; kendi kimlik doğrulama protokolünü yazmak, güvenlikte en sık yapılan hatalardan biridir.
+
+## Yetkilendirme: kim neyi yapabilir?
+
+Kimlik doğrulandıktan sonra her istekte yetki sorulur. Üç yaygın model:
+
+- **Rol tabanlı** (RBAC): kullanıcılara roller verilir (müşteri, kahveci, destek, yönetici) ve her rolün izinleri tanımlıdır. Anlaşılması kolaydır.
+- **Özellik tabanlı** (ABAC): karar, kullanıcının, verinin ve ortamın özelliklerine göre verilir: "kahveci, yalnızca kendi şubesinin siparişlerini, yalnızca mesai saatlerinde iade edebilir."
+- **Sahiplik kontrolü:** en temel ve en sık unutulan kontrol: istenen nesne **bu kullanıcıya mı ait?** Senaryodaki açık tam olarak budur. Adresteki numara değiştirilerek başkasının verisine ulaşılması, API güvenliğinde en sık görülen açıktır ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+
+<Diyagram
+  baslik="Kim, nerede, neyi kontrol eder?"
+  ipucu="kimlik kapıda, yetki serviste"
+  kutular={[
+    { id: "istemci", ad: "Kahveci paneli", tur: "istemci", x: 0, y: 1 },
+    { id: "kimlik", ad: "Kimlik servisi", alt: "giriş, token verir", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "gw", ad: "API gateway", alt: "token geçerli mi?", tur: "sunucu", x: 1.5, y: 1 },
+    { id: "siparis", ad: "Sipariş servisi", alt: "bu sipariş senin mi?", tur: "sunucu", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "istemci", e: "kimlik", etiket: "1. giriş" },
+    { den: "istemci", e: "gw", etiket: "2. istek + token" },
+    { den: "gw", e: "siparis", etiket: "kullanıcı: 1042" },
+  ]}
+  vurgu={["siparis"]}
+  aciklama="Kimlik servisi girişten sonra bir token verir. Gateway her istekte token'ın geçerli olduğunu kontrol eder ve servise kullanıcının kim olduğunu iletir. Ama 'bu kahveci 1043 numaralı kahvecinin siparişlerini görebilir mi?' sorusunu yalnızca veriyi tanıyan sipariş servisi cevaplayabilir."
+/>
+
+Kimlik doğrulaması kapıda, gateway'de bir kez yapılabilir ([5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)). Ama sahiplik gibi veriye bağlı yetki kontrolleri, veriyi tanıyan servisin içinde, **her istekte** yapılmalıdır. Sipariş servisi, adresteki kahveci numarasına değil, token'dan gelen kullanıcı numarasına bakarak sorgu yapmalıdır.
+
+## Servisler arası kimlik
+
+İçerideki servisler de birbirine kim olduklarını kanıtlamalıdır; "iç ağdaysa güvenilirdir" varsayımı, içeri sızan tek bir saldırganın her şeye erişmesi demektir ([2.9](/ag-ve-api/guvenlik-duvari-ve-ozel-aglar/)). İki yaygın yol: servislerin birbirine sertifikayla kendini tanıttığı **karşılıklı TLS** (mTLS, çoğu zaman service mesh üzerinden, [5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)) ve her servise kendi kimliğini taşıyan kısa ömürlü servis token'ları.
+
+<Takas title="Sunucuda oturum mu, imzalı token mı?">
+| | Sunucuda oturum | İmzalı token (JWT) |
+|---|---|---|
+| Doğrulama | Her istekte depoya sorgu | Yerel imza kontrolü |
+| İptal | Anında | Süre dolana kadar geçerli; kısa ömür ve yenileme token'ı gerekir |
+| Bağımlılık | Oturum deposu kritik | Yalnızca imza anahtarları |
+| Servisler arası paylaşım | Her servis depoya erişmeli | Token'ı her servis kendisi doğrular |
+| Boyut | Küçük bir kimlik | İçerik büyüdükçe her istekte daha çok bayt |
+| Uygun yer | Tek bir web uygulaması, anında iptalin kritik olduğu yerler | Birçok servis, mobil istemciler, dış API'ler |
+</Takas>
+
+<Zihin title="otel resepsiyonu ve oda kartı">
+Otele geldiğinde resepsiyon kimliğine bakar: kimlik doğrulama. Sonra sana bir oda kartı verir. Kart yalnızca senin odanı ve spor salonunu açar, mutfağı açmaz: yetkilendirme. Kartın ayrılış günü öğlen sona erer: token'ın son geçerlilik zamanı.
+
+İki tür kilit olabilir. Merkezi sisteme bağlı kilitler, kartı her okuttuğunda sisteme sorar; kartını kaybettiğinde resepsiyon onu anında iptal eder: sunucuda oturum. Çevrimdışı kilitler ise kartın üzerindeki imzaya bakar ve sisteme sormaz; çok hızlıdır ama kaybolan kart ayrılış gününe kadar çalışır: uzun ömürlü JWT. İyi oteller bu yüzden çevrimdışı kartlara kısa süreler verir ve her gün yeniler.
+
+Senaryodaki hata ise kilitlerin yalnızca "bu bir oda kartı mı?" diye bakıp "bu kart bu odanın mı?" diye bakmamasıdır.
+</Zihin>
+
+<Tuzak>
+**Yalnızca giriş yapılmış mı diye bakmak.** "Bu kullanıcı giriş yapmış" demek, "bu kullanıcı bu veriyi görebilir" demek değildir. Bir nesneyi döndüren ya da değiştiren her uç nokta, o nesnenin bu kullanıcıya ait olduğunu kontrol etmelidir.
+
+**Uzun ömürlü ve iptal edilemeyen token'lar.** Bir ay geçerli bir JWT, çalındığında bir ay boyunca kullanılabilir. Erişim token'larını kısa tut, uzun ömürlü olanları iptal edilebilir yenileme token'ları yap.
+
+**Token'ı tarayıcıda herkesin okuyabileceği yerde saklamak.** Sayfadaki bir betiğin okuyabildiği bir yerde duran token, sayfaya sızan tek bir kötü betikle çalınabilir. Tarayıcıda oturum bilgisini mümkünse sayfa betiklerinin okuyamadığı (HttpOnly), yalnızca HTTPS ile gönderilen (Secure) ve başka sitelerden gelen isteklere eklenmeyen (SameSite) çerezlerde tut.
+</Tuzak>
+
+<KendiniSina soru="Bir API'de '/kullanicilar/{id}/adresler' uç noktası, token'ı geçerli olan herkesin istediği kullanıcının adreslerini döndürüyor. Bu hangi tür hata, nasıl düzeltirsin?">
+Kimlik doğrulama var ama yetkilendirme, özellikle sahiplik kontrolü yok. Düzeltmek için servis, adresteki numarayı token'dan gelen kullanıcı numarasıyla karşılaştırır; farklıysa ve kullanıcının bunu görme yetkisi (örneğin destek rolü) yoksa reddeder. Daha iyisi, kullanıcının kendi verisi için adreste numara hiç kullanmamak ve doğrudan token'daki kimliği kullanmaktır. Bütün uç noktalar için bu kontrolü test eden otomatik testler eklerim.
+</KendiniSina>
+
+<KendiniSina soru="Bir uygulama 7 gün geçerli JWT kullanıyor. Güvenlik ekibi 'kullanıcı parolasını değiştirdiğinde bütün cihazlardan anında çıkış yapılsın' istiyor. Ne değiştirirsin?">
+Erişim token'larının ömrünü birkaç dakikaya indirir, uzun ömrü kimlik servisinin deposunda tutulan ve iptal edilebilen yenileme token'larına veririm. Parola değişince kullanıcının bütün yenileme token'larını silerim; cihazlar en fazla birkaç dakika içinde yeni erişim token'ı alamaz ve çıkış yapmış olur. Daha da anında olması gerekiyorsa, kullanıcı başına bir "bu zamandan önce verilen token'lar geçersiz" damgası tutup gateway'de kontrol ederim; bu bir depo sorgusu demektir ama yalnızca küçük bir değer için.
+</KendiniSina>
+
+<KendiniSina soru="'Google ile giriş yap' kullanıldığında Fincan kullanıcının Google parolasını görür mü? OAuth ile OpenID Connect'in buradaki rolleri nedir?">
+Hayır. Kullanıcı parolasını yalnızca Google'ın kendi sayfasına girer. OAuth, Fincan'ın kullanıcı adına belirli işler yapmasına parola paylaşmadan izin verilmesini sağlayan çerçevedir. OpenID Connect bunun üzerine kimliği ekler: Google, Fincan'a bu kişinin kim olduğunu söyleyen imzalı bir kimlik token'ı verir ve Fincan girişi bununla yapar.
+</KendiniSina>
+
+<Ozet>
+- **Kimlik doğrulama** "kimsin?", **yetkilendirme** "buna iznin var mı?" sorusudur. Açıkların çoğu ikincisinin unutulmasından doğar.
+- **Sunucuda oturum** anında iptal edilebilir ama her istekte depoya sorar; **imzalı token** yerelde doğrulanır ama süresi dolana kadar geri alınamaz.
+- Yaygın düzen: kısa ömürlü **erişim token'ı** + iptal edilebilen uzun ömürlü **yenileme token'ı**.
+- **OAuth 2.0** parola paylaşmadan izin vermeyi, **OpenID Connect** başka bir sağlayıcıyla girişi sağlar.
+- Yetki modelleri: **roller**, **özellikler** ve her istekte **sahiplik kontrolü**. Kimlik kapıda, veriye bağlı yetki serviste kontrol edilir.
+- Servisler de birbirine kimlik kanıtlar: **karşılıklı TLS** ya da servis token'ları.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Authentication ile authorization arasındaki fark nedir?"**
+
+"Authentication, kullanıcının kim olduğunu doğrulamaktır; örneğin parola ya da tek kullanımlık kodla. Authorization ise kimliği bilinen kullanıcının belirli bir işlemi yapmaya ya da belirli bir veriye erişmeye izni olup olmadığını kontrol etmektir. Önce kim olduğunu doğrularız, sonra her istekte neye izni olduğuna bakarız."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Oturum çerezleri ile JWT arasında nasıl seçim yaparsın?"**
+
+"Oturum çerezinde sunucu oturum bilgisini kendi deposunda tutar; her istekte depoya bakılır ama oturum anında iptal edilebilir. JWT imzalı bir token'dır; servisler onu depoya sormadan doğrular, bu yüzden birçok servise ve mobil istemcilere uygundur, ama verildikten sonra süresi dolana kadar geçerlidir. Tek bir web uygulaması ve anında iptal ihtiyacı varsa oturum, çok servisli bir sistemde JWT seçerim; JWT kullanırsam erişim token'larını kısa ömürlü tutar, uzun ömrü iptal edilebilen yenileme token'larına veririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Microservices mimarisinde kimlik ve yetkiyi nasıl tasarlarsın?"**
+
+"Kimlik doğrulamayı ayrı bir kimlik servisine ve standart protokollere, OpenID Connect'e bırakırım; kendi protokolümü yazmam. Dış istekler gateway'de doğrulanır: kısa ömürlü erişim token'ının imzası ve süresi kontrol edilir, iptal gerektiren durumlar için yenileme token'ları kimlik servisinde tutulur. Gateway servislere doğrulanmış kullanıcı kimliğini iletir, ama servisler de token'ı kendileri doğrular ki içeriden gelen sahte bir istek kabul edilmesin. Rol ve kaba izinleri merkezi bir politika ile, veriye bağlı sahiplik kontrollerini her serviste ve her sorguda yaparım; bunları otomatik testlerle her uç nokta için doğrularım. Servisler arası trafikte karşılıklı TLS ile servis kimliği kullanırım. İmza anahtarlarını düzenli döndürür, şüpheli giriş, token yenileme ve yetki reddi olaylarını kaydedip izlerim."
+</Mulakat>
+
+<Gezinti ders="kimlik-ve-yetki" />

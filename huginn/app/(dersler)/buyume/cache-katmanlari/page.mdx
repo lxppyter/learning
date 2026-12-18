@@ -1,0 +1,134 @@
+export const metadata = {
+  title: "3.4 Cache katmanları",
+  description: "Cache nedir, isabet oranı neden her şeydir ve bir isteğin yolunda cache'in durabileceği yerler: tarayıcı, CDN, reverse proxy, uygulamanın kendi belleği, dağıtık cache ve veritabanının önbelleği.",
+};
+
+<Baslik
+  ders="cache-katmanlari"
+  lead="Aynı soruyu her seferinde baştan cevaplamak yerine cevabı bir yerde saklamak: cache budur. Bu ders cache'in neden bu kadar etkili olduğunu bir sayıyla, isabet oranıyla anlatıyor ve bir isteğin yolunda cache'in durabileceği altı yeri sırayla gösteriyor."
+/>
+
+<Senaryo>
+Fincan'ın ana ekranı "Yakınındaki kahveciler" listesiydi. Her açılışta veritabanında aynı sorgu çalışıyordu: konuma göre kahvecileri bul, puanlarını hesapla, fotoğraflarını getir.
+
+Kullanıcı sayısı arttıkça veritabanının işlemcisi %90'a dayandı. Ekip sorguları inceledi ve şaşırtıcı bir şey buldu: günün büyük kısmında istenen kahveciler aynı **200 kahveciydi** ve bilgileri günde birkaç kez değişiyordu. Veritabanı her saniye binlerce kez, birkaç saat boyunca değişmeyecek aynı cevabı yeniden hesaplıyordu.
+</Senaryo>
+
+## Cache nedir?
+
+**Cache** (önbellek), pahalı bir işin sonucunu, bir sonraki seferde ucuza verebilmek için hızlı bir yerde saklamaktır. "Pahalı iş" bir veritabanı sorgusu, başka bir servise yapılan çağrı, bir sayfanın üretilmesi ya da uzaktaki bir sunucudan dosya indirmek olabilir. "Hızlı yer" çoğunlukla bellektir.
+
+Bir isteğe cache'ten cevap verilebiliyorsa buna **isabet** (hit), verilemiyorsa ve asıl kaynağa gitmek gerekiyorsa **ıska** (miss) denir. Cache'in değeri neredeyse tamamen tek bir sayıya bağlıdır: **isabet oranı**.
+
+<Hesap title="İsabet oranı neden her şeydir?">
+1. Ana ekran saniyede **10.000** kez açılıyor. Veritabanı sorgusu **20 ms**, cache'ten okuma **0,5 ms** sürüyor (aynı veri merkezindeki bir cache'e gidiş dönüş, [1.4](/temeller/gecikme-sayilari/)).
+2. İsabet oranı **%90**: veritabanına saniyede 10.000 × 0,1 = **1.000** sorgu gider. Ortalama süre: 0,9 × 0,5 + 0,1 × 20 = **2,45 ms**.
+3. İsabet oranı **%99**: veritabanına saniyede **100** sorgu gider. Ortalama süre: 0,99 × 0,5 + 0,01 × 20 = **0,7 ms**.
+4. %90'dan %99'a çıkmak kâğıt üstünde küçük bir fark gibi görünür. Ama veritabanına giden yük **on kat** azalır. Cache'te önemli olan isabet oranı değil, **ıska oranıdır**: %10'dan %1'e inmek, arkadaki sistem için her şeyi değiştirir.
+</Hesap>
+
+Cache'in işe yaraması için iki şart vardır: aynı şeyin **tekrar tekrar** istenmesi ve cevabın bir süre **değişmemesi**. Fincan'ın kahveci listesi ikisini de sağlıyordu. Her kullanıcıya özel, her seferinde farklı olan bir şey ise cache'ten pek fayda görmez.
+
+## Cache nerede durabilir?
+
+Bir isteğin yolu boyunca, kullanıcıya en yakından en uzağa doğru, cache'in durabileceği altı yer vardır:
+
+<Diyagram
+  baslik="İsteğin yolundaki cache'ler"
+  ipucu="kullanıcıya yakın olan daha hızlı"
+  kutular={[
+    { id: "tarayici", ad: "Tarayıcı", alt: "cihazın kendisi", tur: "istemci", x: 0, y: 0 },
+    { id: "cdn", ad: "CDN", alt: "en yakın şehir", tur: "cache", x: 1, y: 0 },
+    { id: "rp", ad: "Reverse proxy", alt: "veri merkezinin kapısı", tur: "cache", x: 2, y: 0 },
+    { id: "app", ad: "Uygulama", alt: "kendi belleği", tur: "sunucu", x: 3, y: 0 },
+    { id: "redis", ad: "Dağıtık cache", alt: "Redis, Memcached", tur: "cache", x: 3, y: 1 },
+    { id: "db", ad: "Veritabanı", alt: "kendi önbelleği", tur: "veri", x: 4, y: 0 },
+  ]}
+  oklar={[
+    { den: "tarayici", e: "cdn" },
+    { den: "cdn", e: "rp" },
+    { den: "rp", e: "app" },
+    { den: "app", e: "redis" },
+    { den: "app", e: "db" },
+  ]}
+  aciklama="İstek soldan sağa ilerler ve cevabı bulduğu ilk yerde durur. Soldaki her cache, sağındaki her şeyi bir istekten kurtarır; ama soldakiler kullanıcıya özel ya da sık değişen veriyi tutmakta daha zorlanır."
+/>
+
+1. **Tarayıcı ya da uygulama.** En hızlı cache, hiç ağa çıkmayandır. Sunucu cevabın yanına `Cache-Control: max-age=3600` gibi bir başlık koyarsa, tarayıcı o cevabı bir saat boyunca yeniden sormadan kullanır. Mobil uygulama da kendi belleğinde ya da diskinde saklayabilir.
+2. **CDN.** Dünyanın dört bir yanındaki uç sunucular, fotoğraflar, betik dosyaları ve herkese aynı olan sayfalar gibi içerikleri kullanıcının yakınında tutar ([3.7](/buyume/cdn/)).
+3. **Reverse proxy.** Veri merkezinin kapısındaki Nginx, sık istenen cevapları kendisi verebilir; istek uygulamaya hiç ulaşmaz ([2.5](/ag-ve-api/proxy-ve-reverse-proxy/)).
+4. **Uygulamanın kendi belleği.** Her uygulama sunucusu küçük, sık kullanılan verileri kendi belleğinde tutabilir. Ağa çıkmadığı için en hızlı sunucu tarafı cache'tir: bellekten okuma yaklaşık 100 nanosaniye.
+5. **Dağıtık cache.** Redis ya da Memcached gibi, bütün uygulama sunucularının ortak kullandığı ayrı bir bellek deposu. Bir ağ adımı uzaktadır (yaklaşık 0,5 ms), ama herkes aynı veriyi görür.
+6. **Veritabanının kendi önbelleği.** Veritabanı da sık okunan sayfaları bellekte tutar. Bu cache bedavadır ama sorgunun **işlenmesini** kurtarmaz; yalnızca diske gitmeyi kurtarır.
+
+## Uygulama belleği mi, dağıtık cache mi?
+
+Fincan'ın kahveci listesi için iki seçenek vardı: her uygulama sunucusunun belleğinde ya da ortak bir Redis'te tutmak.
+
+<Takas title="Yerel bellek mi, dağıtık cache mi?">
+| | Uygulamanın kendi belleği | Dağıtık cache (Redis) |
+|---|---|---|
+| Hız | Çok hızlı, ağ yok | Bir ağ adımı, yaklaşık 0,5 ms |
+| Tutarlılık | Her sunucunun kendi kopyası; güncellemeler sunucular arasında farklı zamanlarda görünür | Herkes aynı kopyayı görür |
+| Bellek | Aynı veri her sunucuda tekrar saklanır | Veri bir kez saklanır |
+| Sunucu yeniden başlarsa | Cache boşalır, o sunucu bir süre her şeyi veritabanından okur | Cache yerinde durur |
+| Uygun yer | Küçük, çok sık okunan, birkaç saniye eski olmasında sakınca olmayan veri: ayarlar, kategori listeleri | Sunucular arasında paylaşılması gereken her şey: oturumlar, kullanıcı verisi, hesaplanmış sonuçlar |
+</Takas>
+
+İkisi birlikte de kullanılabilir: en sıcak birkaç yüz kaydı birkaç saniyeliğine yerel bellekte, gerisini Redis'te tutmak. Fincan bunu yaptı: kahveci listesi her sunucunun belleğinde 10 saniye, Redis'te 5 dakika tutuldu. Veritabanına giden sorgular saniyede binlerden saniyede birkaç taneye indi.
+
+<Zihin title="kahvecinin tezgâhı, deposu ve toptancısı">
+Barista en çok kullandığı çekirdeği tezgâhın üstündeki kavanozda tutar: elini uzatır, alır. Bu, uygulamanın kendi belleğidir.
+
+Kavanoz boşalınca arkadaki depoya gider. Depo bütün baristaların ortak kullandığı yerdir; birkaç adım uzaktadır ama hâlâ dükkânın içindedir. Bu, dağıtık cache'tir.
+
+Depoda da yoksa toptancıyı arar ve bir gün bekler. Bu, veritabanıdır.
+
+Kavanozun küçük, deponun daha büyük, toptancının sınırsız olması tesadüf değildir. Yakın olan hızlıdır ama az şey sığar; uzak olan yavaştır ama her şey oradadır. Cache tasarımı, neyin hangi rafta duracağına karar vermektir.
+</Zihin>
+
+<Tuzak>
+**Kişiye özel veriyi ortak bir cache'te tutmak.** Fincan bir gün "Profilim" sayfasını CDN'de önbelleğe aldı. Birkaç dakika boyunca bazı kullanıcılar başka birinin profilini gördü. Kişiye özel cevaplar ya hiç ortak cache'e konmamalı (`Cache-Control: private`) ya da cache anahtarı kullanıcıyı da içermelidir.
+
+**Cache'i bir veritabanı gibi görmek.** Cache her an boşalabilir: yeniden başlar, belleği dolar, eski kayıtları siler. Sistem cache boşken de doğru çalışmalı; yalnızca daha yavaş çalışmalıdır. Bir veri yalnızca cache'te duruyorsa, o artık cache değildir.
+</Tuzak>
+
+<KendiniSina soru="Bir cache'in isabet oranı %95'ten %98'e çıktı. Veritabanına giden yük ne kadar değişir?">
+Iska oranı %5'ten %2'ye iner. Veritabanına giden yük 2/5'ine, yani yaklaşık **%60 azalır**. İsabet oranındaki küçük görünen artış, arkadaki sisteme büyük bir rahatlama olarak yansır.
+</KendiniSina>
+
+<KendiniSina soru="Uygulama sunucularının her biri kahveci puanlarını kendi belleğinde 5 dakika tutuyor. Bir kullanıcı puan verdikten sonra sayfayı yeniledi ve eski puanı gördü, bir daha yeniledi ve yeni puanı gördü. Neden?">
+Yenilediği istekler farklı sunuculara gitti. Puanı güncelleyen sunucu kendi cache'ini tazelemişti, diğerinin belleğinde hâlâ eski değer duruyordu. Yerel bellek cache'inde her sunucunun kendi kopyası vardır ve güncellemeler aynı anda yayılmaz. Bu sorun kabul edilemezse puanlar ortak bir dağıtık cache'te tutulmalı ya da yerel cache süresi birkaç saniyeye indirilmeli.
+</KendiniSina>
+
+<KendiniSina soru="Hangi veri cache için iyi bir aday değildir?">
+Her seferinde farklı olan ya da neredeyse hiç tekrar istenmeyen veri: örneğin bir kullanıcının tek seferlik arama sonuçları ya da anlık bakiye gibi her zaman en güncel değerin gösterilmesi gereken bilgiler. Bunları cache'e koymak belleği doldurur, isabet oranını düşürür ve eski veri riskini getirir.
+</KendiniSina>
+
+<Ozet>
+- **Cache**, pahalı bir işin sonucunu hızlı bir yerde saklayıp tekrar kullanmaktır. Değeri **isabet oranına**, daha doğrusu **ıska oranına** bağlıdır.
+- İşe yaraması için aynı şeyin tekrar tekrar istenmesi ve bir süre değişmemesi gerekir.
+- Cache'in durabileceği yerler: **tarayıcı, CDN, reverse proxy, uygulamanın kendi belleği, dağıtık cache, veritabanının önbelleği.** Kullanıcıya yakın olan daha çok işi kurtarır.
+- **Yerel bellek** en hızlısıdır ama her sunucunun kendi kopyası vardır; **dağıtık cache** bir ağ adımı uzaktadır ama herkes aynı veriyi görür. İkisi birlikte kullanılabilir.
+- Kişiye özel veri ortak cache'e konmaz; sistem cache boşken de doğru çalışmalıdır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Cache nedir, ne zaman kullanılır?"**
+
+"Sık istenen ve pahalı hesaplanan bir sonucu bellekte saklayıp sonraki isteklerde oradan vermektir. Aynı veri tekrar tekrar okunuyorsa ve bir süre değişmiyorsa kullanılır. Hem cevap süresini kısaltır hem de veritabanı gibi arkadaki sistemlerin yükünü azaltır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Redis gibi bir dağıtık cache ile uygulamanın kendi belleğindeki cache arasında nasıl seçim yaparsın?"**
+
+"Sunucular arasında aynı verinin görülmesi gerekiyorsa ya da veri büyükse dağıtık cache kullanırım. Çok küçük, çok sık okunan ve birkaç saniye eski olmasında sakınca olmayan veriler için yerel bellek daha hızlıdır ve ağa hiç çıkmaz. Sıklıkla ikisini katmanlı kullanırım: kısa süreli yerel cache, arkasında daha uzun süreli Redis. Yerel cache'in süresini kısa tutarak sunucular arasındaki tutarsızlığın en fazla birkaç saniye sürmesini sağlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemde cache'i nereye koyacağına nasıl karar verirsin?"**
+
+"Önce okuma desenini ölçerim: hangi istekler en sık, hangileri en pahalı, cevaplar ne kadar süre değişmiyor, ne kadarı kişiye özel. Herkese aynı ve uzun süre değişmeyen içerik kullanıcıya en yakın yere, CDN'e ve tarayıcıya gider. Sunucular arası paylaşılan, hesaplanması pahalı sonuçlar dağıtık cache'e. Çok sıcak küçük veriler kısa süreliğine yerel belleğe. Sonra her katman için iki şeyi açıkça belirlerim: veri ne kadar eski olabilir ve cache tamamen boşalırsa arkadaki sistem bu yükü taşıyabilir mi. İkinci sorunun cevabı hayırsa, cache artık bir performans iyileştirmesi değil, sistemin ayakta kalmasının şartı olmuştur; onu da buna göre yedekli ve izlenir hale getiririm."
+</Mulakat>
+
+<Gezinti ders="cache-katmanlari" />

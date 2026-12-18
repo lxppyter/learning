@@ -1,0 +1,155 @@
+export const metadata = {
+  title: "4.6 Consistent hashing",
+  description: "Makine eklenip çıkarıldığında anahtarların yalnızca küçük bir kısmının yer değiştirmesini sağlayan yöntem: hash halkası, sanal düğümler, kopyaların halkada yerleşimi ve nerelerde kullanıldığı.",
+};
+
+<Baslik
+  ders="consistent-hashing"
+  lead="Bir önceki derste basit hash ile bölmenin, tek bir makine eklendiğinde verinin çoğunu yerinden oynattığını gördük. Consistent hashing bu sorunu çözen zarif bir fikirdir ve dağıtık cache'lerden Dynamo tarzı veritabanlarına, load balancer'lara kadar her yerde karşına çıkar."
+/>
+
+<Senaryo>
+Fincan'ın oturum ve sıcak veri cache'i dört Redis sunucusuna yayılmıştı. Hangi anahtarın hangi sunucuda olduğu `hash(anahtar) mod 4` ile hesaplanıyordu.
+
+Bir cuma akşamı yük arttı ve ekip beşinci bir sunucu ekledi. Formül `mod 5` oldu. Birkaç saniye içinde cache'in isabet oranı %95'ten **%20'ye** düştü: anahtarların çoğu artık başka bir sunucuda aranıyordu ve orada yoktu. Bütün okumalar veritabanına aktı ([3.6](/buyume/eviction-ve-invalidation/)). Yükü azaltmak için eklenen sunucu, sistemi çökertmişti.
+</Senaryo>
+
+## Sorun: herkesin yeri değişiyor
+
+`hash mod N` ile her anahtarın yeri N'ye bağlıdır. N değişince, [4.5](/veri-katmani/partitioning-ve-sharding/)'te hesapladığımız gibi anahtarların büyük çoğunluğu başka bir yere düşer. Oysa ideal olan şudur: 4 sunucudan 5'e geçerken yalnızca yeni sunucunun payına düşen **beşte bir** anahtar yer değiştirsin, gerisi olduğu yerde kalsın.
+
+## Fikir: hash halkası
+
+Consistent hashing'de hem **anahtarlar** hem **sunucular** aynı hash fonksiyonundan geçirilir ve aynı sayı aralığına yerleştirilir. Bu aralığın sonu başına bağlanır ve bir **halka** gibi düşünülür (örneğin 0'dan 2³²'ye kadar, sonra yeniden 0).
+
+Kural tek cümledir: **bir anahtar, halkada saat yönünde ilerlerken karşılaştığı ilk sunucuya aittir.**
+
+<Diyagram
+  baslik="Hash halkası"
+  ipucu="saat yönünde ilk sunucu"
+  kutular={[
+    { id: "a", ad: "Sunucu A", alt: "konum 0", tur: "cache", x: 1.5, y: 0 },
+    { id: "k1", ad: "anahtar k1", tur: "istemci", x: 3, y: 0.5 },
+    { id: "b", ad: "Sunucu B", alt: "konum 90", tur: "cache", x: 3, y: 1.5 },
+    { id: "c", ad: "Sunucu C", alt: "konum 180", tur: "cache", x: 1.5, y: 2 },
+    { id: "k2", ad: "anahtar k2", tur: "istemci", x: 0, y: 1.5 },
+    { id: "d", ad: "Sunucu D", alt: "konum 270", tur: "cache", x: 0, y: 0.5 },
+  ]}
+  oklar={[
+    { den: "a", e: "k1", kesikli: true },
+    { den: "k1", e: "b", etiket: "k1 → B" },
+    { den: "b", e: "c", kesikli: true },
+    { den: "c", e: "k2", kesikli: true },
+    { den: "k2", e: "d", etiket: "k2 → D" },
+    { den: "d", e: "a", kesikli: true },
+  ]}
+  aciklama="Halka saat yönünde dönülür: A, B, C, D ve yeniden A. k1 anahtarı A ile B arasına düştüğü için saat yönünde karşılaştığı ilk sunucuya, B'ye aittir. k2 ise C ile D arasındadır ve D'ye aittir."
+/>
+
+Şimdi bir sunucu ekleyelim. Yeni sunucu E, halkada B ile C arasına düşsün:
+
+- B ile E arasındaki anahtarlar artık saat yönünde önce **E**'ye rastlar. Bunlar daha önce C'nindi; şimdi E'ye geçer.
+- **Başka hiçbir anahtarın** yeri değişmez. A'nın, B'nin ve D'nin anahtarları olduğu yerde kalır.
+
+Bir sunucu çıkarıldığında da aynısı geçerlidir: yalnızca o sunucunun anahtarları saat yönündeki bir sonraki sunucuya geçer.
+
+<Hesap title="Ne kadar veri taşınır?">
+1. **mod N ile** 4 sunucudan 5'e geçmek: anahtarların yaklaşık **%80**'i yer değiştirir ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+2. **Consistent hashing ile:** yalnızca yeni sunucunun üstlendiği aralık taşınır. Yük eşit dağılmışsa bu, anahtarların yaklaşık **1/5**'i, yani **%20**'dir.
+3. Senaryoda isabet oranı %95'ten yaklaşık %95 × 0,8 = **%76**'ya düşerdi; %20'ye değil. Veritabanına giden okumalar %5'ten %80'e, yani **16 katına** çıkmak yerine %24'e, yaklaşık **5 katına** çıkardı. Bu da ciddi bir artış; ama sistemi çökerten bir dalga değil ve cache birkaç dakikada yeniden dolar.
+4. 100 sunuculuk bir sistemde bir sunucu eklemek, anahtarların yalnızca yaklaşık **%1**'ini taşır.
+</Hesap>
+
+## Sanal düğümler
+
+Temel fikrin bir sorunu var: sunucular halkaya hash ile yerleştirildiği için aralarındaki mesafeler eşit değildir. Dört sunucudan biri halkanın yarısını kaplayabilir ve yükün yarısını alır. Bir sunucu çıkınca da bütün yükü **tek bir** komşusuna devreder; o komşu da ikiye katlanan yükle çökebilir.
+
+Çözüm: her fiziksel sunucuyu halkaya **birçok kez** yerleştirmek. A sunucusu `A-1`, `A-2`, ... `A-200` adlarıyla 200 farklı noktaya konur. Bunlara **sanal düğüm** (virtual node) denir.
+
+- Her sunucu halkada birçok küçük aralığa sahip olur; bu aralıkların toplamı istatistiksel olarak **eşitlenir**.
+- Bir sunucu çıkınca onun yüzlerce küçük aralığı farklı komşulara dağılır; yük **bütün** sunuculara yayılır.
+- Güçlü bir sunucuya daha çok sanal düğüm vererek ona daha büyük pay ayrılabilir.
+
+<Hesap title="Sanal düğüm sayısı neyi değiştirir?">
+1. 10 sunucu, her biri halkada yalnızca **1** noktada. Sunucuların payları birbirinden çok farklı olabilir: biri %3, başka biri %25.
+2. Her sunucu **100-200** noktada: payların hepsi ortalamanın (%10) birkaç puan yakınına toplanır.
+3. Bedeli: halkanın kendisi büyür. 10 sunucu × 200 = 2.000 nokta. Hangi noktanın hangi sunucuya ait olduğunu tutan bu tablo yine de birkaç kilobayttır ve her istemcide rahatça bellekte durur.
+4. Bir anahtarın sunucusunu bulmak, sıralı 2.000 nokta içinde ikili arama ile en fazla yaklaşık **11** karşılaştırmadır.
+</Hesap>
+
+## Kopyalar halkada
+
+Veritabanlarında her anahtarın birden çok kopyası tutulur ([4.3](/veri-katmani/replikasyon/)). Consistent hashing bunu da doğal olarak çözer: anahtar, saat yönünde karşılaştığı **ilk N farklı fiziksel sunucuda** saklanır. N = 3 ise k1 hem B'de, hem C'de, hem D'de durur. Sanal düğümler kullanılırken aynı fiziksel sunucunun iki sanal düğümü atlanır ki kopyalar gerçekten farklı makinelerde olsun; çoğu zaman farklı **raflarda** ya da veri merkezlerinde olmaları da sağlanır.
+
+Bu düzen Amazon'un Dynamo makalesiyle yaygınlaştı ve Cassandra, Riak ve benzeri sistemlerin temelidir ([8.5](/dagitik-sistemler/dynamo/)).
+
+## Nerelerde kullanılır?
+
+- **Dağıtık cache'ler:** hangi anahtarın hangi cache sunucusunda olduğunu istemci kendisi hesaplar; senaryodaki sorun böyle çözülür.
+- **Lidersiz veritabanları:** hangi düğümlerin bir anahtarın kopyalarını tuttuğunu belirler.
+- **Load balancer'lar:** aynı kullanıcının ya da aynı içeriğin isteklerini hep aynı sunucuya göndermek için ([3.2](/buyume/load-balancer/)); sunucu eklenip çıkarıldığında kullanıcıların çoğunun sunucusu değişmez.
+- **CDN'ler:** bir uç bölgedeki sunucular arasında hangi dosyanın hangi sunucuda önbelleğe alınacağını belirlemek için ([3.7](/buyume/cdn/)).
+
+<Takas title="Basit hash mi, consistent hashing mi, sabit mantıksal parçalar mı?">
+| | hash mod N | Consistent hashing | Çok sayıda sabit parça |
+|---|---|---|---|
+| Sunucu eklenince taşınan | Çoğu anahtar | Yalnızca yeni sunucunun payı | Yalnızca seçilen parçalar |
+| Yük dengesi | İyi | Sanal düğümlerle iyi | Parçaların atanmasına bağlı |
+| Kim karar verir | Formül | Halka, her istemcide hesaplanabilir | Parça → makine tablosu |
+| Tipik kullanım | Sunucu sayısı hiç değişmeyen sistemler | Cache kümeleri, lidersiz veritabanları | Sharding yapılmış ilişkisel veritabanları, Kafka gibi sistemler |
+</Takas>
+
+<Zihin title="yuvarlak masadaki garsonlar">
+Yuvarlak bir salonda masalar duvar boyunca dizili ve garsonlar da duvarın çeşitli noktalarında duruyor. Kural basit: her masaya, saat yönünde ilerlerken ona en yakın garson bakar.
+
+Yeni bir garson işe başlayıp iki garsonun arasına geçtiğinde, yalnızca o aralıktaki birkaç masa ona geçer; salonun geri kalanında kimse garson değiştirmez. Bir garson eve gidince onun masaları bir sonraki garsona geçer. Bu tek garsonu bunaltmasın diye her garson salonda tek bir noktada değil, birçok küçük noktada durur: sanal düğümler. Gidenin masaları böylece bütün salona dağılır.
+</Zihin>
+
+<Tuzak>
+**Sanal düğümsüz consistent hashing.** Temel halka yükü eşit dağıtmaz ve bir sunucu çöktüğünde bütün yükünü tek bir komşuya devreder. O komşu çökerse yük bir sonrakine geçer ve zincirleme çöküş başlar. Sanal düğüm kullan.
+
+**İstemcilerin farklı halkalar görmesi.** Bir istemci yeni sunucuyu biliyor, diğeri bilmiyorsa aynı anahtarı farklı sunucularda ararlar ve aynı veri iki yerde ayrı ayrı yazılabilir. Sunucu listesinin bütün istemcilere tutarlı biçimde dağıtılması gerekir ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+**Sıcak anahtarlar çözüldü sanmak.** Consistent hashing anahtarları sunuculara eşit dağıtır ama tek bir anahtarın kendisi çok popülerse, o anahtar hangi sunucudaysa o sunucu yine ezilir.
+</Tuzak>
+
+<KendiniSina soru="Consistent hashing kullanan 20 sunuculuk bir cache kümesinden bir sunucu çöktü. Anahtarların yaklaşık ne kadarı etkilenir ve sanal düğümler bu durumda neden önemlidir?">
+Yalnızca çöken sunucunun anahtarları, yani yaklaşık **1/20 = %5**'i etkilenir; bunlar halkadaki bir sonraki sunuculara geçer ve ilk okumalarında ıskalar. Sanal düğümler olmasaydı bu %5'in tamamı tek bir komşuya geçer ve onun yükü iki katına çıkardı. Sanal düğümlerle bu yük bütün sunuculara küçük parçalar halinde dağılır.
+</KendiniSina>
+
+<KendiniSina soru="Bir ekip 'consistent hashing kullanıyoruz, o halde yeni sunucu eklemek hiçbir veri taşıması gerektirmez' diyor. Doğru mu?">
+Hayır. Taşıma **azalır** ama sıfır olmaz: yeni sunucunun üstlendiği aralıktaki anahtarlar ona taşınmalıdır. Cache'te bu, o anahtarların bir süre ıskalaması demektir; veritabanında ise o verinin yeni sunucuya gerçekten kopyalanması gerekir. Fark, taşınan miktarın bütün verinin büyük kısmı değil, yalnızca yeni sunucunun payı kadar olmasıdır.
+</KendiniSina>
+
+<KendiniSina soru="Halkada her sunucuya kaç sanal düğüm vereceğine karar verirken neyi tartarsın?">
+Daha çok sanal düğüm yükü daha eşit dağıtır ve bir sunucu çıktığında yükü daha çok sunucuya yayar. Bedeli, halka tablosunun büyümesi ve bazı sistemlerde her sanal düğüm için ayrı tutulan durum bilgisinin (örneğin kopyalama ya da onarım işlerinin) artmasıdır. Genellikle sunucu başına yüz civarında sanal düğüm iyi bir başlangıçtır; güçlü makinelere orantılı olarak daha fazla verilir.
+</KendiniSina>
+
+<Ozet>
+- `hash mod N` ile sunucu sayısı değişince anahtarların çoğu yer değiştirir.
+- **Consistent hashing**'de anahtarlar ve sunucular aynı **halkaya** yerleştirilir; anahtar saat yönünde ilk sunucuya aittir.
+- Sunucu eklenince ya da çıkınca yalnızca o sunucunun **payı** taşınır: N sunucuda yaklaşık 1/N.
+- **Sanal düğümler** her sunucuyu halkaya birçok kez koyar: yük eşitlenir, giden sunucunun yükü herkese dağılır.
+- Kopyalar halkada saat yönündeki **ilk N farklı fiziksel sunucuya** konur.
+- Cache kümeleri, lidersiz veritabanları, load balancer'lar ve CDN'lerde kullanılır. Sıcak anahtar sorununu ise çözmez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Consistent hashing ne işe yarar?"**
+
+"Veriyi sunuculara dağıtırken, sunucu eklendiğinde ya da çıkarıldığında verinin yalnızca küçük bir kısmının yer değiştirmesini sağlar. Basit mod alma yönteminde sunucu sayısı değişince verinin çoğu başka bir sunucuya düşer; consistent hashing'de yalnızca eklenen ya da çıkan sunucunun payı taşınır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Consistent hashing nasıl çalışır, sanal düğümler neden gerekir?"**
+
+"Anahtarlar ve sunucular aynı hash fonksiyonuyla bir halkaya yerleştirilir; her anahtar, halkada saat yönünde ilerlerken karşılaştığı ilk sunucuya aittir. Yeni sunucu yalnızca kendisiyle bir önceki sunucu arasındaki anahtarları devralır. Sanal düğümler gerekir çünkü sunucuların halkadaki yerleri rastgele olduğu için payları eşit olmaz ve bir sunucu çıktığında bütün yükü tek bir komşuya biner. Her sunucuyu halkaya yüzlerce kez koymak payları eşitler ve giden sunucunun yükünü bütün kümeye dağıtır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir dağıtık anahtar-değer deposunda consistent hashing ile kopyaları nasıl yerleştirirsin ve küme değişirken neye dikkat edersin?"**
+
+"Her anahtarı halkada saat yönündeki ilk N farklı fiziksel düğüme yerleştiririm; sanal düğümlerde aynı makineye denk gelenleri atlarım ve mümkünse kopyaları farklı raflara ya da bölgelere dağıtırım. Küme üyeliğini bütün düğümlerin tutarlı gördüğünden emin olmak için ya merkezi bir yapılandırma servisi ya da gossip ile yayılan sürümlü bir halka kullanırım. Düğüm eklerken veriyi önce yeni düğüme kopyalar, kopyalama bitince okumaları ve yazmaları ona yönlendiririm; geçiş sırasında hem eski hem yeni sahibin yazmayı almasını sağlarım. Geçici olarak ulaşılamayan bir düğümün yazmalarını bir komşunun tutup sonra iletmesi ve kopyalar arasındaki farkları arka planda onarmak da bu düzenin bir parçasıdır."
+</Mulakat>
+
+<Gezinti ders="consistent-hashing" />

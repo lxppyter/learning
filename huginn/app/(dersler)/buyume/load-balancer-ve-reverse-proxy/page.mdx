@@ -1,0 +1,131 @@
+export const metadata = {
+  title: "3.3 Load balancer ile reverse proxy farkı",
+  description: "Aynı yazılımın iki rolü: reverse proxy tek bir sunucunun önünde bile anlamlıdır, load balancer birden çok sunucu gerektirir. Bir isteğin geçtiği katmanlar, her katmanın maliyeti ve katmanlar arası zaman aşımı uyumsuzluğu.",
+};
+
+<Baslik
+  ders="load-balancer-ve-reverse-proxy"
+  lead="Nginx'e bazen reverse proxy, bazen load balancer denir; HAProxy için de, Envoy için de. Bu ders kafa karışıklığını gideriyor: ikisi aynı yerde duran ama farklı sorulara cevap veren iki roldür. Sonra bir isteğin sırayla geçtiği katmanları ve bu katmanlar arasında en sık yapılan hatayı anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın ekibine yeni bir geliştirici katıldı. Mimari şemaya baktı ve sordu: "Önde bir yönetilen load balancer var, arkasında her uygulama sunucusunun önünde bir Nginx var. Nginx de load balancer değil mi? Neden iki tane?"
+
+Kimse tam olarak açıklayamadı. Aynı hafta, kullanıcıların küçük bir kısmı rastgele zamanlarda **502 Bad Gateway** hatası almaya başladı. Hatalar ne yoğun saatlere ne belli bir sunucuya bağlıydı. Sorunun kaynağı, kimsenin tam açıklayamadığı o iki katmanın arasındaydı.
+</Senaryo>
+
+## Aynı yazılım, iki rol
+
+[2.5](/ag-ve-api/proxy-ve-reverse-proxy/)'te reverse proxy'yi, [3.2](/buyume/load-balancer/)'de load balancer'ı gördük. Farkı en kolay şu soruyla görürsün: **arkada tek bir sunucu olsaydı, bu parçaya hâlâ ihtiyaç olur muydu?**
+
+- **Reverse proxy** için cevap evettir. Tek bir sunucunun önünde bile TLS'i sonlandırır, cevapları sıkıştırır, statik dosyaları verir, yavaş istemcilerle uygulamanın arasına girer, kötü istekleri durdurur. Sorusu: "Bu istek uygulamaya ulaşmadan önce ne yapılmalı?"
+- **Load balancer** için cevap hayırdır. Tek sunucu varsa dağıtacak bir şey yoktur. Sorusu: "Bu istek **hangi** sunucuya gitmeli?"
+
+Nginx, HAProxy ve Envoy gibi yazılımlar ikisini birden yapabilir. Bir Nginx, `upstream` listesinde birden çok sunucu tanımlandığında hem reverse proxy hem load balancer olur. Bu yüzden isimler karışır. Asıl önemli olan parçanın adı değil, o konumda **hangi işi** yaptığıdır.
+
+<Zihin title="otelin resepsiyonu">
+Bir otelin resepsiyonunu düşün. Tek odalı bir pansiyonda bile resepsiyon işe yarar: kimliğini kontrol eder, valizini alır, anahtarını verir, gece gelen gürültücü misafiri kapıdan çevirir. Bu, reverse proxy'nin işidir.
+
+Otel büyüyünce resepsiyonun bir işi daha olur: gelen misafiri boş olan odaya yerleştirmek. Bu, load balancer'ın işidir. Aynı masada, aynı kişi tarafından yapılabilir; ama ikisi ayrı işlerdir. İlki odanın kapısında ne olacağını, ikincisi hangi kapıya gidileceğini belirler.
+</Zihin>
+
+## Bir isteğin geçtiği katmanlar
+
+Orta büyüklükte bir sistemde bir isteğin yolu çoğunlukla şöyledir:
+
+<Diyagram
+  baslik="İsteğin yolu"
+  ipucu="her katmanın bir sorusu var"
+  kutular={[
+    { id: "kullanici", ad: "Kullanıcı", tur: "istemci", x: 0, y: 0 },
+    { id: "cdn", ad: "CDN", alt: "en yakın uç", tur: "cache", x: 1, y: 0 },
+    { id: "lb", ad: "Load balancer", alt: "hangi sunucu?", tur: "sunucu", x: 2, y: 0 },
+    { id: "rp", ad: "Reverse proxy", alt: "TLS, sıkıştırma", tur: "sunucu", x: 2, y: 1 },
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 1, y: 1 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "cdn" },
+    { den: "cdn", e: "lb", etiket: "ıskada" },
+    { den: "lb", e: "rp" },
+    { den: "rp", e: "app" },
+  ]}
+  aciklama="CDN önbellekteki cevabı hemen verir, yoksa isteği veri merkezine iletir. Load balancer sunucuyu seçer. Her sunucunun önündeki reverse proxy isteği uygulamaya hazırlar. Küçük sistemlerde bu katmanlardan bazıları tek bir parçada birleşir."
+/>
+
+Her katman, bir ağ adımı daha demektir. Bu kadar katman sistemi yavaşlatmaz mı?
+
+<Hesap title="Bir katman ne kadar gecikme ekler?">
+1. [1.4](/temeller/gecikme-sayilari/)'ten: aynı veri merkezi içinde bir gidiş dönüş yaklaşık **0,5 ms**.
+2. Load balancer ve reverse proxy, veri merkezi içinde iki ek adım: kabaca **1 ms**, üstüne kendi işlem süreleri, toplam **1–2 ms**.
+3. Kullanıcı ile veri merkezi arasındaki gidiş dönüş ise İstanbul'dan Frankfurt'a yaklaşık **40 ms**; telefonun mobil ağında daha fazla.
+4. İç katmanlar toplam sürenin yalnızca **%2–5'ini** oluşturur. Buna karşılık CDN, önbellekteki bir cevapta o 40 ms'nin çoğunu tamamen ortadan kaldırır.
+5. Sonuç: doğru yerdeki bir katman gecikmeyi **azaltır**; iç katmanların maliyeti genellikle önemsizdir. Ama her katman, bir sonraki bölümde göreceğimiz gibi, ayarları uyumlu olması gereken bir parça daha demektir.
+</Hesap>
+
+## Katmanlar arası zaman aşımı
+
+Senaryodaki 502 hatalarının sebebi şuydu:
+
+- Uygulama sunucusundaki Nginx, load balancer'la arasındaki bağlantıları boşta **5 saniye** açık tutuyor, sonra kapatıyordu.
+- Load balancer ise aynı bağlantıyı tekrar kullanmak için **60 saniye** açık tutmayı bekliyordu.
+
+Bir bağlantı 5 saniye boşta kalınca Nginx onu kapattı. Load balancer bunu tam o anda fark etmedi ve bir sonraki isteği o kapanmış bağlantıdan göndermeye çalıştı. İstek başarısız oldu, kullanıcı 502 gördü. Ne yoğunluğa ne belli bir sunucuya bağlıydı; yalnızca bir bağlantının tam kapanırken kullanılmasına bağlıydı. Bu yüzden rastgele görünüyordu.
+
+Kural basittir: **arkadaki katmanın boşta bekleme süresi, öndekinden uzun olmalıdır.** Böylece bağlantıyı her zaman önce öndeki katman kapatır ve kapanmış bir bağlantıdan istek gönderilmez.
+
+Aynı mantık isteklerin kendi zaman aşımları için de geçerlidir, ama tersinden: dışarıdan içeriye doğru her katmanın "bir isteği en fazla ne kadar bekleyeceğim" süresi, arkasındakinden **biraz uzun** olmalıdır. Load balancer 30 saniye bekliyor ama uygulama bir isteğe 45 saniye harcayabiliyorsa, load balancer pes edip kullanıcıya hata döndükten sonra uygulama boşuna çalışmaya devam eder.
+
+<Takas title="Katmanları ayırmak mı, birleştirmek mi?">
+| | Ayrı load balancer ve reverse proxy | Tek parçada birleşik |
+|---|---|---|
+| Kazanırsın | Her katman kendi işine göre ölçeklenir; yönetilen load balancer'ın yedekliliğinden yararlanırsın; sunucuya özel ayarlar sunucunun yanında kalır | Daha az parça, daha az ağ adımı, daha az uyumlu tutulacak ayar |
+| Kaybedersin | İki katmanın zaman aşımları, başlıkları ve kayıtları birbirine uymalı | Tek parçanın yükü ve tek hata noktası olma riski |
+| Uygun yer | Çok sayıda sunucu ve servis, büyük trafik | Küçük ve orta sistemler, birkaç sunucu |
+</Takas>
+
+<Tuzak>
+**Her katmanda aynı işi tekrar yapmak.** TLS'i hem load balancer'da hem reverse proxy'de çözmek, sıkıştırmayı iki yerde birden yapmak işlemciyi boşa harcar; aynı başlığın iki katman tarafından eklenmesi de karışıklık yaratır. Her işin tek bir sahibi olmalı.
+
+**Gerçek istemci adresini kaybetmek.** Her katman bir öncekinin adresini görür. Uygulamanın kullanıcının gerçek IP adresini bilmesi için öndeki katmanların bunu bir başlıkla (`X-Forwarded-For` gibi) iletmesi ve uygulamanın yalnızca güvendiği katmanlardan gelen başlığa inanması gerekir ([2.5](/ag-ve-api/proxy-ve-reverse-proxy/)).
+</Tuzak>
+
+<KendiniSina soru="Fincan'ın tek bir uygulama sunucusu var. Önüne Nginx koymanın bir anlamı var mı?">
+Var. Tek sunucuda bile Nginx TLS'i sonlandırır, cevapları sıkıştırır, statik dosyaları uygulamaya uğramadan verir, yavaş bağlantılı istemcileri tamponlayarak uygulamanın iş parçacıklarını meşgul etmelerini önler ve kötü istekleri kapıda durdurur. Burada load balancer rolü yoktur ama reverse proxy rolü tam olarak işe yarar.
+</KendiniSina>
+
+<KendiniSina soru="Load balancer'ın boşta bağlantı süresi 60 saniye, arkadaki Nginx'inki 75 saniye. Bu ayar doğru mu?">
+Evet. Arkadaki Nginx bağlantıyı öndekinden daha uzun açık tutuyor; bu yüzden boşta kalan bir bağlantıyı her zaman önce load balancer kapatır. Load balancer kendi kapattığı bir bağlantıdan istek göndermeye çalışmaz. Tersi olsaydı, Nginx'in sessizce kapattığı bağlantılardan gönderilen istekler ara sıra 502 ile sonuçlanırdı.
+</KendiniSina>
+
+<KendiniSina soru="Bir istek dört katmandan geçiyor ve her katman 1 ms ekliyor. Bu, kullanıcı için önemli bir gecikme mi?">
+Genellikle hayır. Toplam 4 ms, kullanıcı ile veri merkezi arasındaki onlarca milisaniyelik ağ gecikmesinin ve uygulamanın kendi işinin yanında küçük kalır. Asıl kazanç ya da kayıp, CDN gibi kullanıcıya yakın katmanlardan ve uygulamanın kendisinden gelir. Ama katmanların her biri ayrı bir zaman aşımı ve ayar kümesi demektir; asıl maliyet karmaşıklıktır.
+</KendiniSina>
+
+<Ozet>
+- **Reverse proxy** "istek uygulamaya ulaşmadan önce ne yapılmalı?" sorusunu cevaplar ve tek sunucunun önünde bile anlamlıdır.
+- **Load balancer** "istek hangi sunucuya gitmeli?" sorusunu cevaplar ve birden çok sunucu gerektirir.
+- Nginx, HAProxy ve Envoy gibi yazılımlar iki rolü birden yapabilir; önemli olan konumdaki işin ne olduğudur.
+- Tipik yol: **CDN → load balancer → reverse proxy → uygulama**. İç katmanlar birkaç milisaniye ekler; asıl maliyet uyumlu tutulması gereken ayarlardır.
+- **Boşta bağlantı süresi:** arkadaki katman öndekinden uzun tutmalı. **İstek zaman aşımı:** öndeki katman arkadakinden biraz uzun beklemeli.
+- Her işin tek bir sahibi olsun; gerçek istemci adresi katmanlar boyunca doğru taşınsın.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Reverse proxy ile load balancer arasındaki fark nedir?"**
+
+"Reverse proxy sunucuların önünde durup isteklerle onlar adına ilgilenir: TLS'i çözer, sıkıştırır, önbellekten cevap verir, kötü istekleri durdurur. Tek bir sunucu için bile kullanılır. Load balancer ise istekleri birden çok sunucu arasında dağıtır. Nginx gibi yazılımlar ikisini birden yapabildiği için isimler sık karışır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Arada sırada, rastgele 502 hataları alıyorsunuz. Nereden başlarsın?"**
+
+"Önce 502'yi kimin döndüğünü bulurum; yani hangi katmanın arkasındakinden cevap alamadığını. Kayıtlarda hatanın 'bağlantı kapandı' türünden mi, 'zaman aşımı' türünden mi olduğuna bakarım. Rastgele ve yükten bağımsızsa ilk şüphem katmanlar arasındaki boşta bağlantı süreleridir: arkadaki katman bağlantıyı öndekinden önce kapatıyorsa, öndeki ara sıra kapanmış bir bağlantıyı kullanmaya çalışır. Arkadakinin süresini öndekinden uzun yaparım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çok katmanlı bir istek yolunda zaman aşımlarını nasıl belirlersin?"**
+
+"İçeriden dışarıya doğru bir bütçe gibi düşünürüm. En içteki işin, örneğin veritabanı sorgusunun, bir üst sınırı vardır; uygulamanın zaman aşımı bunun üzerine kendi işini ve yeniden denemelerini ekler; her dış katman da arkasındakinin süresini biraz aşacak şekilde ayarlanır. Böylece bir istek pes edildikten sonra içeride boşuna çalışmaz. Dış katman zaten vazgeçtiyse iç katmanın da durması için isteğe kalan süreyi bir başlıkla taşırım. Boşta bağlantı sürelerini ise tersine ayarlarım: arkadaki öndekinden uzun. Bütün bu değerleri tek bir yerde belgeler ve değişiklikleri birlikte incelerim; çünkü bu hatalar tek bir katmana bakarak görülmez."
+</Mulakat>
+
+<Gezinti ders="load-balancer-ve-reverse-proxy" />

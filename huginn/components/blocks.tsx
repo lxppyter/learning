@@ -13,20 +13,24 @@ function Box({
   label: ReactNode;
   title?: string;
   icon: string;
-  tone: "signal" | "pale" | "amber" | "green";
+  tone: "signal" | "pale" | "red" | "blue" | "green" | "purple";
   children: ReactNode;
 }) {
   const tones = {
     signal: "border-signal/45 bg-tint",
     pale: "border-rule bg-raised",
-    amber: "border-tk-qident/33 bg-tk-qident/4",
+    red: "border-danger/40 bg-danger/5",
+    blue: "border-kutu-mavi/45 bg-kutu-mavi/6",
     green: "border-tk-string/33 bg-tk-string/4",
+    purple: "border-kutu-mor/45 bg-kutu-mor/6",
   } as const;
   const labelTone = {
     signal: "text-signal",
     pale: "text-muted",
-    amber: "text-tk-qident",
+    red: "text-danger",
+    blue: "text-kutu-mavi",
     green: "text-tk-string",
+    purple: "text-kutu-mor",
   } as const;
   return (
     <aside className={`my-8 rounded-lg border p-5 ${tones[tone]}`}>
@@ -50,7 +54,7 @@ export const Senaryo = ({ children }: { children: ReactNode }) => (
 
 /** An analogy or picture to hold in your head. */
 export const Zihin = ({ children, title }: { children: ReactNode; title?: string }) => (
-  <Box label="Zihnindeki resim" title={title} icon="◎" tone="green">
+  <Box label="Zihnindeki resim" title={title} icon="◎" tone="purple">
     {children}
   </Box>
 );
@@ -64,7 +68,7 @@ export const NedenOnemli = ({ children }: { children: ReactNode }) => (
 
 /** A trade-off: what you gain, what you give, when you choose it (usually a table). */
 export const Takas = ({ children, title }: { children: ReactNode; title?: string }) => (
-  <Box label="Takas" title={title} icon="⇄" tone="signal">
+  <Box label="Takas" title={title} icon="⇄" tone="blue">
     {children}
   </Box>
 );
@@ -78,7 +82,7 @@ export const Hesap = ({ children, title }: { children: ReactNode; title?: string
 
 /** A common mistake. */
 export const Tuzak = ({ children }: { children: ReactNode }) => (
-  <Box label="Tuzak" icon="⚠" tone="amber">
+  <Box label="Tuzak" icon="⚠" tone="red">
     {children}
   </Box>
 );

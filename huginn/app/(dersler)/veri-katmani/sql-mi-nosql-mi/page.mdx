@@ -1,0 +1,159 @@
+export const metadata = {
+  title: "4.8 SQL mi NoSQL mi?",
+  description: "Veritabanı seçerken sorulacak sorular: verinin ilişkileri, işlem ihtiyacı, erişim kalıpları, gerçek ölçek ve ekibin işletme gücü. Hangi işaretler ilişkisel veritabanını, hangileri NoSQL'i gösterir; aradaki çizgiyi bulanıklaştıran dağıtık SQL.",
+};
+
+<Baslik
+  ders="sql-mi-nosql-mi"
+  lead="Bu soru mülakatlarda neredeyse her tasarımda bir noktada gelir ve en kötü cevap bir ürün adıdır. İyi cevap birkaç soruyla başlar: veri neye benziyor, nasıl okunup yazılıyor, ne kadar büyük ve yanlış olursa ne olur? Bu ders o soruları ve cevaplarının seni nereye götürdüğünü anlatıyor."
+/>
+
+<Senaryo>
+Fincan yeni bir ürün başlatıyordu: **çekirdek aboneliği**. Kullanıcılar her ay evlerine kahve çekirdeği gelmesi için abone olacak; ödemeler, adresler, kargo takibi ve kahvecilerle hesaplaşma olacaktı. İlk yıl için beklenen: **50.000** abone.
+
+Ekibe yeni katılan bir mühendis, önceki şirketindeki deneyimle hemen bir NoSQL veritabanı önerdi: "Sonsuza kadar ölçeklenir, şema derdi yok." Ekipteki bir başkası ise "biz hep PostgreSQL kullandık" dedi.
+
+Ayşe ikisine de aynı soruyu sordu: "Bu üründe yanlış olursa en çok neye üzülürüz?"
+</Senaryo>
+
+## Önce sorular
+
+Bir veritabanı seçerken ürün adlarıyla değil, şu sorularla başla:
+
+1. **Veri birbirine ne kadar bağlı?** Abonelik, kullanıcı, adres, ödeme, sipariş ve kahveci birbirine işaret eden ve birlikte sorgulanan varlıklar mı; yoksa her kayıt kendi başına mı okunuyor?
+2. **Tutarlılık ve işlem ne kadar önemli?** Bir ödemenin iki kez çekilmesi ya da bir aboneliğin kaybolması kabul edilebilir mi? Birkaç kaydı birlikte "ya hepsi ya hiçbiri" güncellemek gerekiyor mu ([4.1](/veri-katmani/acid-ve-izolasyon/))?
+3. **Erişim kalıpları belli mi?** Hangi sorguların sorulacağını bugünden biliyor musun, yoksa ürün ekibi her ay yeni bir rapor, yeni bir filtre isteyecek mi?
+4. **Gerçek ölçek ne?** Saniyede kaç yazma, kaç okuma, kaç terabayt? Bugün değil, **iki-üç yıl** sonra.
+5. **Ekip neyi işletebilir?** Yedekleme, izleme, sürüm yükseltme, sorun gidermede kim neyi biliyor?
+
+<Diyagram
+  baslik="Kaba bir karar yolu"
+  ipucu="ürün adı değil, sorular"
+  kutular={[
+    { id: "q1", ad: "İlişki ve işlem", alt: "kritik mi?", tur: "istemci", x: 0, y: 1 },
+    { id: "q2", ad: "Tek lider", alt: "yıllarca yeter mi?", tur: "istemci", x: 1.5, y: 0 },
+    { id: "q3", ad: "Basit erişim", alt: "ve dev hacim mi?", tur: "istemci", x: 1.5, y: 2 },
+    { id: "dsql", ad: "Dağıtık SQL", alt: "ya da sharding", tur: "veri", x: 3, y: 0 },
+    { id: "sql", ad: "İlişkisel", alt: "varsayılan seçim", tur: "veri", x: 3, y: 1 },
+    { id: "nosql", ad: "Uygun NoSQL", alt: "ailesi", tur: "veri", x: 3, y: 2 },
+  ]}
+  oklar={[
+    { den: "q1", e: "q2", etiket: "evet" },
+    { den: "q1", e: "q3", etiket: "hayır" },
+    { den: "q2", e: "sql", etiket: "evet" },
+    { den: "q2", e: "dsql", etiket: "hayır" },
+    { den: "q3", e: "nosql", etiket: "evet" },
+    { den: "q3", e: "sql", etiket: "hayır" },
+  ]}
+  vurgu={["sql"]}
+  aciklama="Yolların çoğu ilişkisel veritabanına çıkar. NoSQL'e götüren yol, verinin basit erişimli ve çok büyük olduğu durumlardır; ilişkiler kritik ve ölçek tek makineyi aşacaksa dağıtık bir SQL veritabanı ya da bölünmüş bir ilişkisel düzen gündeme gelir."
+/>
+
+## İlişkisel veritabanını gösteren işaretler
+
+- Veri **yapılandırılmış** ve varlıklar arasında çok **ilişki** var.
+- **İşlemler** ve kısıtlar gerekiyor: ödemeler, stok, bakiye, rezervasyon.
+- Sorgular önceden tam bilinmiyor; **esnek sorgu** ve join gerekiyor. Ürün ekibi yarın "son 3 ayda iki kez aboneliğini dondurup sonra yükselten kullanıcılar" diye sorabilir.
+- Ölçek, iyi ayarlanmış tek bir lider ve birkaç okuma kopyasıyla ([4.3](/veri-katmani/replikasyon/)) **yıllarca** karşılanabilir.
+- Olgun araçlar, yaygın bilgi, kolay işe alım.
+
+## NoSQL'i gösteren işaretler
+
+- Veri **yarı yapılandırılmış** ya da yapısı kayıttan kayda değişiyor.
+- Erişim kalıbı **basit ve belli**: çoğunlukla bir anahtarla oku ya da yaz; join yok.
+- Hacim çok büyük: **terabaytlarca** veri, saniyede **on binlerce-yüz binlerce** yazma.
+- Kayıtlar çoğunlukla **eklenir**, nadiren güncellenir: tıklama akışları, etkinlik kayıtları, metrikler, sensör verileri.
+- Sıfıra yakın gecikmeyle okunan geçici veri: oturumlar, cache, liderlik tabloları.
+- Çok bölgeli, her bölgede yazma kabul eden ve bunun için biraz eski veriye razı olan bir düzen.
+
+<Hesap title="Çekirdek aboneliği tek veritabanına sığar mı?">
+1. İyimser senaryo: üç yıl sonra **1 milyon** abone.
+2. Her abonelik ayda bir sipariş: ayda 1 milyon, yılda 12 milyon sipariş. Her siparişe bağlı ödeme, kargo olayları ve satırlarla birlikte kabaca **2 KB**: yılda yaklaşık **24 GB**.
+3. Yazma hızı: ayda 1 milyon sipariş ve ona bağlı olaylar, ortalama saniyede **birkaç** yazma; ay başındaki toplu yenilemelerde belki saniyede **birkaç yüz**.
+4. Tek bir orta boy ilişkisel veritabanı saniyede binlerce yazmayı ve yüzlerce gigabaytı rahatça taşır.
+5. Sonuç: ölçek, NoSQL seçmek için bir sebep değil. Seçimi belirleyecek olan ödemeler ve abonelikler arasındaki **ilişkiler ve işlemler**; bunlar ilişkisel modeli gösteriyor.
+</Hesap>
+
+Fincan çekirdek aboneliği için PostgreSQL'i seçti. Aynı ürünün **kargo takip olayları** ise (kargo firmalarından gelen, her paket için onlarca "şu şubeden geçti" kaydı) zamanla büyüyecek, hiç güncellenmeyecek ve hep "bu paketin olayları" diye okunacaktı. O kısım için ileride geniş sütunlu bir depo düşünülebilirdi ([4.7](/veri-katmani/nosql-turleri/)); ama ilk gün aynı veritabanında ayrı bir tablo yeterliydi.
+
+## Çizgi bulanıklaşıyor
+
+Bugün bu soru eskisi kadar keskin değil:
+
+- **İlişkisel veritabanları esnekleşti.** PostgreSQL ve MySQL, JSON sütunlarını indeksleyip sorgulayabilir. Yapısı değişen bir alan için ayrı bir doküman veritabanına gerek kalmayabilir.
+- **NoSQL veritabanları işlem ekledi.** Birçok doküman ve anahtar-değer veritabanı artık sınırlı çoklu kayıt işlemleri ve ayarlanabilir tutarlılık sunuyor.
+- **Dağıtık SQL** (NewSQL): Google Spanner, CockroachDB, YugabyteDB gibi sistemler SQL'i, işlemleri ve yatay ölçeklenmeyi birlikte sunar ([8.9](/dagitik-sistemler/dagitik-islemler/)). Bedeli, her yazmanın birden çok makinenin uzlaşmasını beklemesi ve daha karmaşık bir işletmedir.
+
+Bu yüzden asıl soru "SQL mi NoSQL mi" değil, "bu iş yükünün **en kritik** ihtiyacı ne ve hangi sistem onu en az bedelle karşılıyor?" sorusudur.
+
+## Birden çok veritabanı
+
+Büyük sistemler çoğu zaman tek bir veritabanı kullanmaz: siparişler ilişkisel veritabanında, oturumlar anahtar-değer deposunda, arama bir arama motorunda, etkinlik kayıtları geniş sütunlu bir depoda. Buna **polyglot persistence** (çok dilli kalıcılık) denir.
+
+Kural: **bir asıl kaynak** seç, diğerlerini ondan beslenen türetilmiş kopyalar olarak kur ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)). Ve her yeni sistemi, mevcut olanın ölçülmüş bir ihtiyacı karşılayamadığı gün ekle.
+
+<Takas title="SQL ve NoSQL, kaba bir karşılaştırma">
+| | İlişkisel (SQL) | NoSQL (aileye göre değişir) |
+|---|---|---|
+| Veri modeli | Tablolar, sabit şema, ilişkiler | Anahtar-değer, doküman, geniş sütun, graf |
+| Sorgu esnekliği | Çok yüksek: join, toplama, her yönde filtre | Erişim kalıbına bağlı; çoğu zaman sınırlı |
+| İşlemler | Güçlü, çoklu tablo | Çoğu zaman tek kayıt ya da sınırlı |
+| Yatay ölçeklenme | Okuma kolay; yazma için sharding ya da dağıtık SQL | Çoğu baştan bunun için tasarlanmış |
+| Şema değişikliği | Planlı geçişlerle | Kolay görünür; yükü koda taşınır |
+| Varsayılan seçim mi? | **Evet**, aksini gösteren bir sebep yoksa | Belirli bir iş yükü için, gerekçesiyle |
+</Takas>
+
+<Zihin title="şef bıçağı ve özel aletler">
+Bir mutfakta en çok kullanılan alet şef bıçağıdır: doğrar, dilimler, ezer, kıyar. Her işi çok iyi yapar ve herkes kullanmayı bilir. İlişkisel veritabanı budur.
+
+İstiridye bıçağı, mandolin, balık pensi ise tek bir işi şef bıçağından çok daha iyi yapar; ama o iş dışında neredeyse işe yaramaz ve her birinin bakımı, yeri ve kullanmayı bilen birini gerektirir. NoSQL aileleri bunlardır. İyi bir mutfak şef bıçağıyla başlar ve özel aletleri, o işi her gün yaptığı anlaşıldığında alır.
+</Zihin>
+
+<Tuzak>
+**Popülerliğe ya da özgeçmişe göre seçmek.** "Büyük şirketler kullanıyor" bir gerekçe değildir; o şirketlerin ölçeği ve sorunları seninkiyle aynı değildir. Gerekçe, iş yükünün ölçülmüş ihtiyacı olmalıdır.
+
+**"NoSQL ölçeklenir, SQL ölçeklenmez" demek.** İlişkisel veritabanları okumada kopyalarla, yazmada sharding ya da dağıtık SQL ile ölçeklenir. NoSQL'in ölçeklenmesi de bedava değildir: modelleme sorgudan başlar, join ve işlemler kaybolur.
+
+**Sonradan değiştiririz diye düşünmek.** Veritabanı değiştirmek, bir sistemde yapılabilecek en pahalı işlerden biridir: veri taşınır, kod yeniden yazılır, iki sistem bir süre yan yana çalışır. İlk seçim kalıcı olacakmış gibi yapılmalıdır.
+</Tuzak>
+
+<KendiniSina soru="Bir bankanın hesap hareketleri sistemi için doküman veritabanı öneriliyor, gerekçe 'her hesabın hareketleri tek dokümanda dursun, hızlı okunsun'. Ne düşünürsün?">
+Para aktarımları iki hesabı birlikte ve kesin tutarlılıkla güncellemeyi gerektirir; bakiye kuralları ve denetim için esnek sorgular gerekir. Bu, ilişkisel bir veritabanını ve güçlü işlemleri gösterir. Ayrıca bir hesabın bütün hareketlerini tek dokümanda tutmak, doküman sınırsız büyüyeceği için kötü bir modeldir. Hızlı okuma ihtiyacı indekslerle ve gerekirse cache ile karşılanır.
+</KendiniSina>
+
+<KendiniSina soru="Bir reklam şirketi saniyede 300.000 tıklama kaydı topluyor ve bunları yalnızca reklama ve saate göre toplu olarak okuyor. Kayıtlar hiç güncellenmiyor. Hangi yöne gidersin?">
+NoSQL tarafına, özellikle geniş sütunlu bir depoya ya da bir akış sistemi ile sütun tabanlı bir analiz veritabanına. Yazma hızı tek bir ilişkisel liderin taşıyabileceğinin çok üstünde, kayıtlar yalnızca ekleniyor, ilişkiler ve çoklu kayıt işlemleri yok ve erişim kalıbı belli. Okumalar toplu olduğu için kayıtları akış halinde ön toplayıp sonuçları ayrı bir yerde tutmayı da düşünürüm ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+</KendiniSina>
+
+<KendiniSina soru="Mülakatta 'hangi veritabanını kullanırsın?' diye soruldu. Cevaba nasıl başlarsın?">
+Ürün adıyla değil, iş yükünü tarif ederek: verinin varlıkları ve ilişkileri, en sık okuma ve yazma kalıpları, tutarlılık gereksinimi ve kabaca hesaplanmış hacim. Sonra bu özelliklerin hangi veritabanı türünü gösterdiğini ve neyi feda ettiğini söylerim. Gerekirse sistemin farklı parçaları için farklı türler önerir, her birinin gerekçesini veririm.
+</KendiniSina>
+
+<Ozet>
+- Ürün adlarıyla değil, sorularla başla: **ilişkiler, işlemler, erişim kalıpları, gerçek ölçek, ekip.**
+- İlişkili veri, işlem ihtiyacı ve esnek sorgular **ilişkisel** veritabanını gösterir. Aksini gösteren bir sebep yoksa varsayılan seçim budur.
+- Basit erişimli, çok büyük, çoğunlukla eklenen ya da yapısı değişken veri **NoSQL** ailelerini gösterir.
+- Çizgi bulanıklaşıyor: ilişkisel veritabanlarında JSON, NoSQL'de işlemler, ikisini birleştiren **dağıtık SQL**.
+- Birden çok veritabanı kullanılacaksa **tek bir asıl kaynak** seç, diğerlerini ondan türet.
+- Veritabanı değiştirmek çok pahalıdır; ilk seçimi gerekçesiyle yap.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"SQL ile NoSQL veritabanları arasındaki temel farklar nelerdir?"**
+
+"SQL veritabanları veriyi sabit şemalı tablolarda tutar, tablolar arası ilişkileri ve join'leri, güçlü işlemleri destekler. NoSQL veritabanları anahtar-değer, doküman, geniş sütunlu ve graf gibi farklı modeller kullanır; genellikle şema esnektir ve yatay ölçeklenmek için tasarlanmışlardır, ama join ve çoklu kayıt işlemleri sınırlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir e-ticaret sitesi için veritabanı seçer misin?"**
+
+"Sipariş, ödeme, stok ve kullanıcılar için ilişkisel bir veritabanı seçerim, çünkü bunlar birbirine bağlı ve stok ile ödemede işlemler kritik. Ürün kataloğu çok farklı yapıda ürünler içeriyorsa JSON sütunları ya da bir doküman deposu düşünürüm; ürün araması için ilişkisel veritabanından beslenen bir arama motoru kullanırım. Sepet ve oturumlar için anahtar-değer deposu, kullanıcı tıklama kayıtları için de yazma ağırlıklı bir depo uygun olur. Başlangıçta çoğunu tek bir ilişkisel veritabanında tutar, ihtiyaç ölçüldükçe ayırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ne zaman dağıtık bir SQL veritabanı seçersin, ne zaman bölünmüş bir ilişkisel veritabanı ya da NoSQL?"**
+
+"Veri ilişkisel ve işlemler kritikse, ama yazma hacmi ya da çok bölgeli çalışma tek bir liderin sınırını aşıyorsa dağıtık SQL'i düşünürüm; uygulama tarafında sharding mantığı ve parçalar arası işlem yazmaktan kurtarır. Bedelini bilirim: her yazma birden çok düğümün uzlaşmasını bekler, gecikme artar, işletmesi ve maliyeti yüksektir. Erişim kalıpları tek bir anahtar etrafında toplanıyorsa ve parçalar arası işlem nadirse, kendi ilişkisel veritabanımı müşteri ya da kiracı anahtarına göre bölmek daha basit ve ucuz olabilir. İş yükü join ve işlem gerektirmiyor, hacim çok büyük ve kalıplar sabitse NoSQL en düşük maliyetli yoldur. Kararı yük testi ve maliyet hesabıyla doğrularım."
+</Mulakat>
+
+<Gezinti ders="sql-mi-nosql-mi" />

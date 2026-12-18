@@ -1,0 +1,180 @@
+export const metadata = {
+  title: "5.4 Change data capture ve event sourcing",
+  description: "Veritabanındaki değişiklikleri diğer sistemlere güvenilir biçimde taşımak (change data capture) ve durumu değil olayları kalıcı kaynak yapmak (event sourcing): çift yazma sorunu, değişiklik günlüğünü okumak, olaylardan durum kurmak, okuma modelleri ve bedelleri.",
+};
+
+<Baslik
+  ders="cdc-ve-event-sourcing"
+  lead="Aynı veri bir sistemde değil birçok sistemde yaşar: veritabanında, cache'te, arama motorunda, raporlarda. Hepsini güncel tutmanın en güvenilir yolu, değişiklikleri tek bir kaynaktan, sırasıyla akıtmaktır. Bu ders bunun iki yolunu anlatıyor: veritabanının değişiklik günlüğünü okumak ve değişikliklerin kendisini asıl kayıt yapmak."
+/>
+
+<Senaryo>
+Fincan'ın arama sayfası bir arama motorundan besleniyordu. Bir kahveci kapandığında uygulama hem veritabanını hem arama motorunu güncelliyordu. Bir gün arama motoru birkaç dakika cevap vermedi; o sırada kapanan **yüzlerce** kahveci aramada çıkmaya devam etti. Müşteriler kapalı dükkânlara sipariş vermeye çalıştı.
+
+Aynı hafta muhasebeden bir soru geldi: "Bu kullanıcının cüzdan bakiyesi geçen salı neden 340 TL görünüyordu?" Veritabanında yalnızca **bugünkü** bakiye vardı. Bakiyenin geçmişte nasıl değiştiğini gösteren hiçbir kayıt yoktu.
+</Senaryo>
+
+## Çift yazma sorunu
+
+Uygulamanın aynı değişikliği iki sisteme ayrı ayrı yazmasına **çift yazma** (dual write) denir. Senaryodaki hata onun kaçınılmaz sonucudur:
+
+- İki yazmadan biri başarısız olabilir: veritabanı güncellenir, arama motoru güncellenmez.
+- İki eşzamanlı güncelleme iki sisteme **farklı sırada** ulaşabilir: veritabanında son değer A, arama motorunda B kalır ([3.5](/buyume/cache-stratejileri/)'teki yarışın aynısı).
+- Her yeni sistem, değişikliği yapan her kod yoluna bir yazma daha eklemeyi gerektirir. Biri unutulur.
+
+Çözüm, değişikliği yalnızca **tek bir yere** yazmak ve diğer sistemleri o yerden, aynı sırayla beslemektir.
+
+## Change data capture
+
+Her veritabanı, yaptığı her değişikliği zaten sırayla bir günlüğe yazar: çökmeden kurtulmak ve takipçilere kopyalamak için ([4.1](/veri-katmani/acid-ve-izolasyon/), [4.3](/veri-katmani/replikasyon/)). **Change data capture** (CDC, değişiklik yakalama), bu günlüğü bir takipçi gibi okuyup her satır değişikliğini bir olay olarak yayınlamaktır: "kahveciler tablosunda 42 numaralı satırın `durum` alanı `açık`'tan `kapalı`'ya değişti".
+
+<Diyagram
+  baslik="[Change data capture]"
+  ipucu="tek kaynak, aynı sıra"
+  kutular={[
+    { id: "app", ad: "Uygulama", alt: "yalnızca buraya yazar", tur: "sunucu", x: 0, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "değişiklik günlüğü", tur: "veri", x: 1, y: 0 },
+    { id: "cdc", ad: "CDC okuyucu", tur: "sunucu", x: 2, y: 0 },
+    { id: "konu", ad: "Olay akışı", tur: "kuyruk", x: 2, y: 1.2 },
+    { id: "arama", ad: "Arama motoru", tur: "veri", x: 3, y: 0.2 },
+    { id: "cache", ad: "Cache temizliği", tur: "cache", x: 3, y: 1.2 },
+    { id: "rapor", ad: "Raporlar", tur: "veri", x: 3, y: 2.2 },
+  ]}
+  oklar={[
+    { den: "app", e: "db" },
+    { den: "db", e: "cdc", etiket: "oku" },
+    { den: "cdc", e: "konu" },
+    { den: "konu", e: "arama" },
+    { den: "konu", e: "cache" },
+    { den: "konu", e: "rapor" },
+  ]}
+  aciklama="Uygulama yalnızca veritabanına yazar. CDC okuyucu veritabanının değişiklik günlüğünü takipçi gibi okur ve her değişikliği bir olay akışına koyar. Arama motoru, cache ve raporlar aynı akışı aynı sırayla okuyarak kendilerini günceller."
+/>
+
+Kazançlar:
+
+- **Hiçbir değişiklik kaçmaz.** Veritabanına giren her değişiklik, hangi koddan gelirse gelsin, günlükte vardır.
+- **Sıra korunur.** Aynı satırın değişiklikleri veritabanındaki sırayla akar.
+- **Hedef sistem bir süre çökse bile** kaldığı yerden devam eder; olaylar akışta bekler ([5.2](/asenkron-ve-mimari/pub-sub/)).
+- **Uygulama kodu değişmez.** Yeni bir sistemin veriye ihtiyacı olursa akışa abone olur.
+
+Debezium gibi araçlar PostgreSQL, MySQL ve diğer veritabanlarının günlüklerini okuyup olayları Kafka'ya yazar. İlk kurulumda önce tablonun o anki tam bir kopyası (snapshot) alınır, sonra o andan itibaren değişiklikler akıtılır.
+
+Kullanıldığı yerler: arama indekslerini, cache'leri ([3.6](/buyume/eviction-ve-invalidation/)) ve raporlama veritabanlarını güncel tutmak; denormalize edilmiş kopyaları beslemek ([4.4](/veri-katmani/federation-ve-denormalization/)); outbox tablosunu yayınlamak ([5.3](/asenkron-ve-mimari/teslim-garantileri/)); bir veritabanından ötekine kesintisiz taşınmak.
+
+<Hesap title="Arama ne kadar geride kalır?">
+1. CDC okuyucu günlükten değişikliği okuyup akışa yazana kadar: **50-200 ms**.
+2. Arama motoru tüketicisi olayı alıp indeksi güncelleyene ve arama motoru değişikliği aramalara yansıtana kadar: yaklaşık **1 saniye**.
+3. Toplamda bir kahvecinin kapanması aramaya yaklaşık **1-2 saniye** içinde yansır.
+4. Arama motoru 10 dakika çökerse olaylar akışta birikir. Geri geldiğinde, saniyede birkaç bin değişikliği işleyebiliyorsa, 10 dakikalık birikimi genellikle birkaç dakikada eritir ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+5. Çift yazmada aynı arıza, bu 10 dakikada yapılan değişikliklerin **sonsuza kadar** kaybolması demekti; ta ki biri fark edip elle düzeltene kadar.
+</Hesap>
+
+Bir uyarı: CDC olayları veritabanının **tablo yapısını** yansıtır. Bir tabloya sütun eklemek ya da adını değiştirmek, bütün tüketicileri etkiler. Başka ekiplere açılan olaylar için tablo değişikliklerini doğrudan değil, anlamlı iş olaylarını içeren bir outbox tablosunu CDC ile yayınlamak daha sağlıklıdır.
+
+## Event sourcing
+
+CDC'de asıl kayıt hâlâ **durumdur**: tablolar bugünkü bakiyeyi tutar; olaylar ondan türetilir. **Event sourcing** bunu tersine çevirir: asıl kayıt **olaylardır**. Durum, olayları baştan sırayla uygulayarak hesaplanır.
+
+Cüzdan için tablo bir bakiye satırı değil, bir olay listesidir:
+
+| # | Olay | Tutar | Bakiye (hesaplanan) |
+|---|---|---|---|
+| 1 | Para yüklendi | +500 | 500 |
+| 2 | Sipariş ödendi | −160 | 340 |
+| 3 | İade edildi | +60 | 400 |
+| 4 | Sipariş ödendi | −85 | 315 |
+
+Bugünkü bakiye 315'tir, çünkü dört olay sırayla uygulandığında bu sonuç çıkar. Muhasebenin sorusu da cevaplanır: geçen salı ikinci olaydan sonra bakiye **340**'tı ve nedeni o sipariştir.
+
+Özellikleri:
+
+- **Olaylar değişmez ve silinmez.** Hatalı bir kayıt düzeltilmez; onu dengeleyen yeni bir olay eklenir. Muhasebe defterleri yüzyıllardır böyle tutulur.
+- **Tam bir geçmiş vardır.** Her durumun nedeni bellidir; denetim ve hata ayıklama kolaylaşır.
+- **Geçmiş yeniden yorumlanabilir.** Yeni bir rapor gerektiğinde bütün olaylar baştan yeni bir hesapla işlenir.
+- **Okuma modelleri ayrıdır.** "Kullanıcının bakiyesi" ya da "bugünkü siparişler" gibi sorulara her seferinde olayları baştan toplayarak cevap verilmez. Olaylardan beslenen, sorgulamaya uygun ayrı tablolar (projeksiyonlar) tutulur. Yazma ve okuma modellerinin bu şekilde ayrılmasına **CQRS** (command query responsibility segregation) denir.
+
+<Hesap title="Olayları baştan uygulamak ne kadar sürer?">
+1. Aktif bir kullanıcının cüzdanında birkaç yıl içinde **10.000** olay birikiyor.
+2. Her olayı okuyup uygulamak yaklaşık **10 mikrosaniye**, ama olayları diskten okumak çok daha uzun: kabaca **50-100 ms** tek bir cüzdan için.
+3. Her ödeme işleminde bakiyeyi bu şekilde hesaplamak kabul edilemez.
+4. Çözüm: her **100** olayda bir, o anki bakiyenin bir **anlık görüntüsünü** (snapshot) kaydetmek. Bakiye, son görüntü artı ondan sonraki en fazla 100 olay ile hesaplanır: mikrosaniyeler.
+5. Okuma modeli zaten güncel bakiyeyi tutuyorsa olaylara hiç gitmeden okunur; olaylar yalnızca yazmada ve geçmişe dönük sorularda kullanılır.
+</Hesap>
+
+### Bedeli
+
+Event sourcing güçlüdür ama pahalı bir tercihtir:
+
+- **Olayların biçimi sonsuza kadar yaşar.** Beş yıl önce yazılmış bir olayı bugünkü kod da okuyabilmelidir. Olay şemalarını değiştirmek dikkat ister.
+- **Okuma modelleri biraz geride kalır.** Yazma olayı kaydeder, projeksiyon onu bir süre sonra uygular. Kullanıcı kendi yaptığı değişikliği hemen görmeyebilir ([4.3](/veri-katmani/replikasyon/)).
+- **Silmek zordur.** Kişisel verinin silinmesi istendiğinde değişmez bir olay listesinden veri çıkarmak özel teknikler gerektirir (örneğin kişisel alanları kullanıcıya özel bir anahtarla şifreleyip anahtarı silmek).
+- **Ekip için yeni bir düşünme biçimidir.** "Şu satırı güncelle" yerine "şu olay oldu" diye düşünmek, basit CRUD ekranları için gereksiz bir yüktür.
+
+Bu yüzden event sourcing genellikle bütün sisteme değil, **geçmişin kendisinin değerli olduğu** parçalara uygulanır: cüzdanlar, muhasebe kayıtları, sipariş yaşam döngüsü, denetim gerektiren işler.
+
+<Takas title="Çift yazma, CDC ve event sourcing">
+| | Çift yazma | Change data capture | Event sourcing |
+|---|---|---|---|
+| Asıl kayıt | Durum, iki yerde | Durum, tek yerde | Olaylar |
+| Sistemler arası tutarlılık | Kırılgan | Günlük sırasıyla güvenilir | Olay akışıyla güvenilir |
+| Geçmiş | Yok | Akışın saklama süresi kadar | Tam ve kalıcı |
+| Uygulama kodu | Her yazma yolu her sistemi bilir | Değişmez | Baştan olaylara göre tasarlanır |
+| Karmaşıklık | Başta az, sonra çok | Orta: günlük okuyucu ve akış | Yüksek |
+| Uygun yer | Kaçınılmalı | Mevcut sistemlerden türetilmiş kopyaları beslemek | Geçmişin ve denetimin kritik olduğu alanlar |
+</Takas>
+
+<Zihin title="banka dökümü ve muhabir">
+Bir banka hesabının iki görünüşü vardır: bakiye ve hesap dökümü. Bakiye bugünü söyler; döküm ise oraya nasıl gelindiğini. Banka asıl kaydı dökümde tutar ve bakiyeyi ondan hesaplar. Bir hata olursa satırı silmez, düzeltme işlemi ekler. Event sourcing budur.
+
+CDC ise kasabanın her dairesinin kayıt defterini her gün okuyup "tapu dairesinde şu değişti" diye gazetede yayınlayan bir muhabirdir. Daireler kendi işlerini değiştirmez; muhabirin varlığından haberleri bile yoktur. Gazeteyi okuyan herkes aynı haberleri aynı sırayla öğrenir. Ama muhabir dairelerin iç kayıt biçimini aynen aktardığı için, bir daire defterinin düzenini değiştirince gazete okurları şaşırır.
+</Zihin>
+
+<Tuzak>
+**Her şeye event sourcing.** Kullanıcı ayarları ya da kahveci açıklamaları gibi geçmişi kimsenin sormayacağı veriler için olay günlüğü tutmak, karmaşıklık ekler ama karşılığında bir şey vermez. Geçmiş değerli değilse durumu sakla, gerekirse CDC ile yayınla.
+
+**Silmeleri unutmak.** CDC akışında silinen satırlar da bir olaydır. Tüketici silme olayını işlemezse, arama motorunda silinmiş kayıtlar sonsuza kadar kalır.
+
+**Tablo yapısını dış dünyaya açmak.** CDC olaylarını doğrudan başka ekiplere vermek, veritabanının iç yapısını bir sözleşme haline getirir; sonradan bir sütunu değiştirmek bütün tüketicileri kırar. Dışarıya açılan olaylar için outbox kullan.
+</Tuzak>
+
+<KendiniSina soru="Bir e-ticaret sitesinde ürün fiyatları veritabanında değişiyor; ama ürün sayfaları cache'ten ve arama sonuçları bir arama motorundan geliyor ve ikisi de bazen eski fiyatı gösteriyor. Uygulama fiyat değişince üç yere ayrı ayrı yazıyor. Ne önerirsin?">
+Çift yazmayı bırakıp uygulamanın yalnızca veritabanına yazmasını, fiyat değişikliklerinin CDC ile bir olay akışına aktarılmasını öneririm. Cache temizleyici ve arama motoru tüketicisi bu akışı okuyarak kendini günceller. Böylece hiçbir değişiklik kaçmaz, sıra korunur ve sistemlerden biri geçici olarak çökse bile kaldığı yerden devam eder. Yine de cache'teki kayıtlara bir TTL bırakırım.
+</KendiniSina>
+
+<KendiniSina soru="Event sourcing kullanan bir sistemde bir müşteri 'bakiyemi güncelledim ama ekranda eskisi görünüyor' diyor. Neden olabilir?">
+Yazma işlemi olayı olay günlüğüne kaydetti, ama ekranın okuduğu okuma modeli (projeksiyon) olayı henüz uygulamadı. Okuma modelleri olaylardan arkadan güncellendiği için kısa bir süre geride kalabilir. Çözüm: kullanıcıya kendi yazdığı işlemden sonra yazma tarafının hesapladığı sonucu doğrudan dönmek ya da okuma modelinin o olayı uyguladığını bekleyip öyle göstermek.
+</KendiniSina>
+
+<KendiniSina soru="CDC ile event sourcing arasındaki temel fark nedir?">
+CDC'de asıl kayıt hâlâ veritabanındaki durumdur ve olaylar bu durumun değişikliklerinden, satır düzeyinde türetilir; mevcut bir sisteme kodu değiştirmeden eklenebilir. Event sourcing'de asıl kayıt iş anlamı taşıyan olayların kendisidir ve durum bu olaylardan hesaplanır; sistem baştan buna göre tasarlanır ve tam, kalıcı bir geçmiş sunar.
+</KendiniSina>
+
+<Ozet>
+- Aynı değişikliği birden çok sisteme ayrı ayrı yazmak (**çift yazma**) kayıplara ve sıra karışıklıklarına yol açar.
+- **CDC**, veritabanının değişiklik günlüğünü okuyup her değişikliği sırasıyla bir olay akışına koyar. Arama, cache, raporlar ve kopyalar bu akıştan beslenir; uygulama kodu değişmez.
+- CDC olayları tablo yapısını yansıtır; dışarıya açılan olaylar için **outbox** daha sağlıklıdır.
+- **Event sourcing** olayları asıl kayıt yapar; durum olaylardan hesaplanır. Tam geçmiş ve yeniden işleme sağlar.
+- Okuma için olaylardan beslenen ayrı modeller tutulur (**CQRS**); anlık görüntüler hesaplamayı hızlandırır.
+- Event sourcing pahalıdır: kalıcı olay şemaları, geride kalan okuma modelleri, zor silme. Geçmişin değerli olduğu yerlere uygulanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Change data capture nedir?"**
+
+"Bir veritabanında yapılan ekleme, güncelleme ve silmeleri yakalayıp bunları olaylar olarak başka sistemlere aktarmaktır. Genellikle veritabanının kendi değişiklik günlüğü okunur. Böylece arama motoru, cache ya da raporlama sistemi gibi yerler, uygulama koduna dokunmadan veritabanındaki değişikliklerle güncel tutulur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Veritabanı ile arama motorunu nasıl senkron tutarsın?"**
+
+"Uygulamanın iki yere ayrı ayrı yazmasından kaçınırım, çünkü yazmalardan biri başarısız olursa ya da sıra karışırsa iki sistem birbirinden ayrılır. Uygulama yalnızca veritabanına yazar; veritabanının değişiklik günlüğünü okuyan bir CDC aracı değişiklikleri bir olay akışına koyar ve bir tüketici bunları arama motoruna uygular. İlk kurulumda tam bir kopya alır, sonra değişiklikleri akıtırım. Tüketici tekrar edilebilir olmalıdır ve silmeleri de işlemelidir. Gecikmeyi izler, gerektiğinde arama indeksini veritabanından baştan kurabilecek bir süreç de hazır tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ödeme ya da cüzdan sisteminde event sourcing kullanır mısın? Neye dikkat edersin?"**
+
+"Evet, çünkü bakiyenin her değişikliğinin nedeni ve sırası denetim için kritik; olay günlüğü bu geçmişi doğal olarak verir. Yazma tarafında her cüzdanın olaylarını sıralı tutar, eşzamanlı yazmaları beklenen sürüm numarasıyla kontrol ederim ki iki işlem aynı bakiyeyi harcayamasın. Okuma için bakiye ve hareket listesi gibi projeksiyonlar tutar, geride kalmalarını izlerim; kullanıcıya kendi işleminin sonucunu yazma tarafından dönerim. Uzun geçmişler için periyodik anlık görüntüler alırım. Olay şemalarını geriye uyumlu sürümlendiririm ve eski olayları okuyabilen kodu yıllarca korurum. Kişisel veriyi olaylarda kullanıcıya özel bir anahtarla şifreler, silme isteğinde anahtarı yok ederim. Projeksiyonları olaylardan baştan kurmayı düzenli olarak denerim; kuramıyorsam olaylar gerçekten asıl kaynak değildir."
+</Mulakat>
+
+<Gezinti ders="cdc-ve-event-sourcing" />

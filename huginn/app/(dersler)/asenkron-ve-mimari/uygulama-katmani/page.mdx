@@ -1,0 +1,173 @@
+export const metadata = {
+  title: "5.6 Monolit, microservices, serverless, event-driven",
+  description: "Uygulamanın kendisini nasıl parçalara ayırırız: monolit ve modüler monolit, microservices ve bedelleri, ağ üzerinden çağrıların erişilebilirliğe etkisi, serverless fonksiyonlar ve olay güdümlü mimari; ayırma çizgisini nereye çekeceğimiz.",
+};
+
+<Baslik
+  ders="uygulama-katmani"
+  lead="Şimdiye kadar sunucuları çoğalttık, veriyi böldük, işleri kuyruğa aldık. Bu ders uygulamanın kendisine bakıyor: tek bir büyük program mı, birbiriyle konuşan onlarca küçük servis mi, yoksa yalnızca istek gelince çalışan fonksiyonlar mı? Cevap teknik olduğu kadar ekiplerin nasıl çalıştığıyla da ilgili."
+/>
+
+<Senaryo>
+Fincan'ın mühendis sayısı iki yılda 4'ten 60'a çıktı. Bütün kod tek bir uygulamadaydı. Her hafta tek bir büyük sürüm çıkıyor, sürümden önceki gün altı ekibin değişiklikleri birbirine çarpıyordu. Bir gün raporlama ekibinin bellek sızıntısı yapan bir değişikliği **sipariş vermeyi** çökertti; çünkü ikisi aynı süreçte çalışıyordu.
+
+Yeni gelen bir mimar, uygulamayı **40 microservice**'e bölmeyi önerdi. Ekibin en kıdemli mühendisi itiraz etti: "Bugün bir hata ayıklamak için bir dosyayı açıyoruz. Yarın kırk servisin kayıtlarına bakacağız."
+</Senaryo>
+
+## Monolit
+
+**Monolit**, uygulamanın bütün işlevlerinin tek bir kod tabanında ve tek bir dağıtım biriminde olmasıdır. Bir kez derlenir, bir kez yayına çıkar; ama yatay olarak birçok kopya halinde çalışabilir ([3.1](/buyume/dikey-ve-yatay-olcekleme/)).
+
+- **Güçlü yanları:** fonksiyon çağrısı ağ çağrısından binlerce kat hızlı ve güvenilirdir; tek bir veritabanı işlemi her şeyi tutarlı tutar ([4.1](/veri-katmani/acid-ve-izolasyon/)); hata ayıklamak, test etmek ve yayına çıkmak basittir.
+- **Zayıf yanları:** kod büyüdükçe herkes her şeye dokunabilir ve sınırlar silikleşir; bütün ekipler aynı sürüm takvimine bağlanır; bir parçanın çökmesi ya da kaynak yemesi diğerlerini etkiler; bütün uygulama tek bir dil ve çerçeveyle sınırlıdır.
+
+Monolit kötü bir şey değildir; çoğu ürün için **doğru başlangıçtır**. Sorun, iç sınırları olmayan, her şeyin her şeye bağlı olduğu monolittir.
+
+**Modüler monolit** bu sorunu dağıtmadan çözer: kod tek bir uygulama olarak çalışır ama içinde sınırları net modüller vardır (siparişler, ödemeler, kullanıcılar); her modül diğerlerinin yalnızca açık arayüzünü kullanır, kendi tablolarına sahiptir. Sınırlar iyi çizilmişse, bir modülü ileride ayrı bir servise çıkarmak kolaydır.
+
+## Microservices
+
+**Microservices** (mikro servisler), uygulamanın birbirinden bağımsız olarak geliştirilen, yayına çıkan ve ölçeklenen küçük servislere bölünmesidir. Her servis bir iş alanına sahiptir ve **kendi verisini** tutar ([4.4](/veri-katmani/federation-ve-denormalization/)); diğer servisler o veriye yalnızca servisin API'si ya da yayınladığı olaylar üzerinden ulaşır.
+
+<Diyagram
+  baslik="Fincan, servislere ayrılmış hali"
+  ipucu="her servis kendi verisinin sahibi"
+  kutular={[
+    { id: "gw", ad: "API gateway", tur: "sunucu", x: 0, y: 1 },
+    { id: "kullanici", ad: "Kullanıcılar", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "siparis", ad: "Siparişler", tur: "sunucu", x: 1.5, y: 1 },
+    { id: "odeme", ad: "Ödemeler", tur: "sunucu", x: 1.5, y: 2 },
+    { id: "olay", ad: "Olay akışı", tur: "kuyruk", x: 3, y: 1 },
+    { id: "bildirim", ad: "Bildirimler", tur: "sunucu", x: 3, y: 2 },
+  ]}
+  oklar={[
+    { den: "gw", e: "kullanici" },
+    { den: "gw", e: "siparis" },
+    { den: "siparis", e: "odeme", etiket: "çağrı" },
+    { den: "siparis", e: "olay", etiket: "olay" },
+    { den: "olay", e: "bildirim" },
+  ]}
+  aciklama="İstemciler tek bir kapıdan girer. Sipariş servisi ödemeyi doğrudan çağırır, çünkü sonucunu beklemesi gerekir; bildirim servisini ise tanımaz, yalnızca olay yayınlar. Her servisin kendi veritabanı vardır ve başka bir servisin tablolarına dokunmaz."
+/>
+
+Kazançlar:
+
+- **Bağımsız sürümler:** ödeme ekibi kendi servisini günde beş kez yayına çıkarabilir; başkasını beklemez.
+- **Hata yalıtımı:** raporlama servisinin bellek sızıntısı yalnızca raporlamayı çökertir.
+- **Ayrı ölçekleme:** bildirim servisi kampanya günlerinde 50 kopyaya çıkar, kullanıcı servisi 3'te kalır.
+- **Ekip sahipliği:** bir ekip bir servisin bütün hayatından sorumludur.
+
+### Bedelleri
+
+Microservices'in bedeli **ağdır**. Eskiden bir fonksiyon çağrısı olan her şey artık başarısız olabilen, yavaşlayabilen bir ağ çağrısıdır.
+
+<Hesap title="Bir istek kaç servisten geçiyor?">
+1. Fincan'da "siparişi onayla" isteği sırayla **6** servisten geçiyor: gateway, siparişler, stok, ödemeler, kampanyalar, kullanıcılar.
+2. Her servis tek başına **%99,9** erişilebilir (ayda yaklaşık 43 dakika kesinti). Bir isteğin başarılı olması için altısının da çalışması gerekiyor: 0,999⁶ ≈ **%99,4**. Ayda yaklaşık **4,3 saat** ([1.6](/temeller/erisilebilirlik-ve-spof/)).
+3. Gecikme: her çağrı aynı veri merkezinde yaklaşık **1-2 ms** ağ süresi ekler; altı çağrı sıralıysa 6-12 ms ve her servisin kendi işlem süresi.
+4. En kötüsü kuyruk gecikmeleridir: servislerin her biri isteklerin %1'inde yavaşsa, altısından geçen bir isteğin yavaş olma ihtimali yaklaşık **%6**'dır ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+5. Monolitte bu altı adım altı fonksiyon çağrısıydı: nanosaniyeler ve neredeyse sıfır hata ihtimali.
+</Hesap>
+
+Diğer bedeller:
+
+- **Dağıtık veri:** bir işlem birden çok servisin verisini değiştiriyorsa tek bir veritabanı işlemi artık yoktur ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)).
+- **Gözlemlenebilirlik:** bir isteğin hangi serviste yavaşladığını bulmak için istekleri servisler boyunca izleyen araçlar gerekir ([9.3](/ileri-seviye/izleme-ve-alarm/)).
+- **İşletme yükü:** her servisin kendi dağıtım hattı, izlemesi, alarmları, kapasite planı, güvenlik ayarları vardır.
+- **Servisler arası sözleşmeler:** bir servisin API'sini değiştirmek, onu kullanan bütün servisleri etkiler; sürümlendirme ve geriye uyumluluk gerekir ([2.8](/ag-ve-api/api-tasarimi/)).
+
+Servislerin birbirini nasıl bulduğu ve istemcilerin onlara tek bir kapıdan nasıl ulaştığı [5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)'nin, çağrıların başarısızlığa nasıl dayanacağı [5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)'in konusudur.
+
+### Çizgiyi nereye çekmeli?
+
+Servisler teknik katmanlara göre değil (bir "veritabanı servisi", bir "doğrulama servisi"), **iş alanlarına** göre ayrılır: siparişler, ödemeler, katalog. İyi bir sınırın işareti, servislerin çoğu işini **kendi içinde** bitirmesi, birbirine az ve seyrek ihtiyaç duymasıdır.
+
+Bir de **Conway yasası** denen bir gözlem vardır: sistemler, onları yapan organizasyonun iletişim yapısını kopyalar. Servis sınırları ekip sınırlarıyla örtüşmüyorsa, her değişiklik birden çok ekibin uzlaşmasını gerektirir. Bu yüzden servis sayısı, ekip sayısıyla aynı büyüklükte olmalıdır: 6 ekip için 40 servis değil, belki 6-10.
+
+## Serverless
+
+**Serverless** (sunucusuz) modelde kodun kendisi küçük **fonksiyonlar** olarak yüklenir ve yalnızca bir istek ya da olay geldiğinde çalışır. Sunucular elbette vardır; ama onları sağlayıcı yönetir. AWS Lambda, Google Cloud Functions ve Cloudflare Workers buna örnektir.
+
+- **Güçlü yanları:** sunucu yönetimi yok; yük arttıkça kendiliğinden ölçeklenir; hiç istek yokken **sıfıra iner** ve ücret de sıfırdır; çalıştığın milisaniyeler kadar ödersin.
+- **Zayıf yanları:** uzun süredir çağrılmamış bir fonksiyonun ilk çağrısı yavaştır (soğuk başlangıç); çalışma süresi, bellek ve bağlantı sayısı sınırlıdır; durum tutamaz; sürekli yüksek yükte sunucu kiralamaktan pahalıya gelebilir.
+
+<Hesap title="Serverless ne zaman ucuz?">
+1. Kahvecilerin ay sonu raporunu üreten bir iş: ayda **50.000** çağrı, her biri 2 saniye. Serverless'ta küçük bir aylık ücret; bir sunucu ise ayın 29 günü boşta bekler.
+2. Sipariş API'si: saniyede sürekli **1.000** istek, her biri 50 ms. Ayda yaklaşık **2,6 milyar** çağrı ve bunların her biri için ayrı ödeme.
+3. Bu yük, sürekli çalışan birkaç sunucuyla taşındığında genellikle **birkaç kat** daha ucuza gelir; ayrıca soğuk başlangıç ve bağlantı sınırları sorunu olmaz.
+4. Kaba kural: **seyrek, kesik kesik ya da öngörülemeyen** yük serverless için, **sürekli ve yüksek** yük kiralık sunucular için.
+</Hesap>
+
+## Olay güdümlü mimari
+
+**Event-driven** (olay güdümlü) mimaride servisler birbirine "şunu yap" demek yerine "şu oldu" diye **olay yayınlar**; ilgilenen servisler bu olaylara tepki verir ([5.2](/asenkron-ve-mimari/pub-sub/)). Microservices'le de, monolitle de, serverless'la da birlikte kullanılabilir; bir parçalama biçimi değil, bir **iletişim** biçimidir.
+
+Kazancı, servislerin birbirine sıkı bağlı olmamasıdır: sipariş servisi bildirim servisini tanımaz, onun çökmesinden etkilenmez. Bedeli, akışın görünmez hale gelmesidir: "bir sipariş verilince neler olur?" sorusunun cevabı tek bir yerde yazılı değildir. Kural: cevabını beklemen gereken şeyler için doğrudan çağrı, haber vermek için olay.
+
+<Takas title="Hangi yapı ne zaman?">
+| | Monolit | Modüler monolit | Microservices | Serverless |
+|---|---|---|---|---|
+| Ekip büyüklüğü | Küçük | Küçük ve orta | Birçok bağımsız ekip | Her boyut, belirli işler için |
+| Sürüm | Hepsi birlikte | Hepsi birlikte | Servis başına bağımsız | Fonksiyon başına |
+| Modüller arası çağrı | Fonksiyon | Fonksiyon, açık arayüzle | Ağ | Ağ ya da olay |
+| Veri tutarlılığı | Tek işlem | Tek işlem | Servisler arası, olaylarla | Dış depolarla |
+| İşletme yükü | En az | Az | En çok | Sağlayıcıda; ama sınırları var |
+| Uygun yer | Yeni ürünler | Büyüyen ürünlerin çoğu | Büyük organizasyonlar, farklı ölçek ihtiyaçları | Kesik kesik işler, olay tepkileri, uç noktalar |
+</Takas>
+
+Fincan 40 servise bölünmedi. Önce monolitin içini modüllere ayırdı ve her modülün tablolarını ayrı tuttu. Sonra yalnızca gerçekten farklı ihtiyacı olan üç parçayı çıkardı: ödemeler (ayrı güvenlik ve denetim gereksinimi), bildirimler (ani ölçek ihtiyacı) ve raporlama (diğerlerini etkileyen kaynak tüketimi).
+
+<Zihin title="tek mutfak ve yemek katı">
+Monolit, tek bir mutfağı olan bir restorandır. Aşçılar yan yana çalışır, bir malzemeyi uzanıp alırlar, bir siparişin bütün parçaları aynı tezgâhta birleşir. Ama mutfak kalabalıklaştıkça birbirlerinin ayağına basarlar ve ocaklardan biri alev alırsa bütün mutfak boşaltılır.
+
+Microservices, bir AVM'nin yemek katıdır. Her dükkânın kendi mutfağı, kendi menüsü, kendi açılış saati vardır; biri kapansa diğerleri çalışır. Ama tek bir tepside dört dükkândan yemek toplamak istersen dört kuyrukta beklersin ve birinin siparişi yanlış çıkarsa hangisine şikâyet edeceğini bilemezsin. Modüler monolit ise bölümlere ayrılmış büyük bir mutfaktır: hamur, ızgara ve tatlı ayrı ayrı alanlarda, ama aynı çatı altında ve aynı kapıdan servis edilir.
+</Zihin>
+
+<Tuzak>
+**Dağıtık monolit.** Servislere bölünmüş ama hâlâ aynı veritabanı tablolarını paylaşan, birlikte yayına çıkmak zorunda olan ve her istekte birbirini zincirleme çağıran servisler, monolitin bütün sorunlarını ve microservices'in bütün bedellerini birlikte taşır.
+
+**Küçük ekiple microservices.** Beş kişilik bir ekibin yirmi servisi işletmesi, zamanının çoğunu ürüne değil altyapıya harcaması demektir. Servis sayısı ekip sayısını çok aşmamalıdır.
+
+**Teknik katmanlara göre bölmek.** "Veri erişim servisi" ve "iş kuralları servisi" gibi bir ayrım, her özellik değişikliğinin bütün servislere dokunmasına yol açar. İş alanlarına göre böl.
+</Tuzak>
+
+<KendiniSina soru="Altı kişilik bir girişim ilk ürününü yazıyor ve bir danışman baştan microservices öneriyor. Ne önerirsin?">
+İyi sınırları olan bir modüler monolitle başlamayı. Her modülün kendi tabloları ve açık arayüzü olur; ama hepsi tek bir uygulama olarak, tek bir veritabanıyla çalışır. Ekip küçükken ağ çağrılarının, dağıtık verinin ve onlarca dağıtım hattının bedeli kazançtan çok büyüktür. Ekip ve ürün büyüdükçe, ayrı ölçek ya da ayrı sürüm ihtiyacı ölçülen modüller servislere çıkarılır.
+</KendiniSina>
+
+<KendiniSina soru="Bir sistemde bir kullanıcı isteği sırayla 8 servisten geçiyor ve her biri %99,9 erişilebilir. İsteğin başarı oranı nedir, nasıl iyileştirirsin?">
+0,999⁸ ≈ **%99,2**; ayda yaklaşık 5,8 saat başarısız istek. İyileştirmek için: cevabı beklenmesi gerekmeyen çağrıları olaya çeviririm; birbirine çok sık çağrı yapan servisleri birleştirmeyi düşünürüm; kritik olmayan servislerin hatasında isteği başarısız saymak yerine onları atlayan ya da varsayılan değer dönen bir yol eklerim ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)); bağımsız çağrıları sırayla değil paralel yaparım.
+</KendiniSina>
+
+<KendiniSina soru="Bir şirket bir resim küçültme işini sürekli çalışan iki sunucuda yapıyor. İş günde birkaç saat yoğun, geri kalanında neredeyse hiç yok. Serverless iyi bir seçim mi?">
+Evet, büyük ihtimalle. Yük kesik kesik ve öngörülemez; serverless yoğun saatlerde kendiliğinden ölçeklenir, boş saatlerde sıfıra iner ve ücret de sıfırlanır. İş durum tutmuyor ve her çağrı kısa. Dikkat edeceğim şeyler: soğuk başlangıcın kabul edilebilir olması, büyük resimler için bellek ve süre sınırları, ve fonksiyonların aynı anda çok sayıda çalışırken yazdıkları yerin (veritabanı ya da depolama) bu yükü kaldırması.
+</KendiniSina>
+
+<Ozet>
+- **Monolit** çoğu ürün için doğru başlangıçtır; **modüler monolit**, iç sınırları net tutarak büyümenin önünü açar.
+- **Microservices** bağımsız sürüm, hata yalıtımı, ayrı ölçek ve ekip sahipliği verir; bedeli ağ, dağıtık veri, gözlemlenebilirlik ve işletme yüküdür.
+- Sıralı servis çağrıları erişilebilirliği **çarparak** düşürür ve kuyruk gecikmelerini büyütür.
+- Servisleri **iş alanlarına** göre ve **ekip sınırlarıyla** uyumlu böl.
+- **Serverless** seyrek ve kesik kesik yükler için ucuz ve kolaydır; sürekli yüksek yükte pahalı, soğuk başlangıç ve sınırları vardır.
+- **Olay güdümlü** iletişim servisleri gevşek bağlar, ama akışı görünmez yapar.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Monolit ile microservices arasındaki fark nedir?"**
+
+"Monolitte uygulamanın bütün işlevleri tek bir kod tabanında, tek bir program olarak çalışır ve birlikte yayına çıkar. Microservices'te uygulama, her biri kendi işinden ve verisinden sorumlu, bağımsız olarak geliştirilip yayına çıkan küçük servislere bölünür; servisler birbiriyle ağ üzerinden konuşur. Monolit daha basittir; microservices büyük ekiplerin bağımsız çalışmasını sağlar ama ağ ve işletme karmaşıklığı getirir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir monoliti microservices'e nasıl taşırsın?"**
+
+"Önce monolitin içini iş alanlarına göre modüllere ayırır, her modülün kendi tablolarına sahip olmasını ve diğerlerine yalnızca açık bir arayüzle erişmesini sağlarım. Sonra ayrılmasının en çok fayda sağlayacağı modülü seçerim: farklı ölçek ihtiyacı, farklı sürüm hızı ya da diğerlerini etkileyen bir sorun. O modülü ayrı bir servis olarak çıkarır, monolitin önüne trafiği yönlendiren bir katman koyar ve istekleri kademeli olarak yeni servise geçiririm. Verisini de ayrı bir veritabanına taşırım; geçiş süresince CDC ile senkron tutabilirim. Her adımda geri dönüş yolunu hazır tutar, bir sonraki servise ancak bu tamamen oturduktan sonra geçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir organizasyonda kaç servis olması gerektiğine nasıl karar verirsin?"**
+
+"Servis sayısını teknik bir hedef olarak değil, organizasyonun ve iş alanlarının bir sonucu olarak görürüm. Her servisin onu baştan sona sahiplenen bir ekibi olmalı ve bir ekip işletebileceğinden fazla servise sahip olmamalı. Sınırları iş alanlarına göre çizer, servislerin çoğu isteği kendi içinde tamamlayıp tamamlamadığına bakarım; iki servis sürekli birlikte değişiyor ya da her istekte birbirini çağırıyorsa bu yanlış bir sınırdır ve birleştirilmeleri gerekir. Bir parçayı ayırmanın gerekçesi ölçülebilir olmalı: farklı ölçek, farklı güvenlik gereksinimi, farklı sürüm hızı ya da hata yalıtımı. Servis başına bir platform maliyeti olduğunu bilirim; bu maliyeti ortak dağıtım, izleme ve iletişim altyapısıyla düşürmeden servis sayısını artırmam."
+</Mulakat>
+
+<Gezinti ders="uygulama-katmani" />

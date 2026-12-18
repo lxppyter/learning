@@ -1,0 +1,151 @@
+export const metadata = {
+  title: "3.6 Eviction, invalidation ve thundering herd",
+  description: "Cache dolunca neyin atılacağı (LRU, LFU, TTL), değişen verinin cache'ten nasıl temizleneceği, popüler bir kaydın süresi dolunca veritabanına çöken istek dalgası ve olmayan kayıtların cache'i delmesi.",
+};
+
+<Baslik
+  ders="eviction-ve-invalidation"
+  lead="Cache'in iki kronik sorunu vardır: yeri sınırlıdır, bu yüzden bir şeyleri atmak zorundadır; ve içindeki veri eskir, bu yüzden bir şeyleri zamanında atmak zorundadır. Bu ders ikisini, ve ikisinin yanlış yapıldığında doğurduğu en tehlikeli olayı, bir anda veritabanına çöken istek dalgasını anlatıyor."
+/>
+
+<Senaryo>
+Fincan bir kahve festivalinin resmî uygulaması oldu. Festival sayfası, bütün kullanıcıların açtığı tek bir sayfaydı: saniyede **5.000** kez okunuyordu. Sayfanın verisi Redis'te 10 dakikalık TTL ile tutuluyordu ve veritabanından üretilmesi **200 ms** süren ağır bir sorguydu.
+
+Festivalin ilk günü öğlen tam 12:10'da veritabanının işlemcisi %100'e fırladı, bağlantılar doldu ve bütün uygulama yarım dakika boyunca durdu. Sonra kendiliğinden düzeldi. 12:20'de aynısı yeniden oldu. 12:30'da yine.
+
+Her on dakikada bir. Festival sayfasının TTL'i neydi?
+</Senaryo>
+
+## Eviction: yer bitince ne atılır?
+
+Cache bellekte durur ve bellek sınırlıdır. Cache dolduğunda yeni bir kayıt eklemek için eskilerden birini atmak gerekir. Hangisinin atılacağına karar veren kurala **eviction politikası** (çıkarma politikası) denir:
+
+- **LRU** (least recently used, en uzun süredir kullanılmayan): en son ne zaman okunduğuna bakar, en eskisini atar. Mantığı: uzun süredir istenmeyen bir şey yakında da istenmeyecektir. En yaygın politikadır ve çoğu iş yükünde iyi çalışır.
+- **LFU** (least frequently used, en az kullanılan): kaç kez okunduğuna bakar, en az okunanı atar. Her zaman popüler olan ama arada bir kısa süre istenmeyen kayıtları korur.
+- **FIFO** (first in, first out): ilk gireni ilk atar. Basittir ama popüler bir kaydı yalnızca eski olduğu için atabilir.
+- **TTL'e göre:** süresi en yakında dolacak olanı atar.
+
+<Hesap title="Cache'e ne kadar bellek lazım?">
+1. Fincan'da 2 milyon kahveci sayfası var, her biri cache'te yaklaşık **5 KB**. Hepsini tutmak: 2 × 10⁶ × 5 KB = **10 GB**.
+2. Ama istekler eşit dağılmıyor: isteklerin **%80'i** en popüler **%20**'lik kahvecilere geliyor (bu tür dağılım çok yaygındır).
+3. En popüler %20'yi tutmak: 10 GB × 0,2 = **2 GB**. Bu 2 GB, isteklerin yaklaşık %80'ini karşılar.
+4. LRU ile 2 GB'lık bir cache kendiliğinden bu popüler kümeyi tutar: sık istenenler hep "yakın zamanda kullanılmış" olduğu için atılmaz, nadir istenenler zamanla düşer.
+5. Belleği iki katına, 4 GB'a çıkarmak isabet oranını %80'den belki %90'a taşır. Ama son %10'u yakalamak için gereken bellek, ilk %80 için gerekenden çok daha fazladır. Cache belleği, isabet oranındaki **artışın** maliyetine göre seçilir.
+</Hesap>
+
+## Invalidation: değişen veriyi temizlemek
+
+Eviction yer açmak içindir. **Invalidation** (geçersiz kılma) ise doğruluk içindir: veritabanında değişen bir verinin cache'teki eski kopyasını ortadan kaldırmak. Sistem tasarımının en çok hata yapılan konularından biridir, çünkü veri çok yerde, çok biçimde cache'e girer ve hangi değişikliğin hangi cache kaydını eskittiğini takip etmek zordur. Dört temel yöntem vardır:
+
+1. **TTL ile:** kayıt belli bir süre sonra kendiliğinden silinir. En basit yöntemdir; veri en fazla TTL kadar eski kalır.
+2. **Yazarken silmek:** veri değiştiğinde ilgili cache kaydı silinir ([3.5](/buyume/cache-stratejileri/)). Hızlıdır, ama bir verinin birden çok cache kaydını etkilediği yerde (bir kahvecinin adı değişince arama sonuçları, şehir listesi, favoriler...) her birini hatırlamak gerekir.
+3. **Sürümlü anahtarlar:** cache anahtarına bir sürüm numarası eklenir: `menu:kahveci42:v7`. Menü değişince sürüm `v8` olur ve uygulama artık o anahtarı okur. Eski kayıt silinmez, sadece bir daha okunmaz ve eviction ile kendiliğinden düşer. Silme yarışı diye bir şey kalmaz.
+4. **Olaylarla:** veritabanındaki her değişiklik bir olay olarak yayınlanır ve cache bu olayları dinleyerek kendini temizler ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)). Silmeyi unutmak mümkün olmaz, ama kurulumu daha karmaşıktır.
+
+Pratikte bunlar birlikte kullanılır: yazarken silmek ya da sürümlü anahtar asıl yöntemdir, TTL de unutulan durumlar için güvenlik ağıdır.
+
+## Thundering herd: istek dalgası
+
+Senaryoya dönelim. Her on dakikada bir şunlar oluyordu:
+
+1. 12:10:00'da festival sayfasının cache kaydının TTL'i doldu ve kayıt silindi.
+2. Hemen ardından gelen istek cache'te kaydı bulamadı ve veritabanına gitti. Sorgu 200 ms sürecekti.
+3. Ama o 200 ms boyunca istekler gelmeye devam etti. Her biri cache'e baktı, kaydı bulamadı, o da veritabanına gitti.
+
+<Hesap title="200 milisaniyede kaç istek?">
+1. Sayfa saniyede **5.000** kez okunuyor.
+2. İlk sorgu cevap verip cache'i doldurana kadar geçen süre **200 ms**.
+3. Bu sürede gelen istek sayısı: 5.000 × 0,2 = **1.000**.
+4. Veritabanı aynı anda, aynı sonucu üretecek **1.000 aynı ağır sorguyu** çalıştırmaya başlar. Her biri işlemciyi paylaştığı için yavaşlar; sorgular 200 ms'de değil saniyelerde biter. O saniyeler boyunca cache hâlâ boş olduğu için yeni gelen istekler de veritabanına gider.
+5. Tek bir kaydın süresinin dolması, veritabanını kendi ağırlığı altında ezen bir kartopuna dönüşür.
+</Hesap>
+
+Buna **thundering herd** (gürleyen sürü) ya da **cache stampede** (cache izdihamı) denir. Bir sürü hayvanın aynı anda aynı kapıya koşması gibi: kapı tek, sürü kalabalık.
+
+<Diyagram
+  baslik="İstek dalgası"
+  ipucu="cache boşken herkes veritabanına koşar"
+  kutular={[
+    { id: "istekler", ad: "1.000 istek", alt: "200 ms içinde", tur: "istemci", x: 0, y: 0.5 },
+    { id: "cache", ad: "Cache", alt: "kayıt yok", tur: "cache", x: 1.5, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "1.000 aynı sorgu", tur: "veri", x: 3, y: 0.5 },
+  ]}
+  oklar={[
+    { den: "istekler", e: "cache", etiket: "ıska" },
+    { den: "istekler", e: "db", etiket: "hepsi birden" },
+  ]}
+  vurgu={["db"]}
+  aciklama="Popüler bir kaydın cache'teki süresi dolduğu anda, ilk istek veritabanından cevap getirene kadar gelen bütün istekler de ıskalar ve aynı sorguyu veritabanına gönderir."
+/>
+
+### Dalgayı önlemenin yolları
+
+- **Yalnızca biri gitsin** (request coalescing): ıskalayan ilk istek bir kilit alır ve veritabanına gider. Arkadan gelenler kilidi görünce veritabanına gitmez; ilk isteğin sonucu cache'e yazmasını kısa bir süre bekler ya da varsa eski değeri döner. 1.000 sorgu **1**'e iner.
+- **Süre dolmadan yenile:** popüler bir kaydın süresi dolmadan biraz önce, arka planda bir iş onu tazeler. Kayıt hiç boş kalmaz.
+- **Eskiyi göster, arkada yenile** (stale-while-revalidate): süresi dolan kayıt hemen silinmez; kısa bir süre daha eski değer gösterilir ve bir istek arka planda yenisini getirir. Kullanıcı birkaç saniye eski veriyi görür, veritabanı ise dalgayı hiç görmez.
+- **TTL'e rastgelelik ekle** (jitter): bunun önlediği, akraba bir sorundur. Sistem yeniden başladığında binlerce kayıt aynı anda cache'e konup hepsi aynı 10 dakikalık TTL'i alırsa, on dakika sonra **hepsinin** süresi aynı anda dolar. TTL'i 10 dakika yerine 9 ile 11 dakika arasında rastgele seçmek, bu toplu süre dolmalarını zamana yayar.
+
+Fincan festival sayfası için ilk iki yöntemi birlikte kullandı: sayfa arka planda her 8 dakikada bir yenilendi, yine de ıskalayan olursa veritabanına yalnızca bir istek gitti.
+
+## Olmayan kayıtlar: cache'i delmek
+
+Bir sorun daha var. Biri Fincan'a var olmayan kahveci numaralarıyla istek yağdırırsa ne olur: `/kahveci/99999991`, `/kahveci/99999992`...
+
+Her istek cache'te ıskalar (çünkü böyle bir kayıt yok), veritabanına gider, orada da bir şey bulamaz ve **cache'e hiçbir şey yazılmaz**. Bir sonraki istek de aynı yolu izler. Cache hiç işe yaramaz; bütün yük doğrudan veritabanına biner. Buna **cache penetration** (cache'in delinmesi) denir.
+
+İki çözüm:
+
+- **"Yok" cevabını da cache'le:** veritabanında bulunamayan kayıt için cache'e kısa süreli (örneğin 1 dakikalık) bir "bulunamadı" kaydı yazılır. Aynı numara tekrar sorulduğunda veritabanına gidilmez.
+- **Önce var mı diye bak:** var olan bütün numaraları bellekte çok az yer kaplayan bir yapıda, bir **Bloom filter**'da tutmak ([4.9](/veri-katmani/bloom-filter/)). Filtre "kesinlikle yok" derse istek veritabanına hiç gitmez.
+
+<Zihin title="dükkânın açılış saati">
+Popüler bir pastanenin önünde sabah kuyruk olur. Kapı 9'da açılır ve herkes aynı anda içeri dalarsa tezgâh çöker. Bu, istek dalgasıdır.
+
+Akıllı pastane üç şey yapar. Kapıya bir görevli koyar, "önce bir kişi girsin, siparişi hazırlansın, sonra sırayla" der: yalnızca biri gitsin. Vitrini sabah açılıştan önce doldurur: süre dolmadan yenile. Bir de "bugünlük ekler bitti" yazısını kapıya asar ki her gelen aynı şeyi tezgâha sormasın: "yok" cevabını da cache'le.
+</Zihin>
+
+<Tuzak>
+**Bütün kayıtlara aynı TTL'i vermek.** Bir yeniden başlatmadan ya da toplu bir yüklemeden sonra hepsi aynı anda dolar ve küçük bir istek dalgası yerine dev bir dalga gelir. TTL'e her zaman biraz rastgelelik ekle.
+
+**Cache'i soğuk başlatmak.** Yeni bir cache sunucusu boş başlar; bütün trafik bir anda ona yönlendirilirse ilk dakikalarda her istek ıskalar ve veritabanı bütün yükü birden görür. Yeni bir cache'e trafik kademeli verilir ya da açılmadan önce en popüler kayıtlarla doldurulur (cache warming).
+</Tuzak>
+
+<KendiniSina soru="Bir kayıt saniyede 2.000 kez okunuyor ve veritabanından üretilmesi 500 ms sürüyor. Kaydın süresi dolduğunda koruma yoksa veritabanına kaç sorgu gider?">
+İlk sorgu cevap verene kadar geçen 500 ms içinde 2.000 × 0,5 = **1.000** istek ıskalar ve hepsi veritabanına gider. Sorgular birbirini yavaşlattığı için gerçekte bu süre uzar ve sayı daha da artar. "Yalnızca biri gitsin" koruması bunu 1 sorguya indirir.
+</KendiniSina>
+
+<KendiniSina soru="Cache'te LRU kullanılıyor. Gece çalışan bir rapor işi bütün kahvecileri bir kez sırayla okudu ve sabah cache'in isabet oranı çok düştü. Neden?">
+Rapor işi milyonlarca kaydı bir kez okudu. LRU için hepsi "en son kullanılan" kayıtlar oldu ve cache'teki gerçek popüler kayıtları dışarı itti. Sabah kullanıcılar popüler kahvecileri istediğinde hepsi ıskaladı. Çözüm: toplu işlerin cache'i hiç kullanmaması ya da sıklığa da bakan LFU gibi bir politikaya geçmek.
+</KendiniSina>
+
+<KendiniSina soru="Biri saniyede binlerce var olmayan kullanıcı adıyla profil sayfası istiyor ve veritabanı zorlanıyor. Cache neden işe yaramıyor, ne yaparsın?">
+Var olmayan kayıtlar veritabanında bulunamadığı için cache'e hiçbir şey yazılmıyor; her istek cache'i delip veritabanına gidiyor. "Bulunamadı" cevabını kısa bir süreliğine cache'e yazarım; var olan kullanıcı adlarını bir Bloom filter'da tutup olmayanları veritabanına hiç göndermemek de mümkün. İstek sayısı anormal derecede yüksekse bunun bir saldırı olabileceğini de düşünüp istek sınırlaması eklerim.
+</KendiniSina>
+
+<Ozet>
+- **Eviction:** cache dolunca neyin atılacağı. **LRU** en uzun süredir kullanılmayanı, **LFU** en az kullanılanı atar. Popüler küçük bir küme isteklerin çoğunu karşılar; belleği isabet oranındaki artışın maliyetine göre seç.
+- **Invalidation:** değişen verinin eski kopyasını temizlemek. **TTL**, **yazarken silmek**, **sürümlü anahtarlar** ve **olaylarla temizlik**; TTL her zaman güvenlik ağı olarak kalır.
+- **Thundering herd:** popüler bir kaydın süresi dolunca ilk cevap gelene kadar gelen bütün istekler veritabanına koşar. Çözümler: **yalnızca biri gitsin**, **süre dolmadan yenile**, **eskiyi göster arkada yenile**, **TTL'e rastgelelik**.
+- **Cache penetration:** olmayan kayıtlar cache'i deler. "Yok" cevabını da cache'le ya da Bloom filter kullan.
+- Yeni cache'e trafiği kademeli ver; toplu işler cache'i kirletmesin.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"LRU nedir?"**
+
+"Least recently used, yani en uzun süredir kullanılmayan kaydı atan bir çıkarma politikasıdır. Cache dolduğunda yeni kayda yer açmak için en son ne zaman okunduğuna bakılır ve en eskisi silinir. Yakın zamanda kullanılan verinin yakında tekrar kullanılacağı varsayımına dayanır ve çoğu iş yükünde iyi çalışır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Cache stampede nedir, nasıl önlersin?"**
+
+"Çok okunan bir kaydın süresi dolduğunda, ilk istek veritabanından yeni değeri getirene kadar gelen bütün isteklerin de ıskalayıp aynı sorguyu veritabanına göndermesidir. Veritabanı aynı anda yüzlerce aynı sorguyla boğulur. Önlemek için ıskalayan isteklerden yalnızca birinin veritabanına gitmesine izin veren bir kilit kullanırım, diğerleri kısa süre bekler ya da eski değeri alır. Çok popüler kayıtları süreleri dolmadan arka planda yenilerim ve toplu süre dolmalarını önlemek için TTL'e rastgelelik eklerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Büyük bir sistemde cache invalidation stratejisini nasıl kurarsın?"**
+
+"Önce her veri türü için kabul edilebilir eskiliği belirlerim; çünkü strateji ona göre değişir. Birkaç dakika eski olabilen veriye yalnızca TTL yeter. Hemen güncellenmesi gerekenler için yazma yolunda silme yaparım, ama bir verinin birçok cache kaydını etkilediği yerde silmeleri koda dağıtmak yerine veritabanının değişiklik akışını dinleyen tek bir yere toplarım; böylece yeni bir cache kaydı eklendiğinde temizliği unutmak zorlaşır. Silme yarışlarını önlemek için mümkün olan yerde sürümlü anahtarlar kullanırım. Hepsinin üstüne TTL'i bir güvenlik ağı olarak bırakırım ve cache ile veritabanını örnekleyerek karşılaştıran bir izleme kurarım; tutarsızlık oranı bir metrik olmalı, kullanıcı şikâyeti değil."
+</Mulakat>
+
+<Gezinti ders="eviction-ve-invalidation" />

@@ -1,0 +1,195 @@
+export const metadata = {
+  title: "3.8 Sıfırdan milyonlarca kullanıcıya",
+  description: "Tek bir sunucudan milyonlarca kullanıcıya giden yol adım adım: her adımda neyin bozulduğu, nasıl düzeltildiği ve düzeltmenin getirdiği yeni bedel. Aşamanın bütün derslerini tek bir hikâyede toplar.",
+};
+
+<Baslik
+  ders="milyonlarca-kullaniciya"
+  lead="Bu aşamada parçaları tek tek gördük. Bu ders onları Fincan'ın hikâyesinde bir araya getiriyor: tek bir sunucudan başlayıp milyonlarca kullanıcıya kadar, her adımda bir şey bozuluyor, bir parça ekleniyor ve o parça yeni bir soru getiriyor. Sistem tasarımı mülakatlarının neredeyse hepsi bu yolun bir kesitini sorar."
+/>
+
+<Senaryo>
+Ayşe, Fincan'ın ilk günlerini hatırlıyor: tek bir sunucu, aylık 40 dolar, gece yarısı kendi elleriyle yüklenen yeni sürümler. Bugün Fincan'ı her gün milyonlarca kişi açıyor ve sistem onlarca parçadan oluşuyor.
+
+Yeni katılan bir geliştirici soruyor: "Bu kadar parçayı neden baştan böyle kurmadınız?"
+
+Ayşe gülüyor: "Çünkü baştan böyle kursaydık, ilk yılı bu parçaları yönetmekle geçirirdik ve kullanıcı bulamadan paramız biterdi. Her parçayı, bir şey bozulduğu gün ekledik."
+</Senaryo>
+
+## Yolun ilkesi
+
+Bu dersin tek bir fikri var: **her parça bir sorunun cevabıdır ve kendi bedelini getirir.** Sorunu yaşamadan parçayı eklemek, bedeli erkenden ödemektir. Sorunu gördüğün halde parçayı eklememek de sistemi çökertir. İyi tasarımcı, bir sonraki sorunun ne olacağını ve onu hangi sinyalden tanıyacağını bilir.
+
+Aşağıdaki her adım aynı biçimde: **ne bozuldu, ne eklendi, yeni bedel ne?**
+
+## 1. Tek sunucu
+
+Uygulama, veritabanı ve dosyalar aynı makinede. Kullanıcılar DNS ile doğrudan bu makineye gelir.
+
+- **Ne zaman yeter?** Günde birkaç bin kullanıcıya kadar, çoğu zaman rahatça.
+- **İlk sinyal:** yoğun saatlerde işlemci ya da bellek doluyor; veritabanı ile uygulama birbirinin kaynağını yiyor.
+
+## 2. Veritabanını ayırmak
+
+Veritabanı ayrı bir makineye taşınır ([3.1](/buyume/dikey-ve-yatay-olcekleme/)).
+
+- **Kazanç:** iki katman birbirini yavaşlatmaz; her biri kendi ihtiyacına göre büyütülür.
+- **Yeni bedel:** iki makine arasında bir ağ adımı; ikisinin de ayrı ayrı izlenmesi.
+- **Sonraki sinyal:** uygulama sunucusu tek başına yükü taşıyamıyor ve her yeni sürüm kısa bir kesinti demek.
+
+## 3. Load balancer ve birden çok uygulama sunucusu
+
+Uygulama yatay ölçeklenir: önde bir load balancer, arkasında birkaç uygulama sunucusu ([3.2](/buyume/load-balancer/)). Bunun için sunucular **durumsuz** hale getirilir: oturumlar ortak bir depoya taşınır, yüklenen fotoğraflar makinenin diskinden nesne depolamaya ([4.10](/veri-katmani/nesne-depolama/)).
+
+- **Kazanç:** uygulama katmanı neredeyse sınırsız büyür; bir sunucunun çökmesi kesinti değildir; sürümler sunucular sırayla güncellenerek kesintisiz çıkar.
+- **Yeni bedel:** load balancer'ın kendisi yedeklenmeli; sağlık kontrolleri doğru tasarlanmalı; hatalar artık tek bir sunucunun kayıtlarında değil, birçok sunucuya dağılmış durumda.
+- **Sonraki sinyal:** veritabanı darboğaz oldu. Okumalar yazmalardan çok daha fazla ve aynı sorgular tekrar tekrar çalışıyor.
+
+## 4. Cache
+
+Sık okunan ve az değişen veri, uygulama ile veritabanı arasındaki bir dağıtık cache'te tutulur ([3.4](/buyume/cache-katmanlari/), [3.5](/buyume/cache-stratejileri/)).
+
+- **Kazanç:** veritabanına giden okumalar çoğu zaman on kat ve daha fazla azalır; cevaplar hızlanır.
+- **Yeni bedel:** cache ile veritabanı arasındaki tutarlılık; eski veri; popüler kayıtlarda istek dalgası ([3.6](/buyume/eviction-ve-invalidation/)). Cache boşaldığında veritabanının bu yükü taşıyıp taşıyamayacağı sorusu.
+- **Sonraki sinyal:** cache'e rağmen veritabanı hâlâ zorlanıyor; ayrıca veritabanı makinesi tek hata noktası.
+
+## 5. Veritabanı kopyaları
+
+Veritabanının bir **ana** kopyası yazmaları alır; bir ya da daha çok **okuma kopyası** ana kopyadaki değişiklikleri izler ve okumaları karşılar ([4.3](/veri-katmani/replikasyon/)). Ana kopya çökerse kopyalardan biri onun yerine geçer.
+
+- **Kazanç:** okuma kapasitesi kopya sayısıyla artar; veritabanı tek hata noktası olmaktan çıkar.
+- **Yeni bedel:** kopyalar ana kopyanın biraz gerisinden gelir. Bir kullanıcı profilini güncelleyip hemen okuma kopyasından okursa eski halini görebilir. Hangi okumanın ana kopyadan yapılması gerektiğine karar vermek gerekir.
+- **Sonraki sinyal:** kullanıcılar başka ülkelerden geliyor ve statik dosyalar uzaktan yavaş yükleniyor; trafik faturası büyüyor.
+
+## 6. CDN
+
+Fotoğraflar, betik ve stil dosyaları CDN'e taşınır ([3.7](/buyume/cdn/)).
+
+- **Kazanç:** uzaktaki kullanıcılar için büyük hız kazancı; asıl sunuculardan çıkan trafik ve yük büyük ölçüde azalır.
+- **Yeni bedel:** dosya güncellemelerinin yönetimi, cache anahtarları, kişiye özel içeriğin yanlışlıkla saklanma riski.
+- **Sonraki sinyal:** bazı istekler uzun sürüyor (fotoğraf işleme, e-posta gönderme, rapor üretme) ve kullanıcıyı bekletiyor; ani yoğunluklarda bu işler sistemi tıkıyor.
+
+## 7. Kuyruklar ve arka plan işleri
+
+Kullanıcının beklemesi gerekmeyen işler bir **kuyruğa** bırakılır; ayrı **işçi** süreçler onları kendi hızlarında işler ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)). Kullanıcıya "fotoğrafın yükleniyor" denir ve cevap hemen döner.
+
+- **Kazanç:** cevaplar hızlanır; ani yoğunluklar kuyrukta birikir ve sistemi çökertmek yerine biraz gecikmeyle işlenir; işçiler ayrı ölçeklenir.
+- **Yeni bedel:** işler artık hemen değil "biraz sonra" biter; başarısız işlerin yeniden denenmesi, aynı işin iki kez yapılmaması ([2.8](/ag-ve-api/api-tasarimi/)) gibi sorular gelir.
+- **Sonraki sinyal:** sistem o kadar büyüdü ki bir şey bozulduğunda nerede bozulduğunu bulmak saatler sürüyor.
+
+## 8. Ölçüm, kayıt ve otomasyon
+
+Bütün sunuculardaki kayıtlar tek bir yerde toplanır; işlemci, gecikme, hata oranı gibi **metrikler** izlenir ve eşik aşılınca birilerine haber veren **alarmlar** kurulur ([9.3](/ileri-seviye/izleme-ve-alarm/)). Sürümler, testten geçip otomatik olarak, kademeli biçimde yayına çıkar.
+
+- **Kazanç:** sorunlar kullanıcılar fark etmeden görülür; bir sürüm sorun çıkarırsa hızlıca geri alınır.
+- **Yeni bedel:** bu araçları kurmak, ayarlamak ve gereksiz alarmlarla insanları yormamak bir iştir.
+
+Bu adım listenin sonunda duruyor ama aslında **ikinci adımdan itibaren** gereklidir. Ölçmediğin şeyi büyütemezsin: hangi adımın sırası geldiğini söyleyen sinyallerin hepsi buradan gelir.
+
+## 9. Birden çok veri merkezi
+
+Bütün sistem tek bir veri merkezindeyse, o veri merkezindeki bir elektrik kesintisi ya da ağ sorunu her şeyi durdurur. Sistem ikinci bir veri merkezine, çoğu zaman başka bir şehre ya da ülkeye kopyalanır; kullanıcılar coğrafi DNS ya da anycast ile en yakın merkeze yönlendirilir.
+
+- **Kazanç:** bir veri merkezinin tamamen gitmesine dayanmak; uzak kullanıcılar için daha düşük gecikme.
+- **Yeni bedel:** iki merkez arasında verinin nasıl eşitleneceği. Bu, sistem tasarımının en zor sorularından biridir ve [8. aşamanın](/yol-haritasi/#dagitik-sistemler) konusudur.
+
+## 10. Veritabanını bölmek
+
+Sonunda yazmalar bile tek bir ana veritabanının taşıyabileceğini aşar ya da veri tek bir makineye sığmaz. Veri, örneğin kullanıcı numarasına göre, birden çok veritabanına **bölünür** ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+
+- **Kazanç:** yazma kapasitesi ve depolama, parça sayısıyla birlikte büyür.
+- **Yeni bedel:** iki parçaya yayılan sorgular ve işlemler zorlaşır; parçalar arasında dengesizlik olur; parçaları yeniden düzenlemek büyük bir iştir. Bu yüzden bu adım genellikle **en sona** bırakılır.
+
+## Bütün resim
+
+<Diyagram
+  baslik="Fincan bugün"
+  ipucu="her kutu bir sorunun cevabı"
+  kutular={[
+    { id: "kullanici", ad: "Kullanıcılar", tur: "istemci", x: 0, y: 1 },
+    { id: "cdn", ad: "CDN", alt: "statik dosyalar", tur: "cache", x: 1, y: 0 },
+    { id: "lb", ad: "Load balancer", tur: "sunucu", x: 1, y: 1 },
+    { id: "app", ad: "Uygulama", alt: "durumsuz, N adet", tur: "sunucu", x: 2, y: 1 },
+    { id: "cache", ad: "Dağıtık cache", alt: "oturum, sıcak veri", tur: "cache", x: 3, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "ana + okuma kopyaları", tur: "veri", x: 3, y: 1 },
+    { id: "kuyruk", ad: "Kuyruk", tur: "kuyruk", x: 2, y: 2 },
+    { id: "isci", ad: "İşçiler", alt: "arka plan işleri", tur: "sunucu", x: 3, y: 2 },
+    { id: "depo", ad: "Nesne depolama", alt: "fotoğraflar", tur: "veri", x: 2, y: 0 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "cdn" },
+    { den: "kullanici", e: "lb" },
+    { den: "cdn", e: "depo", kesikli: true },
+    { den: "lb", e: "app" },
+    { den: "app", e: "cache" },
+    { den: "app", e: "db" },
+    { den: "app", e: "kuyruk" },
+    { den: "kuyruk", e: "isci" },
+    { den: "isci", e: "db" },
+  ]}
+  aciklama="Statik dosyalar CDN'den, gerisi load balancer'dan geçer. Durumsuz uygulama sunucuları sıcak veriyi cache'ten, kalıcı veriyi veritabanından okur; uzun işleri kuyruğa bırakır, işçiler onları arka planda tamamlar."
+/>
+
+<Hesap title="Her adım ne kadar taşır?">
+Bu sayılar uygulamaya göre çok değişir; amaç büyüklüklerin sırasını hissetmektir. Günlük aktif kullanıcının (DAU) yaklaşık onda birinin en yoğun saatte aktif olduğunu ve her birinin dakikada birkaç istek yaptığını varsayalım.
+
+1. **10.000 DAU:** yoğun saatte saniyede kabaca **50** istek. Tek bir sunucu rahatça taşır.
+2. **100.000 DAU:** saniyede **500** istek. Uygulama ile veritabanını ayırmak, belki ikinci bir uygulama sunucusu.
+3. **1 milyon DAU:** saniyede **5.000** istek. Load balancer, birkaç uygulama sunucusu, cache ve okuma kopyaları olmadan zorlanılır.
+4. **10 milyon DAU:** saniyede **50.000** istek. CDN, kuyruklar, kapsamlı izleme ve büyük olasılıkla birden çok veri merkezi.
+5. Her on katta mimari bir basamak değişir. Bir sonraki basamağı bugünden kurmak gerekmez; ama ona geçerken neyin değişeceğini bilmek gerekir.
+</Hesap>
+
+<Zihin title="mahalle kahvecisinden zincire">
+Ayşe'nin ilk dükkânında her şeyi kendisi yapıyordu: sipariş alıyor, kahve yapıyor, kasaya bakıyordu. Bu, tek sunucudur.
+
+Kalabalık artınca kasaya birini aldı: işleri ayırmak. Sonra tezgâha üç barista koydu ve kapıya müşterileri yönlendiren biri: load balancer. En çok satılan kurabiyeleri her sabah önceden hazırlayıp vitrine koydu: cache. İkinci bir depo kiraladı ki biri su basarsa öteki kalsın: kopyalar. Başka şehirlerde şubeler açtı: CDN ve birden çok veri merkezi. Kurye siparişlerini ayrı bir mutfağa devretti: kuyruk ve işçiler.
+
+Hiçbirini ilk gün yapmadı. Her birini, bir şey artık yürümediği gün yaptı. Ama her seferinde bir sonraki adımın ne olacağını biliyordu.
+</Zihin>
+
+<Tuzak>
+**İlk günden milyonlarca kullanıcıya göre kurmak.** Mikroservisler, çoklu veri merkezi ve bölünmüş veritabanıyla başlayan bir ürün, kullanıcı bulmadan önce karmaşıklığın bütün bedelini öder. Bugünün yükünün on katını taşıyacak kadar tasarla, yüz katını değil.
+
+**Sırayı atlamak.** Cache ve okuma kopyalarını denemeden veritabanını bölmeye kalkmak, en pahalı adımı en başa almaktır. Her adım, bir öncekinin gerçekten tükendiğini gösteren bir ölçümle atılır.
+</Tuzak>
+
+<KendiniSina soru="Fincan'da kullanıcılar giriş yaptıktan sonra bazen tekrar giriş ekranına düşüyor. Bu sorun hangi adımda ortaya çıkmış olabilir ve neden?">
+Load balancer ve birden çok uygulama sunucusuna geçilen 3. adımda. Oturumlar hâlâ her sunucunun kendi belleğinde tutuluyorsa, kullanıcının istekleri farklı sunuculara düştükçe oturumu tanımayan sunucu onu giriş ekranına yollar. Çözüm, sunucuları durumsuz yapmak: oturumları ortak bir depoya taşımak.
+</KendiniSina>
+
+<KendiniSina soru="Bir kullanıcı adını değiştirdi, sayfa yenilendi ve eski adı gördü. Birkaç saniye sonra yeni adı gördü. Hangi iki adım bu davranışa yol açmış olabilir?">
+Ya okuma kopyaları: değişiklik ana veritabanına yazıldı ama okuma, henüz değişikliği almamış bir kopyadan yapıldı. Ya da cache: eski ad cache'te duruyordu ve silinmemişti ya da kısa bir süre sonra süresi doldu. Kullanıcının kendi yaptığı değişikliği hemen görmesi gereken okumalar ana kopyadan yapılmalı ve güncellemede cache'teki kayıt silinmelidir.
+</KendiniSina>
+
+<KendiniSina soru="Yeni bir girişim, ilk sürümü için mikroservisler, üç veri merkezi ve bölünmüş bir veritabanı planlıyor. Ne önerirsin?">
+Tek bir uygulama, ayrı bir veritabanı ve önde bir load balancer ile başlamayı; ama uygulamayı baştan durumsuz yazmayı, dosyaları nesne depolamaya koymayı ve ölçümü ilk günden kurmayı. Bunlar ucuzdur ve sonraki adımların önünü açar. Diğer parçalar, ihtiyaç gösteren bir ölçüm geldiğinde eklenir; o zamana kadar ekibin zamanı ürüne gitmelidir.
+</KendiniSina>
+
+<Ozet>
+- Her parça bir sorunun cevabıdır ve kendi bedelini getirir; parça, sorunu gösteren bir sinyal geldiğinde eklenir.
+- Tipik yol: **tek sunucu → veritabanını ayır → load balancer ve durumsuz uygulama sunucuları → cache → veritabanı kopyaları → CDN → kuyruklar ve işçiler → çoklu veri merkezi → veritabanını bölmek.**
+- **Ölçüm ve otomasyon** listenin sonunda değil, başından itibaren gereklidir; diğer adımların sinyalleri oradan gelir.
+- Kabaca her **on katta** mimari bir basamak değişir. Bugünün on katına göre tasarla, yüz katına göre değil.
+- En pahalı adımlar (çoklu veri merkezi, veritabanını bölmek) en sona bırakılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Tek sunuculu bir uygulama hızla büyüyor. İlk ne yaparsın?"**
+
+"Önce neyin darboğaz olduğunu ölçerim. Çoğu zaman ilk adım veritabanını ayrı bir makineye taşımaktır. Sonra uygulamayı durumsuz hale getirip önüne bir load balancer koyar ve birden çok uygulama sunucusu çalıştırırım. Veritabanı zorlanırsa sık okunan veriyi cache'e alır, okumalar için kopyalar eklerim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Okuma kopyaları eklediniz ve kullanıcılar bazen kendi yaptıkları değişikliği göremiyor. Ne yaparsın?"**
+
+"Bu, kopyaların ana veritabanının biraz gerisinden gelmesinden kaynaklanıyor. Kullanıcının kendi yazdığı veriyi kısa bir süre boyunca ana kopyadan okurum: örneğin bir kullanıcı profilini güncelledikten sonraki birkaç saniye o kullanıcının profil okumalarını ana kopyaya yönlendiririm. Diğer kullanıcıların birkaç saniye eski veriyi görmesi genellikle sorun değildir. Kopyaların ne kadar geride olduğunu da bir metrik olarak izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemin bir sonraki büyüme adımına ne zaman geçmesi gerektiğine nasıl karar verirsin?"**
+
+"Her katman için bir kapasite sınırı ve bugün o sınırın ne kadarını kullandığımızı bilirim: yoğun saatteki istek sayısı, veritabanı işlemcisi, kopyaların gecikmesi, cache isabet oranı, kuyruk uzunluğu. Büyüme hızını bu sınırlara yansıtıp hangisine kaç ay kaldığını hesaplarım. Bir sonraki adımın kurulması ne kadar sürüyorsa, o sınıra en az o kadar zaman kala başlarım. Önce ucuz adımları tüketirim: sorgu iyileştirme, cache, kopyalar, daha büyük makine. Veritabanını bölmek ya da çoklu veri merkezi gibi geri dönüşü zor adımlar, ucuz seçeneklerin gerçekten bittiğini gösteren bir ölçümle ve ekibin bunları işletebileceği hazırlıkla atılır."
+</Mulakat>
+
+<Gezinti ders="milyonlarca-kullaniciya" />

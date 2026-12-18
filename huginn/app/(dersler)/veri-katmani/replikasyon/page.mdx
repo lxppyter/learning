@@ -1,0 +1,168 @@
+export const metadata = {
+  title: "4.3 Replikasyon",
+  description: "Verinin birden çok makinede kopyasını tutmak: lider ve takipçiler, eşzamanlı ve eşzamansız kopyalama, kopyalama gecikmesinin kullanıcıya yansıyan sorunları, failover'ın tehlikeleri, çok liderli ve lidersiz replikasyon.",
+};
+
+<Baslik
+  ders="replikasyon"
+  lead="Verinin tek bir kopyası varsa, o kopyanın bulunduğu disk bir gün bozulacak. Replikasyon aynı verinin birden çok makinede tutulmasıdır: hem kaybetmemek, hem daha çok okuma taşımak, hem de kullanıcıya daha yakın olmak için. Bu ders kopyaların nasıl güncel tutulduğunu ve güncel tutulamadığında ne olduğunu anlatıyor."
+/>
+
+<Senaryo>
+Bir gece saat 3'te Fincan'ın veritabanı makinesinin diski bozuldu. Ekip yedeği geri yükledi; yedek bir önceki gece alınmıştı. **Bir günlük** sipariş, yorum ve yeni kayıt kayboldu. Kahvecilere tek tek e-posta atıldı, ödemeler el ile eşleştirildi.
+
+Ekip hemen veritabanının ikinci bir kopyasını kurdu. Birkaç hafta sonra destek ekibine garip şikâyetler gelmeye başladı: "Yorumumu yazdım, sayfa yenilendi, yorumum yok. Bir daha yeniledim, geri geldi."
+</Senaryo>
+
+## Neden kopya tutarız?
+
+1. **Dayanıklılık ve erişilebilirlik:** bir makine giderse veri başka bir makinede durur ve sistem çalışmaya devam eder ([1.6](/temeller/erisilebilirlik-ve-spof/)).
+2. **Okuma kapasitesi:** okumalar kopyalara dağıtılır. Çoğu uygulamada okumalar yazmalardan kat kat fazladır.
+3. **Gecikme:** başka bir kıtadaki kullanıcılar kendilerine yakın bir kopyadan okur.
+
+Bütün zorluk tek bir yerden gelir: veri **değişir**. Bir kopyadaki değişiklik diğerlerine nasıl, ne zaman ulaşır?
+
+## Lider ve takipçiler
+
+En yaygın düzen **tek liderli** replikasyondur (leader-follower, primary-replica; eski belgelerde master-slave):
+
+- Bütün **yazmalar** tek bir kopyaya, **lidere** gider.
+- Lider her değişikliği bir akış halinde **takipçilere** gönderir; takipçiler aynı değişiklikleri aynı sırayla uygular. Bu akış çoğu zaman 4.1'deki write-ahead log'un kendisidir ([4.1](/veri-katmani/acid-ve-izolasyon/)).
+- **Okumalar** liderden ya da herhangi bir takipçiden yapılabilir.
+
+<Diyagram
+  baslik="Tek liderli replikasyon"
+  ipucu="yazma tek yere, okuma her yere"
+  kutular={[
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 0, y: 1 },
+    { id: "lider", ad: "Lider", alt: "bütün yazmalar", tur: "veri", x: 1.5, y: 0 },
+    { id: "t1", ad: "Takipçi 1", alt: "okumalar", tur: "veri", x: 3, y: 0 },
+    { id: "t2", ad: "Takipçi 2", alt: "okumalar", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "app", e: "lider", etiket: "yaz" },
+    { den: "app", e: "t2", etiket: "oku" },
+    { den: "lider", e: "t1", etiket: "değişiklikler", kesikli: true },
+    { den: "lider", e: "t2", kesikli: true },
+  ]}
+  vurgu={["lider"]}
+  aciklama="Uygulama yazmaları lidere, okumaları takipçilere gönderir. Lider değişiklik günlüğünü takipçilere aktarır; takipçiler aynı değişiklikleri aynı sırayla uygular. Takipçiler liderin biraz gerisinden gelir."
+/>
+
+## Eşzamanlı mı, eşzamansız mı?
+
+Lider bir yazmayı aldığında, takipçiler de onu alana kadar bekleyecek mi?
+
+- **Eşzamanlı** (synchronous): lider, takipçi "aldım" diyene kadar istemciye "tamam" demez. Takipçi her zaman günceldir ve lider çökerse hiçbir onaylanmış yazma kaybolmaz. Ama her yazma takipçinin cevabını bekler; takipçi yavaşlar ya da çökerse **yazmalar durur**.
+- **Eşzamansız** (asynchronous): lider yazmayı kendine kaydeder, hemen "tamam" der ve değişikliği takipçilere arkadan gönderir. Hızlıdır ve takipçilerin sorunlarından etkilenmez. Ama lider çökerse, henüz takipçilere ulaşmamış yazmalar **kaybolur**.
+
+Pratikte çoğu zaman ikisinin karışımı kullanılır: takipçilerden **biri** eşzamanlı, diğerleri eşzamansızdır. Eşzamanlı takipçi çökerse eşzamansızlardan biri onun yerine geçer. Böylece her onaylanmış yazma en az iki makinededir, ama tek bir yavaş makine bütün sistemi durduramaz.
+
+<Hesap title="Eşzamanlılığın bedeli, eşzamansızlığın riski">
+1. **Aynı veri merkezinde** eşzamanlı bir takipçi: her yazmaya bir gidiş dönüş eklenir, yaklaşık **0,5 ms** ([1.4](/temeller/gecikme-sayilari/)). Çoğu zaman göze alınabilir.
+2. **Başka bir kıtada** eşzamanlı bir takipçi: her yazmaya **100-150 ms** eklenir. Saniyede binlerce yazma alan bir sistem için çoğu zaman kabul edilemez.
+3. Eşzamansız takipçinin liderin **200 ms** gerisinde olduğunu, liderin saniyede **2.000** yazma aldığını varsayalım.
+4. Lider aniden çöker ve bu takipçi lider yapılırsa kaybolan yazmalar: 2.000 × 0,2 = **400**. Kullanıcılar bu yazmalar için "tamam" cevabını çoktan almıştı.
+5. Takipçinin geride kalması yük altında **saniyelere**, hatta dakikalara çıkabilir. Bu yüzden kopyalama gecikmesi izlenmesi gereken bir metriktir.
+</Hesap>
+
+## Gecikmenin kullanıcıya yansıması
+
+Eşzamansız replikasyonda takipçiler liderin biraz gerisindedir. Normalde bu milisaniyelerdir ve kimse fark etmez. Ama bazı durumlarda kullanıcı doğrudan görür:
+
+- **Kendi yazdığını görmek** (read-your-writes): kullanıcı profilini günceller, sayfa yenilenir ve okuma henüz güncellemeyi almamış bir takipçiden yapılır. Kullanıcı değişikliğinin kaybolduğunu sanar. Çözüm: kullanıcının **kendi** değiştirebildiği verileri, bir değişiklikten sonraki birkaç saniye boyunca liderden okumak.
+- **Zamanda geri gitmek** (monotonic reads): senaryodaki yorum sorunu buydu. İlk yenilemede okuma güncel bir takipçiden yapıldı ve yorum göründü; ikinci yenilemede daha geride olan başka bir takipçiden yapıldı ve yorum kayboldu. Çözüm: bir kullanıcının okumalarını hep **aynı** takipçiye yönlendirmek (örneğin kullanıcı numarasına göre).
+- **Sebep sonuçtan önce** (consistent prefix): bir soruyu ve cevabını okuyan biri, cevabı sorudan önce görebilir, çünkü ikisi farklı hızda kopyalanmıştır. Bu daha çok veri bölündüğünde ([4.5](/veri-katmani/partitioning-ve-sharding/)) ortaya çıkar; ilişkili yazmaları aynı yere koymak çözümün bir parçasıdır.
+
+Bu garantilerin hepsi [8. aşamada](/yol-haritasi/#dagitik-sistemler) tutarlılık modelleri olarak ayrıntılı ele alınacak.
+
+## Lider giderse: failover
+
+Takipçinin çökmesi kolaydır: geri geldiğinde kaldığı yerden değişiklikleri ister. Liderin çökmesi zordur; bir takipçinin lider yapılması gerekir. Buna **failover** denir ve üç adımı vardır: liderin gerçekten öldüğünü anlamak (çoğu zaman bir süre cevap vermemesinden), yeni lideri seçmek (genellikle en güncel takipçi) ve bütün yazmaları yeni lidere yönlendirmek.
+
+Her adımın bir tehlikesi var:
+
+- **Kaybolan yazmalar:** yeni lider eşzamansızsa, eski liderin son yazmalarını hiç almamış olabilir. Eski lider geri döndüğünde bu yazmalar çoğu zaman atılır.
+- **İki lider** (split brain): eski lider aslında ölmemiş, yalnızca ağ bağlantısı kopmuşsa, ikisi birden yazma kabul edebilir ve veri ikiye ayrılır. Eski liderin kesin olarak durdurulması gerekir.
+- **Yanlış alarm:** bekleme süresi çok kısaysa, geçici bir yavaşlık yüzünden gereksiz failover yapılır; çok uzunsa gerçek bir çökmede kesinti uzar.
+
+Failover'ı otomatik yapmak cazip ama risklidir; bunun güvenli nasıl yapılacağı [8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/) ve lider seçimi dersleri ([8.7](/dagitik-sistemler/raft/)) konusudur.
+
+## Çok liderli ve lidersiz replikasyon
+
+Tek lider her yazmanın tek bir yerden geçmesi demektir. İki alternatif var:
+
+- **Çok liderli** (multi-leader): her veri merkezinde bir lider vardır ve her biri yazma kabul eder; liderler değişiklikleri birbirine gönderir. Uzak kullanıcıların yazmaları hızlanır ve bir veri merkezinin gitmesi yazmaları durdurmaz. Bedeli: aynı veri iki yerde aynı anda farklı değiştirilebilir ve bu **çakışmanın** çözülmesi gerekir. "Son yazan kazanır" gibi basit kurallar, yazmalardan birini sessizce kaybettirir.
+- **Lidersiz** (leaderless): istemci yazmayı aynı anda birkaç kopyaya gönderir ve yeterli sayıda kopya "aldım" deyince yazma başarılı sayılır; okumalar da birkaç kopyadan yapılır. Dynamo ve Cassandra bu yolu izler ([8.5](/dagitik-sistemler/dynamo/)).
+
+<Hesap title="Lidersizde kaç kopya yeter?">
+1. Her veri **N = 3** kopyada tutuluyor.
+2. Yazma, **W = 2** kopya onaylayınca başarılı sayılıyor. Okuma **R = 2** kopyadan yapılıyor.
+3. W + R = 4 > N = 3. Yazılan 2 kopya ile okunan 2 kopya en az **bir** kopyada kesişmek zorunda; okuma en az bir güncel kopya görür ve sürüm numarasına bakarak en yenisini seçer.
+4. Kopyalardan biri çökse bile hem yazma (2 kopya kalır) hem okuma (2 kopya kalır) çalışır.
+5. W = 1, R = 1 seçilirse sistem çok hızlanır ama okuma eski bir kopyaya denk gelebilir: 1 + 1 = 2, 3'ten büyük değil.
+</Hesap>
+
+<Takas title="Hangi replikasyon düzeni?">
+| | Tek lider | Çok lider | Lidersiz |
+|---|---|---|---|
+| Yazma nereye | Yalnızca lidere | Her veri merkezindeki lidere | Birkaç kopyaya birden |
+| Yazma çakışması | Olmaz | **Olur**, çözülmesi gerekir | Olur; sürümlerle çözülür |
+| Bir makine giderse | Lider giderse failover gerekir | Diğer liderler devam eder | Yeterli kopya varsa fark edilmez |
+| Anlaşılması ve işletilmesi | En kolay | Zor | Orta; ayarlar önemli |
+| Tipik kullanım | İlişkisel veritabanlarının çoğu | Birden çok veri merkezi, çevrimdışı çalışan uygulamalar | Çok yüksek erişilebilirlik isteyen anahtar-değer depoları |
+</Takas>
+
+<Zihin title="tahtadaki ders">
+Öğretmen tahtaya yazıyor, öğrenciler defterlerine geçiriyor. Tahta lider, defterler takipçilerdir. Hızlı yazan öğrencinin defteri tahtayla neredeyse aynıdır; yavaş yazanınki birkaç satır geridedir: kopyalama gecikmesi.
+
+Bir arkadaşın notlarını önce hızlı öğrencinin, sonra yavaş öğrencinin defterinden okursan, son satır önce var sonra yok olur. Öğretmen dersin ortasında sınıftan çıkarsa, dersi en çok yazmış öğrenci devam ettirir; ama onun defterinde olmayan son satırlar kaybolmuştur. Bir de öğretmen yalnızca kapının önüne çıkmışsa ve geri dönüp yazmaya devam ederse, tahtada iki ayrı ders ilerler: iki lider.
+</Zihin>
+
+<Tuzak>
+**Kopyayı yedek sanmak.** Biri yanlışlıkla `DELETE FROM siparisler` çalıştırırsa bu komut milisaniyeler içinde bütün takipçilere de uygulanır. Replikasyon donanım arızasına karşı korur, insan hatasına ve bozuk bir yazılım sürümüne karşı korumaz. Belirli bir ana geri dönülebilen gerçek yedekler ayrıca gerekir ([9.7](/ileri-seviye/veri-butunlugu/)).
+
+**Yazdıktan hemen sonra takipçiden okumak.** "Kaydet ve sayfayı yeniden yükle" akışında okuma takipçiye giderse kullanıcı eski veriyi görür. Bu akışlarda okumayı liderden yap.
+</Tuzak>
+
+<KendiniSina soru="Bir e-ticaret sitesinde kullanıcılar sepete ürün ekliyor, sepet sayfasında ürün bazen görünmüyor ve birkaç saniye sonra beliriyor. Veritabanında bir lider ve üç eşzamansız takipçi var. Ne oluyor, ne önerirsin?">
+Ekleme lidere yazılıyor ama sepet sayfası takipçilerden birinden okunuyor ve o takipçi henüz değişikliği almamış. Bu, kendi yazdığını görme garantisinin eksikliği. Sepet gibi kullanıcının kendi değiştirdiği veriyi liderden okumayı, ya da kullanıcının son yazmasından sonraki birkaç saniye boyunca o kullanıcının okumalarını lidere yönlendirmeyi öneririm.
+</KendiniSina>
+
+<KendiniSina soru="Ekip, bir bankacılık sisteminde lider ile başka bir ülkedeki takipçi arasında eşzamanlı replikasyon istiyor. Ne kazanırlar, neyi göze almaları gerekir?">
+Kazançları: bir ülkedeki veri merkezi tamamen gitse bile onaylanmış hiçbir işlem kaybolmaz. Bedeli: her yazmaya ülkeler arası bir gidiş dönüş, yani onlarca ya da yüz milisaniyeden fazla eklenir; ayrıca uzaktaki takipçiye ulaşılamazsa yazmalar durur. Bu yüzden genellikle aynı bölgede bir eşzamanlı takipçi ve uzak bölgede eşzamansız bir takipçi kullanılır ya da uzak kopyalardan birinin onayını bekleyen ama hangisi olduğu önemli olmayan bir düzen kurulur.
+</KendiniSina>
+
+<KendiniSina soru="Lidersiz bir sistemde N = 5. Okumaların her zaman en az bir güncel kopya görmesini istiyorsun ve yazmaların bir kopya çökünce bile çalışmasını istiyorsun. W ve R için ne seçersin?">
+W + R'nin 5'ten büyük olması gerekir. W = 3 ve R = 3 iyi bir seçimdir: toplam 6, ve 5 kopyadan ikisi çökse bile hem yazma hem okuma 3 kopyaya ulaşabilir. Yazmaları hızlandırmak için W = 2, R = 4 de seçilebilir ama o zaman okumalar daha yavaşlar ve iki kopya çökünce okumalar çalışmaz.
+</KendiniSina>
+
+<Ozet>
+- **Replikasyon**, aynı verinin birden çok makinede tutulmasıdır: dayanıklılık, okuma kapasitesi ve düşük gecikme için.
+- **Tek liderli** düzende yazmalar lidere gider, değişiklikler takipçilere aktarılır, okumalar dağıtılır.
+- **Eşzamanlı** kopyalama veri kaybını önler ama yazmaları yavaşlatır; **eşzamansız** hızlıdır ama failover'da son yazmaları kaybettirebilir. Genellikle bir eşzamanlı, gerisi eşzamansız.
+- Kopyalama gecikmesi kullanıcıya **kendi yazdığını görememe**, **zamanda geri gitme** ve **sebepten önce sonuç** olarak yansır.
+- **Failover** tehlikelidir: kaybolan yazmalar, iki lider, yanlış alarm.
+- **Çok liderli** düzen çakışma çözümü, **lidersiz** düzen W + R > N gibi çoğunluk ayarları gerektirir.
+- Kopya **yedek değildir**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Read replica nedir, ne işe yarar?"**
+
+"Ana veritabanının değişikliklerini sürekli alıp uygulayan, yalnızca okuma kabul eden bir kopyadır. Okuma isteklerini bu kopyalara dağıtarak ana veritabanının yükünü azaltırız. Ana veritabanı çökerse kopyalardan biri onun yerine geçirilebilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Eşzamanlı ve eşzamansız replikasyon arasındaki fark nedir?"**
+
+"Eşzamanlıda lider, takipçi değişikliği aldığını onaylayana kadar istemciye başarılı demez; veri kaybolmaz ama her yazma takipçiyi bekler ve takipçi giderse yazmalar durabilir. Eşzamansızda lider hemen başarılı der ve değişikliği arkadan gönderir; hızlıdır ama lider çökerse henüz aktarılmamış yazmalar kaybolur ve takipçiler biraz eski veri gösterir. Genellikle aynı bölgede bir eşzamanlı takipçi, geri kalanlar eşzamansız kurulur."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Otomatik failover kurarken nelere dikkat edersin?"**
+
+"Önce liderin gerçekten öldüğüne nasıl karar verileceğine: tek bir sağlık kontrolüne değil, birden çok gözlemcinin çoğunluk kararına dayanırım; bekleme süresini, geçici yavaşlıklarda gereksiz failover yapmayacak ama kesintiyi de uzatmayacak şekilde ayarlarım. İki lider durumunu önlemek için eski liderin yazma kabul etmesini kesin olarak engellerim: ya erişimini keserim ya da her liderlik dönemine artan bir numara verip eski numarayla gelen yazmaları reddederim. Eşzamansız takipçi lider olursa hangi yazmaların kaybolabileceğini önceden bilirim ve bunun kabul edilemeyeceği veriler için en az bir eşzamanlı takipçi tutarım. Uygulamaların yeni lideri ne kadar hızlı bulduğunu test ederim ve failover'ı düzenli olarak bilerek tetikleyip prova ederim; hiç denenmemiş bir failover, gerçek gün geldiğinde çalışmaz."
+</Mulakat>
+
+<Gezinti ders="replikasyon" />

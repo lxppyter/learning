@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { yerlesim, type DiyagramGirdisi, type KutuTuru, type YerlesikKutu } from "@/lib/diyagram";
 
 // Box-and-arrow diagrams for lessons. Colours come from the theme variables,
@@ -13,6 +14,17 @@ const RENK: Record<KutuTuru, string> = {
 };
 
 /** A short, stable id for SVG markers, so two diagrams on a page never share one. */
+// Diagram titles and hints are uppercased under lang="tr", which turns an English
+// "i" into "İ". Write English terms in square brackets ("[Sharding]"): they render
+// inside lang="en" (SHARDING) and the brackets are dropped.
+function ingilizce(s: string): ReactNode {
+  return s.split(/\[([^\]]+)\]/).map((parca, i) => (i % 2 ? <span key={i} lang="en">{parca}</span> : parca));
+}
+
+function duz(s: string): string {
+  return s.replace(/\[([^\]]+)\]/g, "$1");
+}
+
 function kimlik(s: string): string {
   let h = 0;
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0;
@@ -67,17 +79,17 @@ export function Diyagram({
   vurgu = [],
 }: DiyagramGirdisi & { baslik: string; ipucu?: string; aciklama?: string; vurgu?: string[] }) {
   const y = yerlesim({ kutular, oklar, gruplar });
-  const ok = kimlik(baslik);
+  const ok = kimlik(duz(baslik));
   const pay = 8;
   return (
     <figure className="not-prose bg-grid my-8 rounded-lg border border-rule bg-raised p-5">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-        <div className="font-mono text-[11px] tracking-[0.18em] text-signal uppercase">▣ {baslik}</div>
-        {ipucu && <div className="font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase">{ipucu}</div>}
+        <div className="font-mono text-[11px] tracking-[0.18em] text-signal uppercase">▣ {ingilizce(baslik)}</div>
+        {ipucu && <div className="font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase">{ingilizce(ipucu)}</div>}
       </div>
       <svg
         role="img"
-        aria-label={baslik}
+        aria-label={duz(baslik)}
         viewBox={`${-pay} ${-pay} ${y.genislik + 2 * pay} ${y.yukseklik + 2 * pay}`}
         className="mx-auto block h-auto w-full"
         style={{ maxWidth: y.genislik + 2 * pay }}

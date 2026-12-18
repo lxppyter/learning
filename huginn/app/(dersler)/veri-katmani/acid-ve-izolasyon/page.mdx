@@ -1,0 +1,190 @@
+export const metadata = {
+  title: "4.1 ACID, işlemler ve izolasyon seviyeleri",
+  description: "Veritabanı işleminin dört sözü (ACID), eşzamanlı işlemlerin birbirini nasıl bozabileceği (kirli okuma, kayıp güncelleme, hayalet satırlar, write skew) ve izolasyon seviyelerinin bunlardan hangisini önlediği.",
+};
+
+<Baslik
+  ders="acid-ve-izolasyon"
+  lead="Tek bir kullanıcı varken veritabanı hiç yanılmaz. Sorunlar, aynı veriye aynı anda iki kişi dokunduğunda ya da bir işlemin yarısında elektrik gittiğinde başlar. Bu ders veritabanının bu anlar için verdiği sözleri ve o sözlerin nerede bittiğini anlatıyor."
+/>
+
+<Senaryo>
+Fincan bir kampanya yaptı: bir kahvecinin "ayın çekirdeği" paketinden yalnızca **1** tane kalmıştı ve uygulamada indirimli görünüyordu.
+
+İki müşteri aynı saniyede "satın al"a bastı. İkisi de ödeme yaptı, ikisine de "siparişin alındı" mesajı gitti. Kahvecinin stok ekranında paket sayısı **-1** görünüyordu.
+
+Aynı hafta başka bir şey oldu: bir müşterinin kartından para çekildi ama sipariş hiç oluşmadı. Sunucu tam ödeme ile sipariş kaydı arasında yeniden başlatılmıştı.
+
+İki hata da aynı soruya çıkıyordu: veritabanı bize tam olarak neyi garanti ediyor?
+</Senaryo>
+
+## İşlem: ya hepsi ya hiçbiri
+
+Bir **işlem** (transaction), veritabanına "bunları tek bir iş olarak yap" diye verilen bir grup komuttur. Sipariş vermek aslında birkaç adımdır: stoktan düş, ödemeyi kaydet, siparişi oluştur. Bunlar bir işlemin içine konur:
+
+```
+BEGIN;
+  UPDATE stok    SET adet = adet - 1 WHERE urun_id = 42;
+  INSERT INTO odemeler  (...) VALUES (...);
+  INSERT INTO siparisler (...) VALUES (...);
+COMMIT;
+```
+
+`COMMIT` dendiğinde hepsi birden kalıcı olur. Arada bir şey ters giderse `ROLLBACK` ile ya da sunucu çökerse kendiliğinden hiçbiri olmamış sayılır.
+
+## ACID: dört söz
+
+İlişkisel veritabanlarının işlemler için verdiği sözler dört harfle özetlenir:
+
+- **A, Atomicity** (bölünmezlik): işlem ya tamamen olur ya hiç olmaz. Senaryodaki "para çekildi, sipariş yok" hatası, iki adımın **ayrı** işlemlerde yapılmasından doğuyordu. Aynı işlemde olsalardı, yeniden başlatma ikisini birden geri alırdı.
+- **C, Consistency** (tutarlılık): işlem, veritabanını kurallarına uyan bir durumdan yine kurallarına uyan bir duruma taşır. "Stok eksiye düşemez" gibi kuralları sen tanımlarsın (örneğin bir `CHECK (adet >= 0)` kısıtıyla); veritabanı bunları çiğneyen işlemi reddeder. Bu harf veritabanından çok **senin** tanımladığın kurallarla ilgilidir.
+- **I, Isolation** (yalıtım): aynı anda çalışan işlemler birbirinin yarım kalmış işini görmez; sanki sırayla çalışıyormuş gibi davranırlar. Ama "sanki sırayla" sözünün ne kadar sıkı tutulduğu ayarlanabilir; bu dersin asıl konusu bu.
+- **D, Durability** (kalıcılık): `COMMIT` başarılı döndüyse, hemen ardından elektrik gitse bile veri kaybolmaz.
+
+<Diyagram
+  baslik="Kalıcılık nasıl sağlanır?"
+  ipucu="önce günlük, sonra tablo"
+  kutular={[
+    { id: "app", ad: "Uygulama", alt: "COMMIT", tur: "sunucu", x: 0, y: 0.5 },
+    { id: "db", ad: "Veritabanı", tur: "sunucu", x: 1.5, y: 0.5 },
+    { id: "wal", ad: "Günlük (WAL)", alt: "diske sırayla eklenir", tur: "veri", x: 3, y: 0 },
+    { id: "tablo", ad: "Tablo dosyaları", alt: "sonra, kendi hızında", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "app", e: "db" },
+    { den: "db", e: "wal", etiket: "1. önce" },
+    { den: "db", e: "tablo", etiket: "2. sonra", kesikli: true },
+  ]}
+  aciklama="Veritabanı değişikliği önce diskteki bir günlüğe (write-ahead log) yazar ve ancak o yazma diske ulaştıktan sonra COMMIT'in başarılı olduğunu söyler. Tablo dosyaları daha sonra güncellenir. Çökmeden sonra veritabanı günlüğü baştan okuyup yarım kalan işleri tamamlar ya da geri alır."
+/>
+
+Günlüğe yazmak hızlıdır çünkü dosyanın sonuna **sırayla** eklenir. Tabloları rastgele yerlerinden güncellemek ise yavaştır; bu yüzden ertelenir. Bu fikir, yani "önce sırayla günlüğe yaz, gerisini sonra yap", bu aşamanın ilerleyen derslerinde ([4.2](/veri-katmani/indeks-btree-lsm/), [4.3](/veri-katmani/replikasyon/)) tekrar tekrar karşına çıkacak.
+
+## Eşzamanlılık neyi bozar?
+
+Yalıtım en kolay, bozulduğunda ne olduğuna bakarak anlaşılır. Aynı anda çalışan iki işlemin yol açabileceği tipik sorunlar:
+
+- **Kirli okuma** (dirty read): bir işlem, başka bir işlemin henüz `COMMIT` etmediği değişikliği görür. O işlem geri alınırsa, hiç var olmamış bir veriye göre karar verilmiş olur.
+- **Tekrarlanamayan okuma** (non-repeatable read): aynı işlemin içinde aynı satır iki kez okunur ve arada başka bir işlem onu değiştirdiği için iki farklı sonuç gelir.
+- **Hayalet satırlar** (phantom read): aynı sorgu iki kez çalışır ve arada başka bir işlem yeni satır eklediği için ikincisinde fazladan satırlar görünür.
+- **Kayıp güncelleme** (lost update): iki işlem aynı değeri okur, ikisi de kendi hesabıyla üzerine yazar; birinin yazdığı kaybolur.
+- **Write skew** (yazma çarpıklığı): iki işlem aynı veriyi okur, okuduklarına göre **farklı** satırları değiştirir; tek tek bakınca ikisi de kurala uyar ama birlikte kuralı çiğner.
+
+Senaryodaki stok hatası tam bir kayıp güncellemeydi:
+
+| Zaman | Müşteri A'nın işlemi | Müşteri B'nin işlemi |
+|---|---|---|
+| 1 | Stoğu oku: **1** | |
+| 2 | | Stoğu oku: **1** |
+| 3 | "1 > 0, satabilirim"; stoğu **0** yap | |
+| 4 | | "1 > 0, satabilirim"; stoğu **0** yap |
+| 5 | Sipariş oluştur, COMMIT | Sipariş oluştur, COMMIT |
+
+İki paket satıldı, stok yalnızca bir kez düştü. (Kahvecinin ekranındaki -1 ise, düzeltmeye çalışan bir kodun ikinci kez düşmesinden geliyordu.)
+
+## İzolasyon seviyeleri
+
+Bütün işlemleri gerçekten tek tek, sırayla çalıştırmak her sorunu önler ama yavaştır. Bu yüzden veritabanları seçilebilir **izolasyon seviyeleri** sunar. Seviye yükseldikçe daha çok sorun önlenir, ama daha çok bekleme ya da daha çok "işlemi yeniden dene" hatası olur.
+
+<Takas title="Hangi seviye neyi önler?">
+| Seviye | Kirli okuma | Tekrarlanamayan okuma | Hayalet satır | Kayıp güncelleme / write skew |
+|---|---|---|---|---|
+| Read uncommitted | Olabilir | Olabilir | Olabilir | Olabilir |
+| Read committed | **Önlenir** | Olabilir | Olabilir | Olabilir |
+| Repeatable read / snapshot | Önlenir | **Önlenir** | Veritabanına göre değişir | Kayıp güncellemeyi çoğu zaman önler; write skew olabilir |
+| Serializable | Önlenir | Önlenir | **Önlenir** | **Önlenir** |
+</Takas>
+
+İki önemli not:
+
+1. **Varsayılan seviye çoğu zaman en güçlüsü değildir.** PostgreSQL'in varsayılanı read committed, MySQL'in InnoDB motorununki repeatable read'dir. Yani senaryodaki gibi bir kod, hiçbir şey ayarlanmadan çalıştırıldığında kayıp güncellemeye açıktır.
+2. **Aynı ad, farklı davranış.** "Repeatable read" gibi adlar standartta tanımlıdır ama her veritabanı onu biraz farklı uygular. Çoğu modern veritabanı bunu **snapshot isolation** ile yapar: işlem başladığı anın bir "fotoğrafını" görür, başkalarının sonradan yaptığı değişiklikleri görmez. Buna **MVCC** (çok sürümlü eşzamanlılık kontrolü) denir: veritabanı bir satırın birkaç sürümünü bir süre birlikte tutar; okuyanlar yazanları, yazanlar okuyanları beklemez.
+
+## Kayıp güncellemeyi önlemenin dört yolu
+
+Her zaman serializable'a geçmek gerekmez. Senaryodaki stok sorunu için seçenekler:
+
+1. **Hesabı veritabanına yaptır.** Önce okuyup uygulamada hesaplamak yerine tek bir komut:
+   ```
+   UPDATE stok SET adet = adet - 1
+   WHERE urun_id = 42 AND adet > 0;
+   ```
+   Veritabanı bu satırı güncellerken kilitler; ikinci işlem birinciyi bekler, sonra `adet > 0` koşulu tutmadığı için hiçbir satırı güncellemez. Uygulama "0 satır güncellendi" sonucunu görüp "stok bitti" der. En basit ve en hızlı çözüm budur.
+2. **Okurken kilitle.** `SELECT ... FOR UPDATE` ile satır okunurken kilitlenir; işlem bitene kadar başka kimse onu değiştiremez ya da kilitleyemez. Okuma ile yazma arasında karmaşık bir hesap varsa kullanılır.
+3. **İyimser kontrol** (optimistic concurrency): satıra bir `surum` sütunu eklenir. Güncelleme `WHERE surum = 7` koşuluyla yapılır ve sürüm 8 olur. Arada biri değiştirdiyse güncelleme 0 satır döner ve uygulama baştan dener. Çakışma nadirse kilitten hızlıdır ([8.11](/dagitik-sistemler/optimistic-concurrency/)).
+4. **Serializable seviyesine geçmek.** Veritabanı çakışmayı kendisi fark eder ve işlemlerden birini hatayla geri çevirir. Uygulamanın bu hatayı yakalayıp işlemi **yeniden denemesi** gerekir.
+
+<Hesap title="Popüler bir satır saniyede kaç işlem taşır?">
+1. Kampanya ürününün stok satırını her sipariş kilitliyor. Kilit, işlem bitene kadar tutuluyor.
+2. Bir sipariş işlemi kilidi aldıktan sonra **5 ms** daha sürüyor (ödemeyi ve siparişi yazmak, COMMIT).
+3. Aynı satırı kilitleyen işlemler sırayla çalışmak zorunda: o satır için en fazla 1.000 / 5 = **200** sipariş/saniye.
+4. İşlemin içinde ödeme sağlayıcısına bir ağ çağrısı yapılsaydı ve bu **300 ms** sürseydi: 1.000 / 305 ≈ **3** sipariş/saniye. Sunucuların geri kalanı ne kadar güçlü olursa olsun, kampanya saniyede üç siparişe kilitlenirdi.
+5. Ders: kilit tutan işlemleri **kısa** tut. Yavaş dış çağrıları işlemin dışına al; tek bir satır çok sıcaksa onu birkaç satıra bölmeyi (örneğin stoğu 10 ayrı "kova"ya dağıtmayı) düşün.
+</Hesap>
+
+## Write skew: kurallar birlikte çiğnendiğinde
+
+Fincan'ın bir kuralı var: her kahvecide vardiyada **en az bir barista** olmalı. İki barista, Ali ile Elif, aynı vardiyadalar ve ikisi de aynı anda uygulamadan izin istiyor:
+
+1. Ali'nin işlemi: "vardiyada kaç kişi var?" → **2**. "1'den fazla, izin alabilirim." Ali'yi vardiyadan çıkarır.
+2. Elif'in işlemi, aynı anda: "kaç kişi var?" → **2** (Ali'nin değişikliğini henüz görmüyor). Elif'i vardiyadan çıkarır.
+3. İkisi de COMMIT eder. Vardiyada **kimse** kalmadı.
+
+İki işlem **farklı satırları** değiştirdiği için kilitlenme olmadı ve snapshot isolation bunu yakalamadı. Çözümler: serializable seviye, ya da kararın dayandığı satırları (vardiyadaki herkesin satırını) `FOR UPDATE` ile kilitlemek, ya da kuralı tek bir satırda tutulan bir sayaçla ifade edip o satırı güncellemek.
+
+<Zihin title="ortak sipariş defteri">
+Kahvecide sipariş defterini tek bir kişi tutarken hiç hata olmaz. İki garson aynı deftere aynı anda yazmaya başlarsa sorunlar çıkar.
+
+Kirli okuma, garsonun öbürünün daha silmeye karar verebileceği bir satırı okuyup mutfağa iletmesidir. Kayıp güncelleme, iki garsonun aynı stok sayısını okuyup ikisinin de "bir eksilttim" diye yazmasıdır. Write skew, iki garsonun da "masada başka biri var, ben kalkabilirim" deyip birlikte kalkmasıdır.
+
+İzolasyon seviyesi, garsonlara ne kadar sıkı bir kural koyduğundur: "kalemi bırakmadan başkası yazamaz" en güvenlisidir ama sıra uzar. "Herkes yazar ama kimse yarım satırı okumaz" hızlıdır ama bazı hataları yakalamaz.
+</Zihin>
+
+<Tuzak>
+**Önce oku, uygulamada hesapla, sonra yaz.** ORM'lerle yazılan "nesneyi getir, alanını değiştir, kaydet" kodu, varsayılan izolasyonda kayıp güncellemeye açıktır. Sayaçlar ve stok gibi değerleri tek bir `UPDATE ... SET x = x - 1` komutuyla değiştir.
+
+**İşlemin içinde ağ çağrısı yapmak.** Ödeme sağlayıcısına, e-posta servisine ya da başka bir servise yapılan çağrı işlemin içindeyse, kilitler o çağrı boyunca tutulur. Dış servis yavaşlarsa veritabanı da durur. Ayrıca işlem geri alınsa bile dış çağrı geri alınmaz.
+
+**Serializable'a geçip yeniden denemeyi unutmak.** Serializable seviye çakışmayı bir hatayla bildirir. Uygulama bu hatayı yakalayıp işlemi baştan çalıştırmazsa, kullanıcı sebepsiz yere hata görür.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcının cüzdan bakiyesi 100 TL. Aynı anda iki ayrı 80 TL'lik harcama isteği geliyor. Kod önce bakiyeyi okuyor, 80'den büyükse bakiyeyi 20 yapıp kaydediyor. Sonuç ne olabilir, nasıl düzeltirsin?">
+İki istek de bakiyeyi 100 olarak okur, ikisi de "yeterli" der ve ikisi de bakiyeyi 20 yapar: 160 TL harcandı ama bakiye yalnızca 80 TL düştü. Bu bir kayıp güncellemedir. Düzeltmek için hesabı veritabanına yaptırırım: `UPDATE cuzdan SET bakiye = bakiye - 80 WHERE id = ... AND bakiye >= 80`; güncellenen satır sayısı 0 ise harcamayı reddederim. Alternatif olarak satırı `FOR UPDATE` ile kilitleyerek okurum.
+</KendiniSina>
+
+<KendiniSina soru="Ekip 'COMMIT döndükten hemen sonra sunucu çökse bile verimiz kaybolmaz' diyor. Bu sözü hangi mekanizma sağlar, hangi ayar bu sözü bozabilir?">
+Kalıcılığı write-ahead log sağlar: veritabanı COMMIT'i, değişiklik günlüğe yazılıp diske ulaştıktan sonra onaylar. Performans için günlüğün diske hemen yazılmasını kapatan ya da geciktiren bir ayar (örneğin eşzamanlı yazmayı kapatmak) açılırsa, çökmeden önceki son birkaç milisaniyenin işlemleri kaybolabilir. Disk ya da sanal makine katmanının yazmaları önbellekte bekletip "yazıldı" demesi de aynı sözü bozabilir.
+</KendiniSina>
+
+<KendiniSina soru="Bir toplantı odası rezervasyon sisteminde, aynı odaya aynı saat için iki rezervasyon oluştu. Kod önce 'bu saatte rezervasyon var mı?' diye bakıyor, yoksa yeni satır ekliyor. Bu hangi sorun ve neden repeatable read yetmeyebilir?">
+Bu bir write skew ya da hayalet satır sorunudur: iki işlem de "yok" sonucunu görür ve ikisi de yeni bir satır ekler. Ortada kilitlenecek mevcut bir satır olmadığı için snapshot isolation çakışmayı fark etmez. Çözüm: serializable seviye ve yeniden deneme, ya da veritabanında oda ve saat aralığı için bir benzersizlik ya da çakışma kısıtı tanımlamak; ya da her oda ve zaman dilimi için önceden satırlar oluşturup onları kilitlemek.
+</KendiniSina>
+
+<Ozet>
+- **İşlem**, birkaç komutu tek bir iş olarak çalıştırır: ya hepsi olur ya hiçbiri.
+- **ACID:** bölünmezlik, tutarlılık (senin kuralların), yalıtım, kalıcılık. Kalıcılık **write-ahead log** ile sağlanır.
+- Eşzamanlı işlemlerin sorunları: **kirli okuma, tekrarlanamayan okuma, hayalet satır, kayıp güncelleme, write skew.**
+- **İzolasyon seviyeleri** bu sorunların ne kadarının önleneceğini seçer. Varsayılan seviye çoğu zaman en güçlüsü değildir.
+- Kayıp güncellemeye karşı: hesabı tek bir `UPDATE` ile veritabanına yaptır, `FOR UPDATE` ile kilitle, sürüm sütunuyla iyimser kontrol yap ya da serializable kullanıp yeniden dene.
+- Kilit tutan işlemleri kısa tut; işlemin içinde ağ çağrısı yapma.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"ACID ne demek?"**
+
+"Veritabanı işlemlerinin dört özelliği. Atomicity: işlem ya tamamen olur ya hiç olmaz. Consistency: işlem veritabanını tanımlı kurallara uyan bir durumdan yine kurallara uyan bir duruma taşır. Isolation: eşzamanlı işlemler birbirinin yarım kalmış işini görmez. Durability: işlem onaylandıktan sonra çökme olsa bile kaybolmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"İki kullanıcı aynı anda son ürünü satın alıyor. Stoğun eksiye düşmemesini nasıl garanti edersin?"**
+
+"Stoğu uygulamada okuyup hesaplamam; tek bir koşullu güncelleme yaparım: adet sıfırdan büyükse bir azalt. Veritabanı satırı güncellerken kilitlediği için ikinci işlem birincinin bitmesini bekler ve koşul artık tutmadığı için hiçbir şey güncellemez; uygulama da stok bitti cevabını verir. Ayrıca stok sütununa sıfırdan küçük olamaz kısıtı koyarım ki bir hata olursa veritabanı reddetsin. Okuma ile yazma arasında karmaşık bir iş varsa satırı FOR UPDATE ile kilitlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemde hangi izolasyon seviyesini kullanacağına nasıl karar verirsin?"**
+
+"Varsayılan seviyeyle başlarım ama hangi anomalilere açık olduğunu bilerek. Sonra iş kurallarını tek tek ele alırım: her biri tek bir satırla ifade edilebiliyorsa atomik güncellemeler ve kısıtlar yeterlidir. Birden çok satıra yayılan kurallar, yani write skew riski olanlar için ya o işlemleri serializable çalıştırır ve çakışma hatalarında yeniden denerim, ya da kuralı tek bir satıra indirip onu kilitlerim. Serializable'ı her yere açmak yerine yalnızca gereken işlemlerde kullanırım, çünkü yük altında çakışma ve yeniden deneme oranı artar. İzlediğim şeyler: kilit bekleme süreleri, çakışma kaynaklı geri almalar ve uzun süren işlemler. Uzun işlemler hem kilitleri hem eski satır sürümlerini tutarak bütün veritabanını yavaşlatır."
+</Mulakat>
+
+<Gezinti ders="acid-ve-izolasyon" />

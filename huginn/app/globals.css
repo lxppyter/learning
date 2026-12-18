@@ -31,6 +31,8 @@
   --tk-special: #929aa2;
   --tk-param: #e0b3d0;
   --tk-comment: #5f6a74;
+  --kutu-mavi: #7fb0d6;
+  --kutu-mor: #b8a2e3;
 }
 [data-theme="light"] {
   --ground: #ebe6dc;
@@ -59,9 +61,13 @@
   --tk-special: #5d5a52;
   --tk-param: #7a4a6c;
   --tk-comment: #77736a;
+  --kutu-mavi: #1d5c94;
+  --kutu-mor: #5e3fa3;
 }
 
 @theme inline {
+  --color-kutu-mavi: var(--kutu-mavi);
+  --color-kutu-mor: var(--kutu-mor);
   --color-ground: var(--ground);
   --color-raised: var(--raised);
   --color-raised-2: var(--raised-2);
