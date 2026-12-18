@@ -1,0 +1,224 @@
+export const metadata = {
+  title: "9.8 Dağıtık key-value store",
+  description: "Birçok makineye yayılan, kalıcı ve yüksek erişilebilir bir anahtar-değer deposunu baştan tasarlamak: tutarlı hash ile bölümleme, N/R/W ile ayarlanabilir tutarlılık, düğüm içinde LSM tabanlı depolama motoru, sürüm vektörleri ve çakışmalar, hinted handoff, Merkle ağaçlarıyla onarım, gossip ile üyelik ve düğüm ekleme ile çıkarmanın maliyeti.",
+};
+
+<Baslik
+  ders="key-value-store"
+  lead="Bu ders, şimdiye kadar parça parça öğrendiğimiz neredeyse her şeyi bir araya getiriyor: bölümleme, replikasyon, quorum, çakışmalar, hata tespiti, depolama motoru. Hedef, milyarlarca anahtarı yüzlerce makinede saklayan, bir makine ya da bir rack kaybolsa bile yazmaya ve okumaya devam eden bir depo. Mülakatlarda en sık sorulan 'zor' problemlerden biridir, çünkü her tasarım kararının bir takası vardır."
+/>
+
+<Senaryo>
+Fincan'ın sepetleri, oturumları ve kullanıcı tercihleri tek bir ilişkisel veritabanında tutuluyordu. Kayıtlı kullanıcı sayısı 80 milyona çıktığında sepet tablosu saniyede 200.000 yazma alıyordu ve birincil sunucu bunu kaldıramıyordu.
+
+Bu verilerin ortak özellikleri vardı: hepsine bir anahtarla (kullanıcı kimliği) erişiliyordu, birleştirme ya da karmaşık sorgu gerekmiyordu ve kullanıcı sepetine bir şey ekleyemezse sipariş kaybediliyordu. Ekip, "her zaman yazılabilir" bir anahtar-değer deposu tasarlamaya karar verdi.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- `koy(anahtar, deger)`, `al(anahtar)`, `sil(anahtar)`.
+- Değer en fazla **1 MB**; çoğu birkaç KB.
+- Anahtar aralığı taraması ve ikincil indeks yok.
+
+**Fonksiyonel olmayan:**
+
+- **Yüksek erişilebilirlik:** bir düğüm, bir rack, hatta bir veri merkezi kaybolsa bile yazmalar kabul edilmeli.
+- **Ölçeklenebilirlik:** düğüm ekleyerek kapasite ve throughput doğrusal artmalı.
+- **Ayarlanabilir tutarlılık:** sepet için erişilebilirlik, bazı veriler için daha güçlü tutarlılık seçilebilmeli.
+- **Düşük gecikme:** p99 okuma ve yazma **10 ms** altında.
+- **Dayanıklılık:** onaylanan yazma kaybolmamalı.
+
+**Kapsam dışı:** çok anahtarlı işlemler, karmaşık sorgular.
+
+## 2. Kabaca hesap
+
+<Hesap title="Veri, düğüm sayısı ve trafik">
+1. **100 milyon** kullanıcı, kullanıcı başına ortalama **10** anahtar, değer başına ortalama **10 KB**: 10⁹ × 10 KB = **10 TB**.
+2. Her anahtar **3 kopya**: **30 TB**. Sıkıştırma ve birleştirme payıyla ~**45 TB** disk.
+3. Düğüm başına **2 TB** kullanılabilir SSD: **~25** düğüm. Büyüme ve dengesizlik payı için **40** düğümle başla.
+4. Trafik: saniyede **200.000** yazma, **500.000** okuma. Her yazma 3 kopyaya: saniyede 600.000 disk yazması. 40 düğümde düğüm başına **15.000** yazma; LSM tabanlı bir motor için rahat.
+5. Ağ: 600.000 × 10 KB = **6 GB/s** toplam; düğüm başına ~150 MB/s, 10 Gbps ağ kartıyla yeterli.
+</Hesap>
+
+## 3. API
+
+```
+koy(anahtar, deger, baglam?)   → tamam
+al(anahtar)                     → [ (deger, baglam), ... ]
+sil(anahtar, baglam?)           → tamam
+```
+
+`al` birden fazla değer dönebilir: eşzamanlı yazmalar çakıştıysa, kardeş değerlerin hepsi döner. `baglam`, değerin sürüm bilgisidir; istemci yazarken okuduğu bağlamı geri verir, böylece depo yeni yazmanın hangi sürümün devamı olduğunu bilir ([8.5](/dagitik-sistemler/dynamo/)).
+
+## 4. Veri modeli
+
+Her anahtar-değer çifti, sürüm vektörüyle birlikte saklanır:
+
+```
+anahtar         → "sepet:8812"
+deger           → { urunler: [...] }       (depo için opak bayt dizisi)
+surum_vektoru   → { A: 4, C: 2 }
+zaman_damgasi   → 2026-12-18T14:02:11Z    (çöp toplama ve teşhis için)
+silindi_mi      → hayır                     (silmeler mezar taşı olarak tutulur)
+```
+
+Depo değerin içine bakmaz; birleştirme kuralını (iki sepetin birleşimi) uygulama bilir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Halka, koordinatör ve kopyalar"
+  ipucu="her anahtar halkada 3 düğümde"
+  kutular={[
+    { id: "ist", ad: "İstemci", alt: "halka haritası", tur: "istemci", x: 0, y: 1 },
+    { id: "koor", ad: "Koordinatör", alt: "düğüm A", tur: "sunucu", x: 1.2, y: 1 },
+    { id: "b", ad: "Düğüm B", alt: "kopya 2", tur: "veri", x: 2.6, y: 0 },
+    { id: "c", ad: "Düğüm C", alt: "kopya 3", tur: "veri", x: 2.6, y: 2 },
+    { id: "gos", ad: "Gossip", alt: "üyelik, sağlık", tur: "kuyruk", x: 1.2, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "ist", e: "koor", etiket: "koy", cift: true },
+    { den: "koor", e: "b", etiket: "W=2" },
+    { den: "koor", e: "c", etiket: "W=2" },
+    { den: "gos", e: "koor", kesikli: true },
+  ]}
+  vurgu={["koor"]}
+  aciklama="İstemci anahtarın hash'ine göre halkada sorumlu düğümü bulur ve isteği ona gönderir. Bu düğüm koordinatör olur: kendi kopyasını yazar ve isteği listedeki diğer iki düğüme iletir. W=2 için iki onay gelince istemciye cevap verir. Düğümler üyelik ve sağlık bilgisini gossip ile yayar."
+/>
+
+**Bölümleme:** anahtarlar **tutarlı hash** halkasına yerleştirilir; her fiziksel düğüm halkada **sanal düğümlerle** birçok noktada bulunur ([4.6](/veri-katmani/consistent-hashing/)). Düğüm eklendiğinde yalnızca komşu aralıklar taşınır; sanal düğümler yükün dengeli dağılmasını sağlar.
+
+**Replikasyon:** bir anahtar, halkada saat yönünde ilk **N = 3** farklı fiziksel düğümde saklanır (tercih listesi). Liste, kopyaların farklı rack'lere ve mümkünse farklı veri merkezlerine düşeceği şekilde seçilir.
+
+**Koordinatör:** tercih listesinin ilk düğümü (ya da ilk sağlıklı düğümü) isteği yönetir. İstemci halka haritasını gossip'ten öğrenip doğrudan doğru düğüme gidebilir; ya da bir yük dengeleyiciye gider ve herhangi bir düğüm isteği doğru koordinatöre iletir.
+
+**Tutarlılık:** her istek için **W** (yazma onayı) ve **R** (okuma cevabı) seçilir. **R + W > N** ise okuma ve yazma kümeleri kesişir ve okuma en son onaylanan yazmayı görür; daha düşük değerler erişilebilirliği ve hızı artırır ([4.3](/veri-katmani/replikasyon/)).
+
+## 6. Derinleşme
+
+### Düğüm içinde depolama motoru
+
+Her düğüm verisini bir **LSM ağacında** tutar ([4.2](/veri-katmani/indeks-btree-lsm/)):
+
+1. Yazma önce bir **işlem günlüğüne** (dayanıklılık için) ve bellekteki sıralı bir tabloya (memtable) gider.
+2. Memtable dolunca diske değişmez, sıralı bir dosya (SSTable) olarak yazılır.
+3. Okuma memtable'a, sonra yeniden eskiye doğru SSTable'lara bakar; her SSTable'ın **bloom filter**'ı, anahtarın o dosyada olmadığını diske gitmeden söyler ([4.9](/veri-katmani/bloom-filter/)).
+4. Arka planda **birleştirme** (compaction) eski dosyaları birleştirir, üzerine yazılmış değerleri ve süresi dolmuş mezar taşlarını atar.
+
+LSM, yazmaları sıralı disk yazmalarına çevirdiği için yazma ağırlıklı yükte çok hızlıdır; bedeli okuma ve birleştirme maliyetidir.
+
+### Çakışmalar
+
+N=3, W=2 ile bölünme sırasında iki farklı koordinatör aynı anahtara yazabilir. Her değer bir **sürüm vektörü** taşır; biri diğerini kapsıyorsa eskisi atılır, kapsamıyorsa ikisi **kardeş** olarak saklanır ve okumada istemciye birlikte döner ([8.5](/dagitik-sistemler/dynamo/)). Daha basit bir seçenek **son yazan kazanır**dır (zaman damgasına göre); ama eşzamanlı yazmalardan biri sessizce kaybolur ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)). Sepet için kardeşler ve birleştirme, oturum için son yazan kazanır uygundur.
+
+### Geçici arızalar: hinted handoff
+
+Tercih listesindeki bir düğüm ulaşılamıyorsa, yazma listedeki **bir sonraki sağlıklı** düğüme, "bu aslında C'nin" notuyla yazılır (**sloppy quorum**). C geri döndüğünde not edilen yazmalar ona aktarılır. Böylece bir düğüm kaybı yazmaları durdurmaz ([8.5](/dagitik-sistemler/dynamo/)).
+
+### Kalıcı tutarsızlıklar: anti-entropy
+
+Hinted handoff her şeyi düzeltmez: notu tutan düğüm de çökebilir. Kopyalar arasındaki farkları bulmak için her düğüm, sorumlu olduğu her aralık için bir **Merkle ağacı** tutar. İki kopya köklerini karşılaştırır; farklıysa yalnızca farklı dallara inerler. Böylece milyonlarca anahtar arasındaki birkaç fark, bütün veri aktarılmadan bulunur.
+
+<Hesap title="Merkle ağacı ile karşılaştırma">
+1. Bir aralıkta **10 milyon** anahtar. Her anahtarın özetini karşı tarafa göndermek: 10⁷ × 16 bayt = **160 MB**.
+2. Merkle ağacı, yaprak başına 1.000 anahtarı özetleyen **10.000** yapraklı bir ağaç.
+3. Kopyalar arasında **5** farklı anahtar varsa: kök karşılaştırılır, farklı; her seviyede yalnızca farklı dallara inilir. Ağaç derinliği ~14 (dallanma 2) ise en fazla 5 × 14 × 2 = **140** özet karşılaştırılır, sonra 5 yaprağın 5.000 anahtarı.
+4. Aktarılan veri ~**100 KB**; tam karşılaştırmanın binde biri kadar.
+</Hesap>
+
+Ayrıca **okuma onarımı**: okumada R kopyadan gelen cevaplar farklıysa, koordinatör en yeni değeri eski kopyalara yazar.
+
+### Üyelik ve hata tespiti
+
+Düğümler birbirlerinin durumunu **gossip** ile öğrenir: her saniye rastgele bir düğümle üyelik listesini ve kalp atışı sayaçlarını değiş tokuş ederler ([8.4](/dagitik-sistemler/hata-tespiti/)). Geçici ulaşılamama ile kalıcı ayrılma ayrı tutulur: geçici olan için hinted handoff yeter; kalıcı ayrılma ve yeni düğüm ekleme ise bir operatör ya da otomasyon tarafından açıkça yapılır, çünkü veri taşımayı tetikler.
+
+### Düğüm eklemek ve çıkarmak
+
+Yeni bir düğüm halkaya sanal düğümleriyle girdiğinde, her sanal düğümün aralığı komşularından taşınır. Taşıma sırasında:
+
+- Taşıma hızı sınırlandırılır; yoksa kaynak düğümlerin diski ve ağı canlı trafiği yavaşlatır.
+- Aralık tamamen kopyalanana kadar eski sahip okumaları ve yazmaları kabul etmeye devam eder; geçiş anında yeni sahibe devredilir.
+- 2 TB'lık bir düğümü saniyede 100 MB ile doldurmak ~**5,5 saat** sürer; büyük kümelerde kapasite önceden eklenmelidir.
+
+### Silmeler
+
+Bir anahtar silindiğinde hemen kaldırılmaz; bir **mezar taşı** yazılır. Yoksa geri dönen eski bir kopya, silinmiş değeri tekrar yayabilir. Mezar taşları, bütün kopyaların onları gördüğünden emin olunacak bir süre (örneğin 10 gün) sonra birleştirmede atılır. Bir düğüm bu süreden uzun kapalı kaldıysa, geri dönmeden önce tamamen yeniden doldurulmalıdır.
+
+## 7. Darboğazlar ve takaslar
+
+- **Sıcak anahtarlar:** tek bir anahtar saniyede yüz binlerce istek alıyorsa, 3 kopyası bile yetmez. Okuma ağırlıklıysa önüne bir cache, yazma ağırlıklıysa anahtarı alt anahtarlara bölmek gerekir ([7.9](/orta-problemler/dagitik-cache/)).
+- **Büyük değerler:** 1 MB'lık değerler gecikmeyi ve birleştirmeyi zorlar; daha büyük nesneler nesne deposuna konur, depoda yalnızca referansı tutulur ([4.10](/veri-katmani/nesne-depolama/)).
+- **Birleştirme fırtınaları:** birleştirme diski meşgul ederse okuma gecikmesi sıçrar; birleştirme hızı sınırlanır ve izlenir.
+- **Tutarlılık seçimi:** R ve W'yi düşürmek gecikmeyi ve erişilebilirliği iyileştirir ama eski veri ve çakışma olasılığını artırır.
+
+<Takas title="İstek başına tutarlılık seçimleri (N = 3)">
+| | W=1, R=1 | W=2, R=2 | W=3, R=1 | W=1, R=3 |
+|---|---|---|---|---|
+| Yazma gecikmesi | En hızlı kopya | İkinci en hızlı | En yavaş kopya | En hızlı |
+| Okuma gecikmesi | En hızlı | İkinci en hızlı | En hızlı | En yavaş |
+| Güncel okuma garantisi | Yok | Var (R+W>N) | Var | Var |
+| Yazma erişilebilirliği | 1 kopya yeter | 2 kopya gerekir | Bir düğüm kaybı yazmayı durdurur | 1 kopya yeter |
+| Uygun yer | Oturum, önbellek benzeri veri | Genel kullanım | Okuma ağırlıklı, nadir yazma | Yazma ağırlıklı, nadir okuma |
+</Takas>
+
+<Zihin title="emanet dolapları">
+Bir şehirde binlerce emanet dolabı var ve her eşya, adının harflerine göre belirli bir bölgedeki üç dolaba birden konuyor (tutarlı hash ve üç kopya). Bir dolap bozuksa eşya yandaki dolaba "aslında 14 numaranın" etiketiyle konuyor; 14 tamir edilince eşya oraya taşınıyor (hinted handoff).
+
+Görevliler her gece komşu dolapların içerik listelerini karşılaştırıyor; ama her eşyayı tek tek saymak yerine önce bölüm özetlerine bakıyor, yalnızca özeti farklı olan bölümlere iniyorlar (Merkle ağacı). Bir eşyanın iki farklı hali farklı dolaplarda bulunursa, ikisi de sahibine gösteriliyor ve sahibi hangisini tutacağına karar veriyor (kardeş değerler).
+</Zihin>
+
+<Tuzak>
+**Kopyaları aynı rack'e ya da aynı veri merkezine koymak.** Tek bir güç ya da ağ arızası bütün kopyaları götürür. Tercih listesini arıza alanlarına göre seç.
+
+**Son yazan kazanır'ı her veri için kullanmak.** Eşzamanlı yazmalardan biri sessizce kaybolur; sepet gibi birleştirilebilir veriler için sürüm vektörleri ve birleştirme kullan.
+
+**Mezar taşlarını erken atmak.** Uzun süre kapalı kalan bir kopya geri döndüğünde silinmiş veriler yeniden ortaya çıkar.
+
+**Düğüm eklemeyi son ana bırakmak.** Veri taşıma saatler sürer ve dolu düğümlere ek yük bindirir. Kapasiteyi önceden planla, taşıma hızını sınırla.
+
+**Hinted handoff'u tek onarım yolu sanmak.** Notu tutan düğüm de çökebilir; Merkle ağaçlarıyla düzenli anti-entropy ve okuma onarımı gerekir.
+</Tuzak>
+
+<KendiniSina soru="Neden düğümleri halkaya tek bir noktayla değil, birçok sanal düğümle yerleştiririz?">
+Tek bir noktayla yerleştirilen düğümler halkada eşit olmayan aralıklara sahip olur ve bazı düğümler diğerlerinden çok daha fazla veri ve trafik alır. Bir düğüm çöktüğünde de bütün yükü halkadaki tek komşusuna devreder. Sanal düğümlerle her fiziksel düğüm halkada birçok küçük aralığa sahip olur; yük istatistiksel olarak dengelenir, bir düğüm çöktüğünde yükü birçok düğüme dağılır ve yeni bir düğüm eklendiğinde birçok düğümden küçük parçalar alır. Ayrıca güçlü makinelere daha fazla sanal düğüm vererek kapasite farkları da yansıtılabilir.
+</KendiniSina>
+
+<KendiniSina soru="N=3, R=2, W=2 ile iki düğüm aynı anda kapanırsa sistem ne yapar?">
+Katı quorum'da yalnızca bir kopya ulaşılabilir kaldığı için W=2 ve R=2 sağlanamaz; yazma ve okumalar başarısız olur. Sloppy quorum ve hinted handoff kullanılıyorsa koordinatör, tercih listesinin dışındaki sağlıklı düğümlere notlu yazmalar yapar ve W=2 onayını onlardan alır; yazmalar devam eder. Ama okumalar bu notlu kopyaları görmeyebilir ve kısa süreli eski veri dönebilir. Düğümler geri döndüğünde notlu yazmalar aktarılır ve anti-entropy kalan farkları kapatır.
+</KendiniSina>
+
+<KendiniSina soru="Bir düğüm 3 hafta kapalı kaldı ve mezar taşları 10 günde atılıyor. Düğümü doğrudan kümeye geri alırsan ne olur?">
+Düğüm kapalıyken silinen anahtarların mezar taşları diğer kopyalarda birleştirmeyle atılmıştır. Geri dönen düğüm hâlâ eski değerleri tutuyor; anti-entropy karşılaştırmasında diğer kopyalarda bu anahtarlar hiç yokmuş gibi görünür ve eski değerler diğer kopyalara geri yayılır: silinmiş veri yeniden canlanır. Bunun yerine düğümün verisi tamamen silinir ve düğüm yeni bir düğüm gibi diğer kopyalardan yeniden doldurulur.
+</KendiniSina>
+
+<Ozet>
+- **Tutarlı hash** ve **sanal düğümler** ile bölümleme; her anahtar arıza alanlarına yayılmış **N** kopyada.
+- İstek başına **R** ve **W**: R + W > N güncel okuma verir, küçük değerler hız ve erişilebilirlik.
+- Düğüm içinde **LSM ağacı**: işlem günlüğü, memtable, SSTable, bloom filter, birleştirme.
+- Çakışmalar **sürüm vektörleri** ve kardeşlerle; basit veriler için son yazan kazanır.
+- **Hinted handoff** geçici arızaları, **Merkle ağaçlı anti-entropy** ve **okuma onarımı** kalıcı farkları kapatır.
+- **Gossip** ile üyelik; düğüm ekleme ve çıkarma veri taşımayı tetikler, hızı sınırlanır.
+- Silmeler **mezar taşı** olarak tutulur; uzun süre kapalı kalan düğümler yeniden doldurulur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Dağıtık bir key-value store'da veri düğümlere nasıl dağıtılır?"**
+
+"Genellikle tutarlı hash kullanılır. Anahtarların hash'leri bir halkaya yerleştirilir ve her düğüm halkada belirli aralıklardan sorumludur. Bir anahtar, halkada kendisinden sonra gelen ilk düğümde ve onu izleyen birkaç düğümde kopyalanarak saklanır. Düğüm eklendiğinde ya da çıkarıldığında yalnızca komşu aralıklardaki anahtarlar taşınır, bütün veri yeniden dağıtılmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kopya ulaşılamazken yazmaları nasıl kabul edersin ve kopyalar sonra nasıl tutarlı hale gelir?"**
+
+"Sloppy quorum ve hinted handoff kullanırım: ulaşılamayan kopyanın yerine halkadaki bir sonraki sağlıklı düğüme, asıl sahibini belirten bir notla yazarım. Asıl düğüm geri döndüğünde notlu veriler ona aktarılır. Notu tutan düğüm de çökebileceği için ayrıca kopyalar düzenli olarak Merkle ağaçlarıyla karşılaştırılır ve yalnızca farklı aralıklar aktarılır. Okumada kopyalar arasında fark görülürse koordinatör eski kopyaları en yeni değerle günceller. Eşzamanlı yazmalardan doğan çakışmalar için sürüm vektörleri kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu depoyu birden çok veri merkezine yayarken neleri değiştirirsin?"**
+
+"Tercih listesini her veri merkezinde belirli sayıda kopya olacak şekilde seçerim; örneğin her merkezde 3 kopya. Tutarlılık seviyelerini merkez bilinciyle tanımlarım: çoğu istek için yalnızca yerel merkezde quorum beklerim ki merkezler arası gecikme her isteğe eklenmesin; diğer merkezlere kopyalama eşzamansız olur. Güçlü tutarlılık gerektiren nadir işlemler için bütün merkezlerde quorum ya da ayrı bir consensus tabanlı depo kullanırım. Çakışmalar merkezler arası gecikmeyle daha sık olacağı için birleştirme kurallarını ve sürüm vektörlerinin büyümesini izlerim. Anti-entropy'yi merkezler arasında daha seyrek ve hız sınırlı yaparım. Bir merkez tamamen kaybolduğunda trafiği diğerlerine kaydıracak kapasiteyi ayırırım ve merkezler arası bağlantı kopukluklarında her merkezin bağımsız çalışmaya devam ettiğini düzenli tatbikatlarla doğrularım."
+</Mulakat>
+
+<Gezinti ders="key-value-store" />

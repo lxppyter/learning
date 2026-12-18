@@ -1,0 +1,225 @@
+export const metadata = {
+  title: "9.14 Borsa",
+  description: "Bir menkul kıymet borsasının çekirdeğini tasarlamak: emir defteri ve fiyat-zaman önceliğiyle eşleştirme, tek iş parçacıklı ve bellekte çalışan eşleştirme motoru, her şeyin bir sıralayıcıdan geçmesi, deterministik yeniden oynatma ile yedek ve kurtarma, mikro saniyelik gecikme bütçesi, risk kontrolleri, piyasa verisinin yayınlanması ve adil erişim.",
+};
+
+<Baslik
+  ders="borsa"
+  lead="Şimdiye kadarki tasarımların çoğu yatay ölçeklenmeye, eşzamansızlığa ve 'birkaç milisaniye fark etmez' rahatlığına dayanıyordu. Borsa bunların neredeyse hepsini tersine çevirir: tek bir hisse için bütün emirler tek bir sırada, tek bir yerde, mikro saniyeler içinde işlenmelidir ve aynı emirler aynı sırayla verildiğinde sonuç her seferinde aynı olmalıdır. Bu ders, hız ve adaletin tasarımı nasıl şekillendirdiğini anlatıyor."
+/>
+
+<Senaryo>
+Bu ders Fincan'ın kahve dünyasından biraz uzaklaşıyor. Fincan büyüdü ve bir gün halka arz edildi; mühendislerden biri de bir borsanın teknoloji ekibine geçti. İlk haftasında ekibin lideri ona şunu sordu: "Saniyede bir milyon emir alıyoruz. Neden bunları 100 sunucuya dağıtıp paralel işlemiyoruz?"
+
+Mühendis cevabı düşündü: aynı hisseye aynı fiyattan iki alış emri geldiyse, önce gelen önce eşleşmelidir. 100 sunucu "önce"yi nasıl kararlaştırır? Ve bir sunucu çökerse, defterin durumu nasıl kurtarılır?
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Alış ve satış **emirleri**: limit emri ("en fazla 102,50 TL'den 100 adet al"), piyasa emri ("şu anki en iyi fiyattan al"), iptal ve değiştirme.
+- **Eşleştirme:** fiyat-zaman önceliğiyle. En iyi fiyat önce; aynı fiyatta önce gelen önce.
+- **İşlem bildirimi:** eşleşen emirlerin sahiplerine anında bildirim.
+- **Piyasa verisi:** herkese emir defteri değişikliklerini ve gerçekleşen işlemleri yayınlamak.
+
+**Fonksiyonel olmayan:**
+
+- **Gecikme:** emir girişinden onaya p99 birkaç **on mikro saniye**; ve düşük **titreşim** (gecikmenin değişkenliği).
+- **Adalet ve determinizm:** aynı girdiler aynı sırayla aynı sonucu verir; hiçbir katılımcı sıranın dışına çıkamaz.
+- **Doğruluk:** hiçbir emir kaybolmaz ya da iki kez eşleşmez.
+- **Erişilebilirlik:** seans süresince kesintisiz; bir arızada saniyeler içinde yedeğe geçiş.
+
+**Kapsam dışı:** takas ve saklama (işlem sonrası para ve hisse transferi), aracı kurum sistemleri.
+
+## 2. Kabaca hesap
+
+<Hesap title="Emir hacmi ve gecikme bütçesi">
+1. **3.000** hisse senedi. Tepe anlarda saniyede **1 milyon** emir mesajı (yeni, iptal, değiştirme); çoğu otomatik işlem yapanlardan.
+2. En yoğun tek hisse: saniyede ~**100.000** emir. Bu, tek bir eşleştirme motorunun **tek bir hisse için** işlemesi gereken en yüksek hızdır.
+3. Emir başına eşleştirme süresi ~**1 µs** ise tek bir iş parçacığı saniyede **1 milyon** emir işler; en yoğun hisse için 10 kat pay.
+4. Gecikme bütçesi (emir girişinden onaya): ağ ve geçit ~10 µs, risk kontrolü ~2 µs, sıralayıcı ~3 µs, eşleştirme ~1 µs, onay ~5 µs: ~**20 µs**. Tek bir disk yazması (~100 µs) ya da tek bir veri merkezleri arası gidiş dönüş (ms) bütçeyi aşar ([1.4](/temeller/gecikme-sayilari/)).
+5. Bellek: hisse başına emir defterinde birkaç on bin bekleyen emir × ~100 bayt: hisse başına birkaç MB. Bütün borsa bir sunucunun belleğine sığar.
+</Hesap>
+
+## 3. API
+
+```
+YeniEmir      { istemci_emir_id, hisse, yon: al|sat, tur: limit|piyasa,
+                fiyat, adet }
+IptalEmri     { istemci_emir_id, orijinal_emir_id }
+→ Onay        { emir_id, durum: kabul|ret, sebep? }
+→ Gerceklesme { emir_id, fiyat, adet, kalan_adet }
+```
+
+Borsalar HTTP yerine kalıcı TCP bağlantıları üzerinde ikili, sabit biçimli protokoller kullanır; bir mesajı ayrıştırmak bile birkaç mikro saniye sürmemelidir ([2.3](/ag-ve-api/tcp-ve-udp/)).
+
+## 4. Veri modeli
+
+**Emir defteri** (bir hisse için): alış tarafı fiyata göre azalan, satış tarafı artan sırada; her fiyat seviyesinde emirler geliş sırasıyla bir kuyrukta:
+
+```
+SATIŞ   103,00  [ e91 (200) ]
+        102,75  [ e44 (100), e87 (300) ]
+        102,60  [ e12 (50) ]           ← en iyi satış
+ALIŞ    102,50  [ e33 (400), e70 (100) ] ← en iyi alış
+        102,40  [ e05 (1000) ]
+```
+
+Yeni bir alış emri "102,75'ten 200 al" gelirse: önce en iyi satış (102,60'tan 50, e12) eşleşir, sonra 102,75'teki **ilk gelen** e44'ün 100'ü, kalan 50 adet e87'den alınır.
+
+Fiyat seviyeleri sıralı bir ağaçta ya da fiyat adımı sabitse doğrudan dizide; her seviyedeki kuyruk bağlı listede; her emir kimliğinden kuyruktaki yerine giden bir hash tablosu (iptal için).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Her şey sıralayıcıdan geçer"
+  ipucu="tek sıra, deterministik motor"
+  kutular={[
+    { id: "uye", ad: "Aracı kurumlar", tur: "istemci", x: 0, y: 1 },
+    { id: "gec", ad: "Geçit + risk", alt: "doğrulama, limitler", tur: "sunucu", x: 1, y: 1 },
+    { id: "sir", ad: "Sıralayıcı", alt: "her mesaja sıra no", tur: "kuyruk", x: 2, y: 1 },
+    { id: "mot", ad: "Eşleştirme motoru", alt: "tek iş parçacığı", tur: "sunucu", x: 3, y: 0.2 },
+    { id: "yed", ad: "Yedek motor", alt: "aynı girdiyi işler", tur: "sunucu", x: 3, y: 1.8 },
+    { id: "pv", ad: "Piyasa verisi", alt: "çoklu yayın", tur: "dis", x: 2, y: 2.5 },
+  ]}
+  oklar={[
+    { den: "uye", e: "gec" },
+    { den: "gec", e: "sir" },
+    { den: "sir", e: "mot" },
+    { den: "sir", e: "yed" },
+    { den: "mot", e: "pv", kesikli: true },
+  ]}
+  vurgu={["sir"]}
+  aciklama="Aracı kurumların emirleri geçitte doğrulanır ve risk kontrolünden geçer. Sıralayıcı her mesaja kesin bir sıra numarası verir ve kalıcı olarak kaydeder. Eşleştirme motoru ve yedeği aynı sıradaki aynı mesajları işler ve aynı sonuca ulaşır. Motorun çıktıları onay olarak kurumlara ve piyasa verisi olarak herkese yayınlanır."
+/>
+
+## 6. Derinleşme
+
+### Neden tek iş parçacığı?
+
+Senaryodaki soru: emirleri neden paralel işlemiyoruz? Çünkü bir hissenin emir defteri **tek bir sıra** gerektirir. Paralel iş parçacıkları aynı defteri değiştirmek için kilit kullanmak zorunda kalır; kilitler hem gecikme ekler hem de "kim önce geldi" sorusunu iş parçacıklarının zamanlamasına bırakır, yani adaletsizleştirir.
+
+Bunun yerine: **her hisse tek bir iş parçacığında**, bellekte ve kilitsiz işlenir. Paralellik **hisseler arasındadır**: 3.000 hisse birkaç motora ve çekirdeğe bölünür. Tek bir iş parçacığı, önbelleğe sığan veri yapılarıyla saniyede milyonlarca emri işleyebilir; darboğaz hesaplama değil, bellek erişimi ve iletişimdir.
+
+### Sıralayıcı
+
+Bütün girdiler (emirler, iptaller, hatta saat sinyalleri) önce bir **sıralayıcıdan** geçer. Sıralayıcı her mesaja artan bir **sıra numarası** verir ve mesajı kalıcı bir günlüğe yazar (çoğunlukla birden çok makinenin belleğine kopyalayarak; diske yazma bekleyişi bütçeyi aşar).
+
+Bu basit fikir üç büyük kazanç getirir:
+
+- **Adalet:** sıra tek bir yerde, tek bir saatle belirlenir.
+- **Determinizm:** eşleştirme motoru yalnızca sıralı girdiye bakar; duvar saati, rastgele sayı ya da iş parçacığı zamanlaması kullanmaz. Aynı girdiler her zaman aynı çıktıyı verir.
+- **Kurtarma ve yedek:** motorun durumu, sıralı girdilerin baştan uygulanmasıyla **her zaman** yeniden kurulabilir ([8.7](/dagitik-sistemler/raft/)).
+
+Bu, durum makinesi replikasyonunun en saf biçimidir: aynı başlangıç durumu + aynı sıralı girdiler = aynı durum.
+
+### Yedek ve kurtarma
+
+- **Sıcak yedek motor**, aynı sıralı girdileri gerçek zamanlı işler ve aynı emir defterine sahiptir; yalnızca çıktılarını yayınlamaz. Ana motor çökerse, yedek kaldığı sıra numarasından itibaren yayın yapmaya başlar: geçiş saniyenin altında olur.
+- **Anlık görüntüler:** motor düzenli olarak durumunun görüntüsünü alır; yeni bir yedek, son görüntüyü yükleyip ondan sonraki girdileri oynatarak yetişir.
+- **Çift yayın riski:** ana motor ölmeden yedek de yayına başlarsa iki motor aynı çıktıları iki kez yayınlar. Hangi motorun "etkin" olduğu, bir sahiplik numarasıyla ve çıktıların sıra numarasıyla (aynı sıra numarasını taşıyan ikinci çıktı alıcılar tarafından atılır) korunur ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+
+### Risk kontrolleri
+
+Eşleştirmeden **önce**, her emir ön kontrollerden geçer:
+
+- Fiyat makul bir aralıkta mı (son işlem fiyatının belirli bir yüzdesi içinde)? "Şişman parmak" hatalarını yakalar.
+- Aracı kurumun pozisyon ve kredi limitleri aşılıyor mu?
+- Aynı istemci emir kimliği daha önce kullanıldı mı (tekrar gönderim)?
+
+Bu kontroller de mikro saniyeler içinde yapılmalıdır; bu yüzden limitler geçidin belleğinde tutulur ve güncellemeler yine sıralı girdiler olarak gelir.
+
+### Devre kesiciler
+
+Bir hissenin fiyatı kısa sürede belirli bir yüzdeden fazla değişirse, o hissede işlem birkaç dakikalığına **durdurulur** ve ardından bir açılış müzayedesiyle yeniden başlatılır. Bu, hatalı algoritmaların ve paniğin zincirleme etkisini kırar; aşırı yük derslerindeki devre kesicinin piyasa karşılığıdır ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+
+### Piyasa verisi
+
+Emir defterindeki her değişiklik ve her işlem, binlerce aboneye yayınlanmalıdır. Her aboneye ayrı TCP bağlantısıyla göndermek, yavaş bir abonenin motoru bekletmesi demektir. Bunun yerine:
+
+- **Çoklu yayın** (UDP multicast): tek bir paket, ağ donanımı tarafından bütün abonelere çoğaltılır. Herkes aynı anda alır; yayıncı yavaş abonelerden etkilenmez.
+- Her paketin bir **sıra numarası** vardır. Paket kaybeden abone, kaybı fark eder ve ayrı bir **yeniden gönderim** servisinden eksik paketleri ister.
+- Abone geç bağlandıysa, düzenli olarak yayınlanan **anlık görüntüyle** defteri kurar, sonra artımlı güncellemelerle devam eder.
+
+### Adil erişim
+
+Mikro saniyelerin önemli olduğu bir yerde, sunucuya fiziksel olarak yakın olmak avantajdır. Borsalar katılımcılara aynı veri merkezinde yer (**eş yerleşim**) sunar ve adaleti korumak için her katılımcının sunucusundan eşleştirme motoruna kadar olan kablo uzunluklarını **eşitler**. Bazı borsalar, gelen bütün emirlere çok küçük sabit bir gecikme ekleyerek hız yarışının etkisini azaltır.
+
+## 7. Darboğazlar ve takaslar
+
+- **Tek hisse sınırı:** bir hissenin bütün emirleri tek bir iş parçacığındadır; o hissenin tepe hızı bir çekirdeğin hızıyla sınırlıdır. Veri yapıları önbelleğe sığacak şekilde tasarlanır, bellek ayırma ve çöp toplama kritik yoldan çıkarılır.
+- **Kalıcılık ile gecikme:** her mesajı diske yazıp beklemek bütçeyi aşar; dayanıklılık, birden çok makinenin belleğine kopyalama ve yedek güç ile sağlanır.
+- **Coğrafi yedek:** başka bir şehirdeki yedek merkeze senkron kopyalama milisaniyeler ekler; uzak yedek genellikle eşzamansızdır ve felaket durumunda kısa bir kayıp ya da işlem durdurma kabul edilir.
+- **Titreşim:** ortalama değil en kötü durum gecikmesi önemlidir; işletim sistemi kesintileri, çöp toplama ve ağ kuyrukları dikkatle yönetilir.
+
+<Takas title="Borsa ve tipik bir web sistemi">
+| | Tipik web sistemi | Borsa eşleştirme çekirdeği |
+|---|---|---|
+| Ölçekleme | Yatay, çok sunucu | Hisseler arası bölme; hisse içinde tek iş parçacığı |
+| Gecikme | Milisaniyeler | Mikro saniyeler |
+| Sıra | Çoğu zaman önemsiz | Kesin ve adil sıra zorunlu |
+| Kalıcılık | Diske yazma | Birden çok makinenin belleğine kopyalama |
+| Kurtarma | Yedekten geri yükleme | Sıralı girdileri yeniden oynatma |
+| Yayın | İstek-cevap | Çoklu yayın ve sıra numaraları |
+</Takas>
+
+<Zihin title="müzayede salonu">
+Bir müzayede salonunda bütün teklifler tek bir müzayedeciye yapılır ve o, teklifleri duyduğu sırayla tahtaya yazar (sıralayıcı). Tahtada en yüksek alış teklifi en yüksek satış isteğine ulaştığında satış yapılır; aynı fiyatta iki teklif varsa önce yazılan kazanır (fiyat-zaman önceliği).
+
+Salonun köşesinde bir yardımcı, tahtadaki her satırı kendi defterine aynı sırayla yazar ve aynı hesapları yapar (sıcak yedek); müzayedeci bayılırsa, yardımcı aynı noktadan devam eder. Satışlar salondaki herkese aynı anda bir hoparlörden duyurulur (çoklu yayın). Duyuruyu kaçıran biri, ofisten kaçırdığı duyuruların listesini ister (yeniden gönderim).
+</Zihin>
+
+<Tuzak>
+**Aynı hissenin emirlerini paralel işlemek.** Kilitler gecikme ekler ve sırayı iş parçacıklarının zamanlamasına bırakır; adalet ve determinizm kaybolur.
+
+**Eşleştirme mantığında duvar saati ya da rastgelelik kullanmak.** Yedek motor ve yeniden oynatma farklı sonuç üretir. Zaman da dahil bütün girdiler sıralayıcıdan gelmeli.
+
+**Kritik yolda diske yazmayı beklemek.** Mikro saniyelik bütçeyi aşar. Dayanıklılığı birden çok makinenin belleğine kopyalayarak sağla.
+
+**Piyasa verisini her aboneye ayrı bağlantıyla göndermek.** Yavaş aboneler yayıncıyı bekletir ve aboneler farklı zamanlarda veri alır. Çoklu yayın ve sıra numaraları kullan.
+
+**Yedeğe geçişte iki motorun birden yayın yapması.** Çift gerçekleşme bildirimleri oluşur. Sahiplik numaraları ve sıra numaralı çıktılarla tek yayıncıyı garanti et.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki soruya ne cevap verirsin: emirleri neden 100 sunucuya dağıtıp paralel işlemiyoruz?">
+Bir hissenin emir defteri kesin bir sıra gerektirir: aynı fiyatta önce gelen önce eşleşmelidir. Aynı hissenin emirlerini birçok sunucuya dağıtmak, sıranın sunucular arasında kararlaştırılmasını, yani her emir için bir koordinasyon gerektirir; bu hem gecikme ekler hem de sırayı ağ ve zamanlama farklarına bırakır. Bunun yerine her hisseyi tek bir iş parçacığında, bellekte ve kilitsiz işler, paralelliği hisseler arasında sağlarım. Tek bir iş parçacığı bir hisse için saniyede milyonlarca emri işleyebildiği için bu bir darboğaz değildir.
+</KendiniSina>
+
+<KendiniSina soru="Ana eşleştirme motoru çöktü. Yedek, emir defterinin doğru olduğundan nasıl emin olur?">
+Yedek motor, ana motorla aynı sıralayıcıdan aynı sıralı girdileri alır ve aynı deterministik mantıkla işler; bu yüzden her sıra numarasında emir defteri ana motorunkiyle aynıdır. Ana motor çöktüğünde yedek, işlediği son sıra numarasından itibaren yayın yapmaya başlar. Ana motorun yayınladığı ama yedeğin henüz yayınlamadığı çıktılar, sıra numaraları sayesinde alıcılar tarafından tekrar olarak tanınır ve atılır. Gerekirse yedek, sıralayıcının kalıcı günlüğünden eksik girdileri yeniden oynatır.
+</KendiniSina>
+
+<KendiniSina soru="Piyasa verisi neden TCP yerine UDP çoklu yayınla gönderilir ve paket kaybı nasıl ele alınır?">
+Binlerce aboneye ayrı TCP bağlantılarıyla göndermek, her abone için ayrı kopya ve yavaş abonelerin yayıncıyı bekletmesi demektir; aboneler veriyi farklı zamanlarda alır. Çoklu yayında tek bir paket ağ donanımı tarafından çoğaltılır ve herkese aynı anda ulaşır. UDP paket kaybını kendisi düzeltmez; bu yüzden her paket bir sıra numarası taşır. Abone bir boşluk fark ettiğinde ayrı bir yeniden gönderim servisinden eksik paketleri ister; çok geride kalırsa düzenli yayınlanan anlık görüntüyle defteri yeniden kurar.
+</KendiniSina>
+
+<Ozet>
+- **Emir defteri**: fiyat-zaman önceliği; en iyi fiyat önce, aynı fiyatta önce gelen önce.
+- Her hisse **tek bir iş parçacığında**, bellekte ve kilitsiz işlenir; paralellik **hisseler arasındadır**.
+- Bütün girdiler bir **sıralayıcıdan** geçer: adalet, **determinizm** ve yeniden oynatma ile kurtarma.
+- **Sıcak yedek** aynı girdileri işler; geçişte sahiplik ve sıra numaraları çift yayını önler.
+- Kritik yolda **mikro saniyelik** bütçe: diske yazma yerine bellek kopyaları, ikili protokoller, düşük titreşim.
+- Eşleştirmeden önce **risk kontrolleri**; aşırı fiyat hareketlerinde **devre kesiciler**.
+- **Piyasa verisi** çoklu yayınla, sıra numaraları, yeniden gönderim ve anlık görüntülerle dağıtılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir borsada emirler nasıl eşleştirilir?"**
+
+"Her hisse için bir emir defteri tutulur: alış emirleri en yüksek fiyattan, satış emirleri en düşük fiyattan sıralanır. Yeni bir emir geldiğinde karşı taraftaki en iyi fiyatlı emirlerle eşleşir. Aynı fiyatta birden fazla emir varsa önce gelen önce eşleşir; buna fiyat-zaman önceliği denir. Emir tamamen eşleşmezse kalan kısmı deftere eklenir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Eşleştirme motorunu nasıl yüksek erişilebilir yaparsın?"**
+
+"Bütün girdileri bir sıralayıcıdan geçirip her birine kesin bir sıra numarası veririm ve bunları birden çok makinede kalıcı tutarım. Eşleştirme motorunu deterministik yaparım: duvar saati ya da rastgelelik kullanmaz, yalnızca sıralı girdileri işler. Böylece aynı girdileri işleyen bir sıcak yedek her an aynı duruma sahip olur. Ana motor çöktüğünde yedek son işlediği sıra numarasından devam eder; sahiplik numaraları ve sıra numaralı çıktılarla iki motorun aynı anda yayın yapmasını önlerim. Yeni bir yedek, düzenli anlık görüntülerden ve sonrasındaki girdilerin yeniden oynatılmasıyla yetişir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Gecikmenin mikro saniyeler seviyesinde olduğu bir sistemde neleri farklı yaparsın?"**
+
+"Kritik yoldan diske yazmayı, ağ üzerinden istek-cevap çağrılarını, bellek ayırmayı ve çöp toplamayı çıkarırım. Veri yapılarını işlemci önbelleğine sığacak ve önceden ayrılmış belleği kullanacak şekilde tasarlarım. Her hisseyi tek bir çekirdeğe sabitlenmiş tek bir iş parçacığında işler, iş parçacıkları arasında kilitsiz halka tamponlar kullanırım. İkili ve sabit uzunluklu protokoller, kalıcı bağlantılar ve gerekirse işletim sistemini atlayan ağ kartları kullanırım. Dayanıklılığı birden çok makinenin belleğine kopyalamayla sağlarım. Ortalamayı değil en kötü durumu ölçer, titreşim kaynaklarını (kesintiler, güç tasarrufu modları, komşu süreçler) tek tek ortadan kaldırırım. Adalet için girdi sırasını tek bir sıralayıcıda belirler ve katılımcıların fiziksel erişimini eşitlerim."
+</Mulakat>
+
+<Gezinti ders="borsa" />

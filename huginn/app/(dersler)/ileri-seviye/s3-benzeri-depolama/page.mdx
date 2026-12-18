@@ -1,0 +1,247 @@
+export const metadata = {
+  title: "9.10 S3 benzeri nesne depolama",
+  description: "Milyarlarca nesneyi ve petabaytlarca veriyi saklayan bir nesne deposu tasarlamak: üst veri ile verinin ayrılması, kova ve nesne adları, veri düğümlerine yerleştirme, replikasyon ve silme kodlama ile on bir dokuzluk dayanıklılık, büyük nesnelerin parçalı yüklenmesi, küçük nesnelerin birleştirilmesi, sürümleme, listeleme, çöp toplama ve bozulma taraması.",
+};
+
+<Baslik
+  ders="s3-benzeri-depolama"
+  lead="4.10'da nesne depolamayı kullanan taraftan gördük: bir anahtar ver, dosyayı koy, istediğin zaman geri al. Bu derste o servisin kendisini tasarlıyoruz. Asıl zorluk 'dosyayı bir yere yazmak' değil; milyarlarca nesnenin nerede durduğunu bilmek, binlerce diskten her gün onlarcası bozulurken tek bir baytı bile kaybetmemek ve bunu kopyalara para yetiştiremeyecek kadar büyük bir ölçekte ucuza yapmak."
+/>
+
+<Senaryo>
+Fincan'ın ürün fotoğrafları, fatura PDF'leri, kahveci belgeleri ve günlük yedekleri bir bulut sağlayıcısının nesne deposunda duruyordu. Veri 4 PB'a ulaştığında aylık depolama faturası şirketin en büyük gider kalemlerinden biri olmuştu.
+
+Yönetim, Fincan'ın kendi veri merkezlerinde kendi nesne deposunu kurmanın maliyetini sordu. Mühendislik ekibinin ilk hesabı basitti: 4 PB, üç kopya, 12 PB disk. Ama bir mühendis şunu hatırlattı: "Bulut sağlayıcısı 4 PB için 12 PB disk kullanmıyor. Kullanırsa bu fiyatı veremezdi."
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- **Kova** (bucket) oluşturma; kovaya nesne koyma, alma, silme.
+- Nesne boyutu birkaç bayttan **5 TB**'a kadar.
+- Büyük nesneler için **parçalı yükleme**.
+- Önekle **listeleme**: `faturalar/2026/12/` altındaki nesneler.
+- İsteğe bağlı **sürümleme**: üzerine yazılan ya da silinen nesnenin eski sürümleri saklanır.
+
+**Fonksiyonel olmayan:**
+
+- **Dayanıklılık:** yılda nesnelerin **%99,999999999**'u (on bir dokuz) kaybolmamalı.
+- **Erişilebilirlik:** %99,9.
+- **Ölçek:** milyarlarca nesne, petabaytlarca veri.
+- **Maliyet:** depolanan bayt başına maliyet mümkün olduğunca düşük.
+
+**Kapsam dışı:** nesnenin ortasına yazma (nesneler değişmezdir), dosya sistemi anlamı (dizinler, yeniden adlandırma).
+
+## 2. Kabaca hesap
+
+<Hesap title="Nesne sayısı, disk ve trafik">
+1. **4 PB** veri, ortalama nesne **400 KB**: 4 × 10¹⁵ / 4 × 10⁵ = **10 milyar** nesne.
+2. Üst veri: nesne başına ~**500 bayt** (ad, boyut, sürüm, parça konumları, sağlama toplamı): 10¹⁰ × 500 = **5 TB** üst veri. Tek bir makineye sığmaz; bölümlenmesi gerekir.
+3. Üç kopya: **12 PB** ham disk. Silme kodlama (8 veri + 4 eşlik parçası): 4 × 12/8 = **6 PB**. Fark 6 PB, yani 20 TB'lık disklerle **300** disk.
+4. Trafik: saniyede **20.000** okuma, **5.000** yazma; ortalama 400 KB ile **8 GB/s** okuma, **2 GB/s** yazma.
+5. Disk arızası: 20 TB'lık diskler ve yılda **%2** arıza oranıyla, 300 diskte yılda ~**6** disk; birkaç bin diske çıkıldığında **haftada birkaç** disk. Arızalar olağandır.
+</Hesap>
+
+## 3. API
+
+```
+PUT    /{kova}/{anahtar}                       → 200, ETag
+GET    /{kova}/{anahtar}?versionId=...         → nesne
+DELETE /{kova}/{anahtar}                       → 204
+GET    /{kova}?prefix=faturalar/2026/&after=…  → anahtar listesi (sayfalı)
+
+POST   /{kova}/{anahtar}?uploads               → yukleme_id
+PUT    /{kova}/{anahtar}?uploadId=..&part=3    → parça ETag
+POST   /{kova}/{anahtar}?uploadId=..           → parçaları birleştir
+```
+
+ETag, nesnenin içeriğinin özetidir; istemci yüklemenin bozulmadan ulaştığını doğrular ve iyimser eşzamanlılık için kullanabilir ([8.11](/dagitik-sistemler/optimistic-concurrency/)).
+
+## 4. Veri modeli
+
+İki ayrı veri türü vardır:
+
+**Üst veri** (küçük, çok sayıda, tutarlı olmalı):
+
+```
+nesneler:  (kova, anahtar, surum) → { boyut, etag, olusturma, parcalar: [...] }
+parcalar:  parca_id → { yerlesim_grubu, boyut, saglama_toplami }
+kovalar:   kova → { sahip, surumleme_acik_mi, yasam_dongusu_kurallari }
+```
+
+**Veri** (büyük, değişmez bayt blokları): veri düğümlerinin disklerinde.
+
+Üst veri, `(kova, anahtar)` üzerinden **aralık bölümleme** ile dağıtılmış ve her bölümü consensus ile kopyalanan bir depoda tutulur ([8.7](/dagitik-sistemler/raft/)). Aralık bölümleme sıralı listelemeyi mümkün kılar; hash bölümleme listelemeyi bütün bölümlere dağıtırdı.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Üst veri ve veri ayrı yollarda"
+  ipucu="önce yer ayır, sonra yaz, en son kaydet"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 1 },
+    { id: "api", ad: "API sunucuları", alt: "kimlik, yönlendirme", tur: "sunucu", x: 1, y: 1 },
+    { id: "ust", ad: "Üst veri deposu", alt: "aralık bölümlü", tur: "veri", x: 2.3, y: 0 },
+    { id: "yer", ad: "Yerleşim servisi", alt: "disk haritası", tur: "sunucu", x: 2.3, y: 2 },
+    { id: "veri", ad: "Veri düğümleri", alt: "12 parça, 12 disk", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "ist", e: "api", etiket: "PUT" },
+    { den: "api", e: "yer", etiket: "nereye?" },
+    { den: "api", e: "veri", etiket: "parçalar" },
+    { den: "api", e: "ust", etiket: "kaydet" },
+  ]}
+  vurgu={["api"]}
+  aciklama="API sunucusu önce yerleşim servisinden parçaların yazılacağı diskleri öğrenir, veriyi silme kodlamayla parçalara bölüp veri düğümlerine yazar. Bütün parçalar dayanıklı şekilde yazıldıktan sonra nesnenin kaydını üst veri deposuna yazar; nesne ancak bu anda görünür olur."
+/>
+
+**Yazma akışı:**
+
+1. API sunucusu kimliği ve yetkiyi doğrular.
+2. Yerleşim servisinden, parçaların yazılacağı ve **farklı arıza alanlarına** (disk, sunucu, rack) yayılmış bir disk grubu alır.
+3. Veriyi parçalara böler, silme kodlamayla eşlik parçaları üretir ve parçaları veri düğümlerine paralel yazar. Her parçanın sağlama toplamı da yazılır.
+4. Yeterli sayıda parça dayanıklı şekilde yazıldıktan sonra nesnenin üst veri kaydı **tek bir atomik yazmayla** oluşturulur.
+5. İstemciye 200 döner.
+
+Sıra önemlidir: üst veri **en son** yazılır. Yazma yarıda kalırsa veri düğümlerinde sahipsiz parçalar kalır (sonra çöp toplanır) ama hiçbir zaman "kaydı var ama verisi yok" bir nesne olmaz.
+
+**Okuma akışı:** API sunucusu üst veriden parçaların konumlarını alır, veri düğümlerinden parçaları okur, sağlama toplamlarını doğrular ve nesneyi istemciye akıtır. Silme kodlamada yalnızca veri parçaları okunur; biri yavaş ya da bozuksa eşlik parçalarından yeniden üretilir.
+
+## 6. Derinleşme
+
+### Silme kodlama
+
+Üç kopya basittir ama verinin **3 katı** disk ister. **Silme kodlama** (erasure coding), veriyi k veri parçasına böler ve bunlardan m **eşlik** parçası hesaplar; k + m parçanın **herhangi k tanesi** orijinal veriyi yeniden kurmaya yeter.
+
+<Hesap title="Üç kopya ve 8+4 silme kodlama">
+1. **Üç kopya:** depolama çarpanı **3**; aynı anda **2** disk kaybına dayanır.
+2. **8+4 silme kodlama:** nesne 8 veri parçasına bölünür, 4 eşlik parçası üretilir; 12 parça 12 farklı diske yazılır. Depolama çarpanı 12 / 8 = **1,5**; aynı anda **4** disk kaybına dayanır.
+3. 4 PB için: üç kopya **12 PB**, silme kodlama **6 PB**. Hem yarı maliyet hem daha yüksek dayanıklılık.
+4. Bedel 1: **okuma ve yazma** 12 diske dokunur; küçük nesnelerde istek sayısı ve gecikme artar.
+5. Bedel 2: **onarım**: kaybolan bir parçayı yeniden üretmek için 8 parça okunmalıdır. 20 TB'lık bir disk kaybolursa, onarmak için ağdan ~**160 TB** okunur. Üç kopyada 20 TB okunurdu.
+</Hesap>
+
+Bu yüzden yaygın bir düzen şudur: yeni yazılan ve sık okunan veri **kopyalarla**, belirli bir süre sonra soğuyan veri arka planda **silme kodlamaya** çevrilir.
+
+### Dayanıklılık hesabı: on bir dokuz
+
+Dayanıklılık, bir parçanın kaybolduğu anda onarılmasına kadar geçen sürede **yeterince çok** başka parçanın da kaybolmaması demektir. Üç etken:
+
+- **Parçaların bağımsızlığı:** 12 parça 12 farklı diske, farklı sunuculara ve rack'lere; mümkünse farklı veri merkezlerine. Aynı rack'teki iki disk aynı anda kaybolabilir (güç, ağ).
+- **Onarım süresi:** bir disk kaybolduğunda onun parçaları **binlerce farklı diske** dağılmış diğer parçalardan, binlerce diske paralel yeniden üretilir. 20 TB'lık bir diski tek bir diske yeniden yazmak günler sürer; binlerce diske dağıtmak dakikalar.
+- **Bozulmanın erken tespiti:** sessiz bozulmalar onarılana kadar "kaybolmuş" bir parçadır. Arka planda sürekli tarama yapılır.
+
+Onarım ne kadar hızlıysa, onarım penceresinde 5 diskin birden kaybolma olasılığı o kadar küçüktür; on bir dokuz bu olasılığın küçüklüğünden gelir.
+
+### Büyük nesneler: parçalı yükleme
+
+5 TB'lık bir nesneyi tek bir HTTP isteğiyle yüklemek, bağlantı koptuğunda baştan başlamak demektir. **Parçalı yükleme**:
+
+1. İstemci bir yükleme başlatır ve bir kimlik alır.
+2. Nesneyi örneğin 100 MB'lık parçalar halinde, **paralel** ve **bağımsız** olarak yükler; kopan parça yalnızca kendisi yeniden denenir.
+3. Bütün parçalar yüklenince "birleştir" çağrısı yapılır; üst veride nesne, parçaların sıralı listesi olarak kaydedilir. Veri fiziksel olarak birleştirilmez.
+
+Tamamlanmayan yüklemelerin parçaları yer kaplar; belirli bir süre sonra otomatik temizlenir.
+
+### Küçük nesneler
+
+Milyarlarca 4 KB'lık nesnenin her birini 12 parçaya bölüp 12 diske yazmak anlamsızdır: parça başına üst veri ve disk işlemi, verinin kendisinden pahalıdır. Küçük nesneler büyük, yalnızca sona eklenen **paket dosyalarında** birleştirilir; üst veri nesneyi `(paket_id, konum, boyut)` olarak işaret eder. Paket dosyası bir bütün olarak silme kodlanır. Silinen küçük nesneler paket dosyasında boşluk bırakır; arka planda paketler **sıkıştırılır** (canlı nesneler yeni pakete taşınır).
+
+### Sürümleme ve silme
+
+Sürümleme açık bir kovada üzerine yazma, eski sürümü silmez; yeni bir sürüm ekler. Silme de yeni bir "silindi" işareti sürümüdür; eski sürümler kalır ve geri getirilebilir ([9.7](/ileri-seviye/veri-butunlugu/)). Kalıcı silme ise:
+
+1. Üst veri kaydı silinir; nesne artık görünmez.
+2. Veri parçaları hemen silinmez; **çöp toplayıcı** üst veride hiçbir kaydın işaret etmediği parçaları bulur ve belirli bir bekleme süresinden sonra siler. Bekleme, eşzamanlı yazmalarla ve hatalı silmelerle yarışlara karşı bir güvenlik payıdır.
+
+**Yaşam döngüsü kuralları:** "30 günden eski fatura PDF'lerini daha ucuz depolama sınıfına taşı, 10 yıl sonra sil." Soğuk sınıflar daha yoğun silme kodlama ve daha yavaş disklerle bayt başına maliyeti düşürür.
+
+### Listeleme
+
+Önekle listeleme, üst veri deposundaki sıralı aralığı taramaktır: `faturalar/2026/12/` ile başlayan anahtarlar aralık bölümlemede birkaç bölümde art arda durur. Sonuçlar sayfalı döner; her sayfa bir sonraki aramanın başlangıç anahtarını verir. Bir kovada milyarlarca nesne varsa ve anahtarlar aynı önekle başlıyorsa (örneğin hepsi tarihle), yazmalar tek bir bölüme yığılır; aralık bölümlemeli depo sıcak bölümleri bölerek bunu dengeler.
+
+### Tutarlılık
+
+Üst veri consensus ile kopyalandığı için, bir yazma onaylandıktan sonra gelen her okuma ve listeleme yeni nesneyi görür (**yazdığını oku** ve güçlü tutarlılık). Veri düğümlerindeki parçalar değişmez olduğu için orada tutarlılık sorunu yoktur; bir nesnenin üzerine yazmak, yeni parçalar yazıp üst veriyi atomik olarak yeni parçalara çevirmektir.
+
+### Bozulma taraması
+
+Her veri düğümü disklerindeki parçaları sürekli olarak okur ve sağlama toplamlarını kontrol eder; bir taramanın bütün diski dolaşması örneğin iki hafta sürer. Bozuk parça bulunursa diğer parçalardan yeniden üretilir. Ayrıca üst veri ile veri düğümleri düzenli olarak karşılaştırılır: kaydı olan ama parçası eksik nesneler onarılır, parçası olan ama kaydı olmayanlar çöpe gider.
+
+## 7. Darboğazlar ve takaslar
+
+- **Üst veri deposu** en kritik bileşendir; kaybı, verinin kendisi dursa bile her şeyin kaybı demektir. Consensus ile kopyalanır, ayrıca yedeklenir.
+- **Onarım trafiği**, silme kodlamada büyüktür; onarım hızı ile canlı trafiğin gecikmesi arasında denge kurulur.
+- **Küçük nesne ağırlıklı** yüklerde paketleme ve sıkıştırma maliyeti artar.
+- **Tek bir sıcak nesne** (çok popüler bir fotoğraf) birkaç diski doldurabilir; önüne CDN ya da cache konur ([3.7](/buyume/cdn/)).
+
+<Takas title="Kopyalama ve silme kodlama">
+| | Üç kopya | Silme kodlama (8+4) |
+|---|---|---|
+| Depolama çarpanı | 3 | 1,5 |
+| Dayanılan eşzamanlı disk kaybı | 2 | 4 |
+| Okuma | Tek diskten | 8 diskten (paralel) |
+| Küçük nesneler | Uygun | Pahalı, paketleme gerekir |
+| Onarım için okunan veri | Kaybolan kadar | Kaybolanın ~8 katı |
+| Uygun yer | Sıcak, sık değişen, küçük veri | Büyük ve soğuyan veri |
+</Takas>
+
+<Zihin title="kütüphane ve katalog">
+Dev bir kütüphanede kitapların kendisi (veri) raflarda, ama hangi kitabın hangi rafta durduğu (üst veri) ayrı bir katalogda. Bir kitap ancak raflara yerleştirildikten sonra kataloğa yazılır; böylece katalogda olup rafta olmayan kitap olmaz.
+
+Kütüphane her kitabın üç kopyasını almaya para yetiştiremez. Bunun yerine her kitabı 8 cilde böler ve bu ciltlerden 4 tane "yedek cilt" hazırlar; 12 ciltten herhangi 8'i elinde olan, kitabın tamamını yeniden yazabilir. 12 cilt 12 ayrı salona konur; bir salon su basarsa kitaplar kaybolmaz. Görevliler her gün rafları dolaşıp yıpranmış ciltleri bulur ve diğer ciltlerden yenilerini yazar (bozulma taraması ve onarım).
+</Zihin>
+
+<Tuzak>
+**Üst veriyi veriden önce yazmak.** Yazma yarıda kalırsa kaydı olan ama verisi olmayan nesneler oluşur. Önce veriyi dayanıklı yaz, en son üst veriyi atomik olarak kaydet.
+
+**Parçaları aynı arıza alanına koymak.** Aynı rack'teki diskler birlikte kaybolabilir ve dayanıklılık hesabı geçersiz olur. Yerleşimi disk, sunucu, rack ve bölge düzeyinde dağıt.
+
+**Küçük nesneleri tek tek silme kodlamak.** Disk işlemi ve üst veri maliyeti verinin kendisini aşar. Küçük nesneleri paket dosyalarında birleştir.
+
+**Silinen parçaları hemen yok etmek.** Eşzamanlı işlemlerle yarışlar ve hatalı silmeler geri alınamaz hale gelir. Çöp toplamada bekleme süresi bırak.
+
+**Bozulma taramasını atlamak.** Sessiz bozulmalar birikir ve onarım penceresinde gerçek bir kayba dönüşür.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki mühendis neden 'bulut sağlayıcısı 4 PB için 12 PB disk kullanmıyor' diyor?">
+Çünkü büyük nesne depoları verinin çoğunu üç kopya yerine silme kodlamayla saklar. 8+4 gibi bir düzende veri 8 parçaya bölünür ve 4 eşlik parçası eklenir; 12 parçanın herhangi 8'i veriyi yeniden kurmaya yeter. Bu, depolama çarpanını 3'ten 1,5'e indirir ve aynı anda 4 disk kaybına dayanmayı sağlar. 4 PB için 12 PB yerine 6 PB disk gerekir. Bedeli okuma, yazma ve onarım sırasında daha fazla disk ve ağ trafiğidir; bu yüzden sıcak veriler kopyalarla, soğuyan veriler silme kodlamayla tutulur.
+</KendiniSina>
+
+<KendiniSina soru="Bir yazma sırasında API sunucusu, parçaların 7'sini yazdıktan sonra çöküyor. Ne olur?">
+Üst veri kaydı en son yazıldığı için henüz oluşmamıştır; nesne hiç görünmez ve istemci onay almadığı için yüklemeyi yeniden dener. Veri düğümlerinde yazılmış 7 parça hiçbir üst veri kaydının işaret etmediği sahipsiz parçalar olarak kalır. Çöp toplayıcı, belirli bir bekleme süresinden sonra bunları bulup siler. Böylece hiçbir zaman verisi eksik bir nesne görünür olmaz.
+</KendiniSina>
+
+<KendiniSina soru="On bir dokuzluk dayanıklılık için onarım hızı neden bu kadar önemlidir?">
+Bir disk kaybolduğunda, o diskteki parçaların ait olduğu nesneler onarılana kadar daha az parçayla yaşar. 8+4 düzeninde bir nesne ancak onarım tamamlanmadan önce toplam 5 parçasını kaybederse kaybolur. Onarım ne kadar uzun sürerse bu pencerede başka disklerin de kaybolma olasılığı o kadar artar. Kaybolan diskin parçalarını binlerce farklı diske paralel yeniden üretmek, onarımı günlerden dakikalara indirir ve kayıp olasılığını çok küçültür.
+</KendiniSina>
+
+<Ozet>
+- **Üst veri** (küçük, tutarlı, consensus ile kopyalanır, aralık bölümlü) ile **veri** (büyük, değişmez parçalar) ayrı tutulur.
+- Yazmada önce veri parçaları dayanıklı yazılır, **en son** üst veri atomik olarak kaydedilir.
+- **Silme kodlama** (8+4) üç kopyaya göre yarı disk ve daha yüksek dayanıklılık verir; bedeli okuma, yazma ve **onarım** trafiğidir.
+- Dayanıklılık: parçaların **bağımsız arıza alanlarına** dağıtılması, **hızlı paralel onarım** ve sürekli **bozulma taraması**.
+- **Parçalı yükleme** büyük nesneler için, **paket dosyaları** küçük nesneler için.
+- Sürümleme, yaşam döngüsü kuralları ve bekleme süreli **çöp toplama**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir nesne deposunda üst veri ve veri neden ayrı tutulur?"**
+
+"Üst veri, yani nesnenin adı, boyutu ve verisinin hangi disklerde olduğu, küçüktür ama çok sık sorgulanır ve tutarlı olması gerekir. Verinin kendisi ise büyüktür ve değişmez. İkisini ayırmak her birini kendi ihtiyacına göre saklamayı sağlar: üst veri hızlı ve güçlü tutarlı bir depoda, veri ise ucuz ve büyük disklerde. Ayrıca okuma ve yazmalarda büyük veri, üst veri deposundan geçmeden doğrudan veri düğümlerine akar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Silme kodlama nedir, ne zaman kopyalama yerine kullanırsın?"**
+
+"Veriyi k parçaya bölüp bunlardan m eşlik parçası hesaplamaktır; k + m parçanın herhangi k tanesi veriyi yeniden kurmaya yeter. Örneğin 8+4 düzeni 1,5 kat depolamayla 4 disk kaybına dayanır, üç kopya ise 3 kat depolamayla 2 disk kaybına dayanır. Bedeli okuma ve yazmada daha fazla diske dokunmak ve bir disk kaybolduğunda onarım için çok daha fazla veri okumaktır. Bu yüzden büyük ve soğuyan veriler için silme kodlamayı, küçük, sıcak ve sık okunan veriler için kopyalamayı seçerim; çoğu zaman veriyi önce kopyalarla yazar, soğuyunca silme kodlamaya çeviririm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu nesne deposunu birden çok bölgeye yayarken dayanıklılık ve maliyeti nasıl dengelersin?"**
+
+"Her bölgede kendi içinde silme kodlamayla saklanan bağımsız bir depo kurar, bölgeler arası kopyalamayı kova düzeyinde isteğe bağlı ve eşzamansız yaparım; bölge kaybına dayanması gereken veriler için iki bölgede kopya tutulur, diğerleri yalnızca bir bölgede durur. Bir alternatif olarak, parçaları üç bölgeye yayan bölgeler arası silme kodlama kullanılabilir; örneğin parçaların bir bölge kaybını tolere edeceği şekilde dağıtılması, iki tam kopyadan daha az disk harcar ama her okuma ve onarım bölgeler arası trafik yaratır, bu yüzden yalnızca soğuk veriler için uygundur. Üst veri deposunu bölge başına consensus ile tutar ve bölgeler arası kopyalamanın gecikmesini RPO olarak izlerim. Yaşam döngüsü kurallarıyla verileri sıcak, ılık ve soğuk sınıflara taşır, her sınıfın dayanıklılık ve maliyet hedefini ayrı belirlerim. Dayanıklılık hesabını gerçek disk arıza oranları ve onarım süreleriyle sürekli güncellerim."
+</Mulakat>
+
+<Gezinti ders="s3-benzeri-depolama" />

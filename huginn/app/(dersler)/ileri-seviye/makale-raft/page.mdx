@@ -1,0 +1,155 @@
+export const metadata = {
+  title: "9.25 Makale: Raft",
+  description: "Raft makalesini okumaya hazırlık: anlaşılabilirliği bir tasarım hedefi yapan bir uzlaşma algoritması, kopyalanmış durum makineleri, dönemler, rastgele zaman aşımlarıyla lider seçimi, log kopyalama ve log eşleşme özelliği, seçim kısıtı ve önceki dönemlerin kayıtlarını commit etmek, ortak uzlaşma ile üyelik değişikliği, log sıkıştırma ve istemci etkileşimi; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-raft"
+  lead="Bu ders bir makale okuma rehberi. Raft makalesi, çok az makalenin yaptığı bir şeyi yapar: ana hedefini 'daha hızlı' ya da 'daha genel' değil, 'daha anlaşılır' olarak koyar ve bunu bir kullanıcı çalışmasıyla ölçer. Bu yüzden makale aynı zamanda karmaşık bir problemi nasıl parçalara bölüp anlatacağını öğreten bir örnektir."
+/>
+
+## Makale hakkında
+
+Diego Ongaro ve John Ousterhout (Stanford), "In Search of an Understandable Consensus Algorithm", USENIX ATC 2014. Yaklaşık 16 sayfa; ayrıca daha ayrıntılı bir "genişletilmiş sürüm" ve Ongaro'nun doktora tezi vardır. Genişletilmiş sürümü okumanı öneririz: log sıkıştırma ve istemci etkileşimi bölümleri daha eksiksizdir.
+
+Algoritmanın kendisini [8.7](/dagitik-sistemler/raft/)'de, Paxos'u [8.6](/dagitik-sistemler/paxos/)'da anlattık. Bu rehber, makaleyi kendi başına okuyabilmen için yol haritası sunuyor.
+
+## Hangi problemi çözüyordu
+
+Paxos, uzlaşma probleminin standart çözümüydü ama hem öğrencilerin hem de sistem kuran mühendislerin anlamakta çok zorlandığı bir algoritmaydı. Üstelik Paxos makaleleri tek bir kararın nasıl alınacağını anlatıyor, pratikte gereken "birçok kararlık log" (Multi-Paxos), üyelik değişikliği ve log sıkıştırma gibi konuları ayrıntısız bırakıyordu. Sonuç: her gerçek sistem kendi, kanıtlanmamış Paxos çeşidini yazıyordu.
+
+Makalenin hedefi: Paxos kadar güvenli ve verimli ama **anlaşılması ve doğru uygulanması kolay** bir algoritma.
+
+## Ana fikirler
+
+1. **Problemi ayrıştırmak.** Uzlaşma üç alt probleme bölünür: **lider seçimi**, **log kopyalama** ve **güvenlik**. Her biri diğerlerinden bağımsız anlaşılabilir.
+2. **Güçlü lider.** Log kayıtları yalnızca liderden takipçilere akar. Bu, Paxos'a göre birçok durumu ortadan kaldırır.
+3. **Dönemler (term).** Zaman, artan numaralı dönemlere bölünür; her dönem en fazla bir liderle başlar. Dönem numarası mantıksal bir saat gibi davranır ve eski liderlerin mesajlarını ayırt etmeyi sağlar.
+4. **Rastgele zaman aşımları.** Seçim zaman aşımları rastgele seçilir (örneğin 150-300 ms); bu, oyların bölünmesini nadir ve kısa tutar.
+5. **Durum alanını küçültmek.** Loglarda boşluklara izin verilmez; loglar arasındaki farkların nasıl oluşabileceği sınırlanır. Bu, akıl yürütmeyi kolaylaştırır.
+
+<Diyagram
+  baslik="Bir dönemde log kopyalama"
+  ipucu="çoğunluğa yazılan kayıt [commit] olur"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 1 },
+    { id: "lid", ad: "Lider", alt: "dönem 5", tur: "sunucu", x: 1.3, y: 1 },
+    { id: "t1", ad: "Takipçi 1", alt: "log eşleşiyor", tur: "veri", x: 3, y: 0 },
+    { id: "t2", ad: "Takipçi 2", alt: "log eşleşiyor", tur: "veri", x: 3, y: 1.2 },
+    { id: "t3", ad: "Takipçi 3", alt: "geride, onarılıyor", tur: "veri", x: 3, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "ist", e: "lid", etiket: "komut" },
+    { den: "lid", e: "t1" },
+    { den: "lid", e: "t2", etiket: "AppendEntries" },
+    { den: "lid", e: "t3", kesikli: true },
+  ]}
+  vurgu={["lid"]}
+  aciklama="İstemcinin komutu liderin loguna eklenir ve AppendEntries çağrısıyla takipçilere gönderilir. Kayıt sunucuların çoğunluğuna, yani lider dahil beş sunucudan üçüne yazıldığında commit olur ve durum makinesine uygulanır. Geride kalan takipçinin logu, lider tutarlılık kontrolüyle geriye giderek eşleşme noktasını bulana kadar onarılır."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** Raft'ın yeniliklerinin listesi (güçlü lider, lider seçimi, üyelik değişikliği) ve kullanıcı çalışmasının özeti.
+
+**2. Kopyalanmış durum makineleri.** Uzlaşmanın neden gerektiğini ve pratik sistemlerdeki özelliklerini (güvenlik, erişilebilirlik, saate bağımlı olmamak) not et. Problemin tanımı burada ([9.14](/ileri-seviye/borsa/)'teki sıralayıcı da aynı fikirdir).
+
+**3. Paxos'un nesi yanlış?** Kısa ama önemli; yazarların Paxos'u anlaşılmaz ve sistem kurmaya elverişsiz bulmasının gerekçeleri.
+
+**4. Anlaşılabilirlik için tasarım.** İki tekniği not et: problemi ayrıştırmak ve durum alanını küçültmek. Rastgeleliğin neden bir istisna olarak kullanıldığına bak.
+
+**5. Raft uzlaşma algoritması.** Makalenin kalbi. Önce **Şekil 2**'yi (algoritmanın tek sayfalık özeti) yazdır ve okurken yanında tut; her alt bölüm bu şeklin bir kısmını açıklar.
+
+- Temeller: sunucu durumları (takipçi, aday, lider), dönemler, iki RPC.
+- Lider seçimi: zaman aşımı, oy isteme, bölünmüş oylar.
+- Log kopyalama: AppendEntries, **log eşleşme özelliği** ve tutarlılık kontrolü; liderin takipçi loglarını nasıl düzelttiği.
+- **Güvenlik:** seçim kısıtı (en güncel loga sahip olmayan aday seçilemez) ve "önceki dönemlerin kayıtlarını doğrudan saymak" problemi. Şekil 8'deki senaryoyu adım adım izle; makalenin en zor ve en önemli kısmı budur.
+- Takipçi ve aday çökmeleri; zamanlama ve erişilebilirlik (yayın süresi ≪ seçim zaman aşımı ≪ arızalar arası süre).
+
+**6. Küme üyeliği değişiklikleri.** Ortak uzlaşma (joint consensus) ve iki yapılandırmanın aynı anda çoğunluk istemesi. Genişletilmiş sürümde ve tezde bunun daha basit olan "tek sunucu değişikliği" çeşidi de anlatılır.
+
+**7. Log sıkıştırma.** Anlık görüntüler ve InstallSnapshot RPC'si.
+
+**8. İstemci etkileşimi.** Liderin bulunması, komutların tekrar edilebilir yapılması (istemci seri numaraları) ve salt okunur isteklerin eski veri döndürmemesi için gereken önlemler.
+
+**9. Uygulama ve değerlendirme.** Kullanıcı çalışması, doğruluk ispatı ve lider seçimi performansı (rastgeleliğin etkisini gösteren grafik).
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| replicated state machine | Aynı loga aynı sırayla uygulanan, bu yüzden aynı duruma ulaşan kopyalar |
+| leader / follower / candidate | Lider / takipçi / seçim isteyen aday |
+| term | Artan numaralı dönem; her dönem en fazla bir liderle |
+| election timeout | Takipçinin liderden haber alamayınca seçim başlattığı rastgele süre |
+| RequestVote / AppendEntries | Oy isteme RPC'si / log kaydı ekleme (ve kalp atışı) RPC'si |
+| log entry / index | Bir komut ve dönem numarası içeren log kaydı / kaydın sıra numarası |
+| committed | Çoğunluğa yazılmış ve artık kaybolmayacak kayıt |
+| Log Matching Property | İki logda aynı indeks ve dönemde kayıt varsa, o noktaya kadar loglar aynıdır |
+| Leader Completeness | Commit olan her kayıt sonraki bütün liderlerin logunda bulunur |
+| election restriction | Logu daha az güncel olan adaya oy vermeme kuralı |
+| joint consensus | Üyelik değişikliğinde eski ve yeni yapılandırmanın birlikte çoğunluk istediği ara durum |
+| snapshot / InstallSnapshot | Log sıkıştırma için durum görüntüsü / geride kalan takipçiye gönderilmesi |
+| split vote | Hiçbir adayın çoğunluk alamadığı seçim |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Raft algoritması | etcd, Consul, CockroachDB, TiKV, Kafka (KRaft) ve birçok sistemde |
+| Güçlü lider | Hâlâ standart; okumaları takipçilere dağıtmak için ek mekanizmalar (lider kiraları, ReadIndex) |
+| Ortak uzlaşma | Pratikte çoğunlukla tek sunucu değişikliği tercih edilir |
+| Anlık görüntülerle log sıkıştırma | Standart |
+| Bölüm başına bir Raft grubu (makalede yok) | Büyük veritabanları binlerce Raft grubunu birlikte çalıştırır |
+| Ön oylama (makalede yok, tezde var) | Ağdan kopup dönen sunucunun gereksiz seçimleri tetiklemesini önler |
+
+<Tuzak>
+**Şekil 2'yi atlayıp metni okumak.** Şekil 2, algoritmanın kesin tanımıdır; metin onun açıklamasıdır. Uygulama yazacaksan her satırı doğrudan şekilden al.
+
+**Şekil 8'deki senaryoyu hızlı geçmek.** Liderin önceki dönemlerden kalan kayıtları yalnızca çoğunlukta olduklarına bakarak commit sayamayacağını gösterir; Raft'ın en ince güvenlik kuralıdır.
+
+**Raft'ın Bizans arızalarına dayanıklı olduğunu sanmak.** Raft yalnızca çökme arızalarını tolere eder; yalan söyleyen düğümlere karşı koruma sağlamaz ([8.14](/dagitik-sistemler/bizans-hatalari/)).
+
+**Liderden okumanın her zaman güncel olduğunu düşünmek.** Ağdan kopmuş eski bir lider kendini hâlâ lider sanabilir; güncel okuma için lider önce çoğunlukla iletişimini doğrulamalıdır (8. bölüm).
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: seçim kısıtı neden commit olmuş bir kaydın kaybolmamasını sağlar?">
+Bir kayıt commit olduğunda sunucuların çoğunluğunda bulunur. Bir adayın lider olması için de çoğunluğun oyunu alması gerekir. İki çoğunluk en az bir sunucuda kesişir. Seçim kısıtına göre bir sunucu, logu kendisininkinden daha az güncel olan adaya oy vermez; güncellik son kaydın dönem ve indeksiyle karşılaştırılır. Kesişimdeki sunucu commit olmuş kaydı taşıdığı için, o kaydı taşımayan bir aday onun oyunu alamaz. Böylece her yeni lider, commit olmuş bütün kayıtları zaten logunda taşır.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: rastgele seçim zaman aşımları neyi çözer?">
+Bütün takipçilerin zaman aşımı aynı olsaydı, lider öldüğünde hepsi aynı anda aday olur, oylar bölünür ve hiçbiri çoğunluk alamazdı; bu tekrar tekrar yaşanabilirdi. Zaman aşımları rastgele seçildiğinde, çoğu durumda bir takipçi diğerlerinden önce uyanır, aday olur ve diğerleri daha uyanmadan oylarını toplar. Bölünmüş oy olsa bile bir sonraki turdaki rastgele zaman aşımları onu hızla çözer. Makalenin değerlendirme bölümü, küçük bir rastgelelik aralığının bile seçim süresini belirgin şekilde düşürdüğünü gösterir.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: üyelik değişikliği neden doğrudan eski yapılandırmadan yenisine geçilerek yapılamaz?">
+Sunucular yeni yapılandırmaya aynı anda geçemez. Geçiş sırasında bazı sunucular eski, bazıları yeni yapılandırmaya göre çoğunluk hesaplar. Bu durumda eski yapılandırmanın çoğunluğu ile yeni yapılandırmanın çoğunluğu kesişmeyebilir ve aynı dönemde iki farklı lider seçilebilir. Ortak uzlaşma, ara aşamada her kararın hem eski hem de yeni yapılandırmanın ayrı ayrı çoğunluğunu gerektirmesiyle bunu önler. Bir seferde yalnızca tek sunucu ekleyip çıkarmak da eski ve yeni çoğunlukların her zaman kesişmesini garanti eden daha basit bir alternatiftir.
+</KendiniSina>
+
+<Ozet>
+- 2014, Stanford: **anlaşılabilirliği** hedef alan bir uzlaşma algoritması.
+- Üç alt problem: **lider seçimi**, **log kopyalama**, **güvenlik**; güçlü lider ve dönemler.
+- **Rastgele zaman aşımları** bölünmüş oyları nadir kılar.
+- **Log eşleşme özelliği**, **seçim kısıtı** ve önceki dönemlerin kayıtları için özel commit kuralı güvenliği sağlar.
+- **Ortak uzlaşma** ile üyelik değişikliği, **anlık görüntülerle** log sıkıştırma, tekrar edilebilir istemci komutları.
+- Yanında tut: **Şekil 2**; en zor kısım: **Şekil 8**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Raft nedir ve ne için kullanılır?"**
+
+"Raft, birden çok sunucunun aynı komut dizisi, yani aynı log üzerinde anlaşmasını sağlayan bir uzlaşma algoritmasıdır. Sunuculardan biri lider seçilir; istemci komutları lidere gelir, lider bunları takipçilere kopyalar ve çoğunluğa yazıldığında komut kesinleşir. Lider çökerse kalanlar yeni bir lider seçer. etcd ve Consul gibi koordinasyon servisleri ve birçok dağıtık veritabanı Raft kullanır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Raft'ta lider seçimi nasıl çalışır?"**
+
+"Her takipçinin rastgele bir seçim zaman aşımı vardır. Liderden belirli bir süre kalp atışı almayan takipçi dönem numarasını artırır, aday olur, kendine oy verir ve diğerlerinden oy ister. Her sunucu bir dönemde yalnızca bir adaya oy verir ve logu kendisininkinden daha az güncel olan adaya oy vermez. Çoğunluğun oyunu alan aday lider olur ve hemen kalp atışları gönderir. Daha yüksek dönem numaralı bir mesaj gören aday ya da lider takipçiye döner. Oylar bölünürse rastgele zaman aşımlarıyla yeni bir seçim başlar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Raft'ı üretimde kullanırken makalenin ötesinde nelere dikkat edersin?"**
+
+"Ağdan kopup geri dönen bir sunucunun dönem numarasını şişirip sağlıklı lideri devirmemesi için ön oylama kullanırım. Lider okumalarının eski olmaması için ya her okumada çoğunlukla iletişimi doğrulayan bir yöntem ya da saat sapmasını hesaba katan lider kiraları kullanırım. Disk yazmalarını gruplar, kopyalamayı boru hattı şeklinde yapar ve büyük anlık görüntüleri parça parça aktarırım. Üyelik değişikliklerinde tek sunucu değişikliğini ve önce oy hakkı olmayan öğrenici üye olarak yetiştirmeyi tercih ederim. Seçim zaman aşımını gerçek ağ ve disk gecikmelerine göre ayarlar, seçim sayısını ve commit gecikmesini izlerim. Çok büyük veride veriyi aralıklara bölüp her aralığa ayrı bir Raft grubu veririm; o zaman grup başına kalp atışlarını birleştirmek ve liderleri sunuculara dengeli dağıtmak gerekir. Son olarak uygulamayı rastgele arıza enjeksiyonu yapan testlerle doğrularım; Raft'ın kendisi kanıtlanmış olsa da uygulamalar sıklıkla hatalıdır."
+</Mulakat>
+
+<Gezinti ders="makale-raft" />

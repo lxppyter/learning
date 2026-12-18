@@ -1,0 +1,195 @@
+export const metadata = {
+  title: "9.7 Veri bütünlüğü ve felaketten kurtarma",
+  description: "Verinin kaybolmaması ve bozulmaması: kopyanın neden yedek olmadığı, tam, artımlı ve kayıt (log) yedekleri, belirli bir ana geri dönmek, geri yükleme türleri, RPO ve RTO, 3-2-1 kuralı ve değiştirilemez yedekler; yedeği gerçekten geri yükleyip denemek, sessiz veri bozulmasını erken tespit etmek, çok büyük veritabanlarında kontrolü bölmek ve bölge çapında felakete hazırlık.",
+};
+
+<Baslik
+  ders="veri-butunlugu"
+  lead="Bir sunucu çöktüğünde birkaç dakika kesinti yaşarsın; veri kaybolduğunda ise müşterilerinin geçmişini, siparişlerini, paralarını kaybedersin ve bunu geri getiremeyebilirsin. Erişilebilirlik sorunları geçer, veri kaybı kalıcıdır. Bu ders verinin kaybolmaması ve bozulmaması için gereken önlemleri, ve en önemlisi, bu önlemlerin gerçekten işe yaradığından nasıl emin olunacağını anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın veritabanının üç kopyası vardı: bir birincil ve iki replika ([4.3](/veri-katmani/replikasyon/)). Ekip veri kaybından korunduklarına emindi.
+
+Bir salı sabahı yeni bir temizlik betiği çalıştırıldı. Betik, eski sepetleri silmesi gerekirken bir koşul hatası yüzünden **bütün sipariş geçmişini** sildi. Silme birincilde yapıldı ve birkaç milisaniye içinde iki replikaya da kopyalandı. Üç kopyanın üçü de boştu.
+
+Ekip yedeklere döndü. Gecelik yedekler vardı ama son altı ayda hiçbiri geri yüklenmemişti. İlk denenen yedek, bir yapılandırma değişikliğinden sonra eksik alınmıştı. İkincisi geri yüklendi; 14 saat sürdü ve son 9 saatin siparişleri yoktu.
+</Senaryo>
+
+## Kopya yedek değildir
+
+Replikasyon donanım arızasına karşı korur: bir disk ya da makine kaybolursa veri diğer kopyalarda yaşar. Ama replikasyon **her değişikliği** kopyalar; hatalı bir silmeyi, bozuk bir yazmayı, bir fidye yazılımının şifrelediği veriyi de aynı hızla bütün kopyalara taşır.
+
+Veri kaybının sebepleri yalnızca donanım değildir:
+
+- **Uygulama hataları:** yanlış koşullu silme, hatalı bir göç betiği, yanlış alana yazan bir sürüm.
+- **İnsan hataları:** yanlış veritabanında çalıştırılan bir komut.
+- **Sessiz bozulma:** diskte, bellekte ya da ağda bozulan bitler ([8.14](/dagitik-sistemler/bizans-hatalari/)).
+- **Kötü niyet:** ele geçirilmiş bir hesap ya da fidye yazılımı.
+- **Felaket:** bir veri merkezinin ya da bölgenin tamamen kaybı.
+
+İlk dördüne karşı tek koruma, verinin **geçmişteki bir halinin**, canlı sistemden **ayrı** ve **değiştirilemez** bir yerde saklanmasıdır: yedek.
+
+## Yedek türleri
+
+- **Tam yedek:** verinin tamamının o anki kopyası. Geri yüklemesi basittir ama alması uzun sürer ve çok yer kaplar.
+- **Artımlı yedek:** bir önceki yedekten bu yana **değişen** blokların kopyası. Hızlı ve küçüktür; ama geri yüklerken tam yedek ve ardından bütün artımlı yedekler sırayla uygulanmalıdır.
+- **Kayıt (log) yedeği:** veritabanının işlem günlüğünün (WAL) sürekli olarak saklanması. Her commit edilmiş değişiklik birkaç saniye ya da dakika içinde yedeklenir.
+
+Tipik bir düzen: haftada bir tam yedek, her gece artımlı yedek, sürekli kayıt yedeği.
+
+### Belirli bir ana geri dönmek
+
+Kayıt yedekleri sayesinde veritabanı **herhangi bir ana** geri yüklenebilir (point-in-time recovery). Senaryoda silme 09:14:22'de olduysa: son tam yedek geri yüklenir, üzerine artımlı yedekler, sonra işlem günlüğü **09:14:21**'e kadar oynatılır. Kayıp yalnızca birkaç saniyedir; gecelik yedekte ise 9 saatti.
+
+<Hesap title="RPO ve RTO'yu hesaplamak">
+1. **RPO** (kabul edilebilir veri kaybı) ve **RTO** (kabul edilebilir kurtarma süresi) ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)).
+2. **Yalnızca gecelik tam yedek:** en kötü durumda RPO **24 saat**. 2 TB veriyi saniyede 200 MB ile geri yüklemek: 2.000.000 MB / 200 ≈ 10.000 sn ≈ **2,8 saat**; indeksleri yeniden kurmak ve doğrulamakla birlikte **5-6 saat**.
+3. **Gecelik yedek + sürekli kayıt yedeği:** RPO **birkaç saniye**. RTO: tam yedek (2,8 saat) + bir günlük işlem günlüğünü oynatmak. Günde 200 GB günlük, saniyede 100 MB oynatma hızıyla ~**35 dakika**. Toplam ~**3,5 saat**.
+4. **Gecikmeli replika:** işlem günlüğünü bilerek **1 saat geriden** uygulayan bir replika. Hatalı silme fark edilince replika durdurulur, günlük silmeden hemen öncesine kadar uygulanır: RTO **dakikalar**. Ama yalnızca 1 saat içinde fark edilen hatalara karşı korur.
+5. Senaryodaki 14 saatlik kurtarma, ne RPO ne RTO hedefine sahip bir sistemin sonucuydu.
+</Hesap>
+
+### Geri yükleme türleri
+
+Her zaman bütün veritabanını geri yüklemek gerekmez:
+
+- **Tam geri yükleme:** bütün veritabanı belirli bir ana döner. Ama o andan sonraki **doğru** değişiklikler de kaybolur.
+- **Yan tarafa geri yükleme:** yedek, canlı sistemi bozmadan **ayrı bir sunucuya** geri yüklenir; yalnızca kaybolan satırlar (senaryoda silinen siparişler) oradan canlı sisteme kopyalanır. Canlı sistem çalışmaya devam eder ve sonraki doğru değişiklikler korunur.
+- **Nesne düzeyinde geri yükleme:** tek bir tablo ya da tek bir kullanıcının verisi.
+
+Senaryoda doğru yol, yan tarafa geri yükleyip yalnızca silinen siparişleri geri kopyalamaktı.
+
+## Yedeklerin korunması
+
+**3-2-1 kuralı:** verinin en az **3** kopyası, **2** farklı ortamda (örneğin veritabanı diski ve nesne deposu), **1**'i farklı bir konumda (başka bir bölge) ([4.10](/veri-katmani/nesne-depolama/)).
+
+**Değiştirilemez yedekler:** yedekler, belirli bir süre boyunca silinemeyecek ve üzerine yazılamayacak şekilde saklanır. Canlı sistemi ele geçiren bir saldırgan ya da hatalı bir otomasyon, yedekleri de silememelidir. Yedeklere erişim, canlı sisteme erişimden **ayrı kimlik bilgileriyle** yapılır.
+
+**Şifreleme:** yedekler canlı veri kadar hassastır; şifrelenir ve anahtarları ayrıca korunur ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)). Anahtar kaybolursa yedek de kaybolmuş sayılır.
+
+## Geri yüklenmemiş yedek, yedek değildir
+
+Senaryonun en acı dersi: altı ay boyunca alınan yedeklerin bir kısmı işe yaramıyordu ve bunu kimse bilmiyordu. Yedek almak işin yarısıdır; asıl iş **geri yükleyebilmektir**.
+
+- **Otomatik geri yükleme denemeleri:** her gün en son yedek otomatik olarak ayrı bir sunucuya geri yüklenir ve doğrulanır: satır sayıları beklenen aralıkta mı, son kayıtların zamanı doğru mu, örnek sorgular çalışıyor mu?
+- **Kurtarma süresini ölç:** her geri yükleme denemesinin süresi kaydedilir; bu, gerçek RTO'dur. Veri büyüdükçe süre uzar ve hedefi aşmaya başladığında fark edilir.
+- **Felaket tatbikatları:** düzenli aralıklarla bir ekip, belgelenmiş prosedürü izleyerek bütün sistemi başka bir bölgede ayağa kaldırır. Prosedürdeki eksikler ve yalnızca bir kişinin bildiği adımlar ancak böyle ortaya çıkar.
+- **Yedeklerin izlenmesi:** her yedeğin başarıyla tamamlandığı, boyutunun beklenen aralıkta olduğu ve zamanında alındığı izlenir; bir yedek atlanırsa alarm çalar ([9.3](/ileri-seviye/izleme-ve-alarm/)).
+
+<Diyagram
+  baslik="Yedekten kurtarmaya"
+  ipucu="her gün geri yükleyip doğrula"
+  kutular={[
+    { id: "db", ad: "Canlı veritabanı", alt: "birincil + replikalar", tur: "veri", x: 0, y: 0.8 },
+    { id: "yed", ad: "Yedek deposu", alt: "tam, artımlı, kayıt", tur: "veri", x: 1.5, y: 0 },
+    { id: "uzak", ad: "Başka bölge", alt: "değiştirilemez kopya", tur: "veri", x: 3, y: 0 },
+    { id: "dene", ad: "Deneme sunucusu", alt: "her gün geri yükle", tur: "sunucu", x: 1.5, y: 1.6 },
+    { id: "dog", ad: "Doğrulama", alt: "sayım, örnek sorgu", tur: "sunucu", x: 3, y: 1.6 },
+  ]}
+  oklar={[
+    { den: "db", e: "yed", etiket: "sürekli" },
+    { den: "yed", e: "uzak", etiket: "kopya" },
+    { den: "yed", e: "dene" },
+    { den: "dene", e: "dog" },
+  ]}
+  vurgu={["dene"]}
+  aciklama="Canlı veritabanı tam, artımlı ve sürekli kayıt yedeklerini ayrı bir yedek deposuna gönderir; yedekler başka bir bölgeye değiştirilemez olarak kopyalanır. Her gün en son yedek ayrı bir sunucuya geri yüklenir ve doğrulanır; geri yüklemenin süresi gerçek kurtarma süresini gösterir."
+/>
+
+## Sessiz bozulmayı erken yakalamak
+
+Bazı veri kayıpları bir olay değil, sessiz bir süreçtir. Bir disk sektörü bozulur, bir yazılım hatası bazı satırlara yanlış değer yazar; haftalarca kimse fark etmez. Fark edildiğinde, bütün yedekler de bozuk veriyi içerir.
+
+- **Sağlama toplamları:** her veri bloğunun özeti saklanır ve okurken kontrol edilir. Birçok veritabanı ve dosya sistemi bunu destekler; açık olmalıdır.
+- **Düzenli bütünlük kontrolleri:** veritabanının kendi tutarlılık kontrol aracı düzenli olarak çalıştırılır; indekslerin tabloyla tutarlı olduğu, sayfaların okunabildiği doğrulanır.
+- **İş kuralı kontrolleri:** "her siparişin bir kahvecisi var", "bir hesabın bakiyesi hareketlerinin toplamına eşit" gibi kurallar arka planda düzenli olarak denetlenir ([7.11](/orta-problemler/odeme-sistemi/)). Yazılım hatası kaynaklı bozulmayı en iyi bunlar yakalar.
+- **Replikalar arası karşılaştırma:** kopyaların özetleri karşılaştırılır; farklılık bozulmanın ya da kopyalama hatasının işaretidir ([8.5](/dagitik-sistemler/dynamo/)).
+- **Yedek saklama süresi:** bozulmanın fark edilme süresinden uzun olmalıdır. Bozulma üç hafta sonra fark ediliyorsa ve yedekler iki hafta saklanıyorsa, sağlam bir yedek kalmamıştır.
+
+### Çok büyük veritabanlarında kontrolü bölmek
+
+50 TB'lık bir veritabanında tam bir tutarlılık kontrolü günler sürebilir ve canlı sisteme ağır yük bindirir. Kontrol bölünür:
+
+- Her gece tabloların ya da bölümlerin **bir kısmı** kontrol edilir; bir hafta ya da bir ayda bütün veri taranmış olur.
+- Ağır kontroller canlı birincilde değil, **geri yüklenmiş yedek** üzerinde çalıştırılır; bu, yedeği doğrulamakla aynı işe yarar.
+- Hafif fiziksel kontroller (sağlama toplamları) sık, ağır mantıksal kontroller seyrek yapılır.
+
+## Bölge çapında felaket
+
+Bütün bir bölgenin kaybı için farklı düzeyler vardır:
+
+- **Yedekten kurtarma:** başka bölgedeki yedeklerden yeni bir sistem kurulur. Ucuzdur ama RTO saatlerdir.
+- **Sıcak bekleyen bölge:** ikinci bölgede eşzamansız replika ve hazır ama küçük bir uygulama katmanı. RTO dakikalar, RPO saniyeler ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)).
+- **Çok bölgeli aktif-aktif:** iki bölge de trafik alır. RTO neredeyse sıfır ama tasarımı en karmaşığıdır ([8.1](/dagitik-sistemler/cap/)).
+
+Hangisinin seçileceği, verinin ve hizmetin RPO ve RTO hedeflerine ve bütçeye bağlıdır.
+
+<Takas title="Hangi koruma neye karşı?">
+| | Replikasyon | Gecelik tam yedek | Sürekli kayıt yedeği | Gecikmeli replika | Başka bölgede değiştirilemez yedek |
+|---|---|---|---|---|---|
+| Donanım arızası | Çok iyi | Yavaş kurtarma | İyi | İyi | Yavaş kurtarma |
+| Hatalı silme | Korumaz | 24 saate kadar kayıp | Saniyeler kayıp | Gecikme içinde fark edilirse dakikalar | Saniyeler ya da saatler |
+| Fidye yazılımı | Korumaz | Silinebilir | Silinebilir | Korumaz | Korur |
+| Bölge kaybı | Aynı bölgedeyse korumaz | Aynı bölgedeyse korumaz | Konuma bağlı | Konuma bağlı | Korur |
+</Takas>
+
+<Zihin title="aile fotoğrafları">
+Aile fotoğraflarını telefonunda tutuyorsun ve telefon onları otomatik olarak buluta kopyalıyor (replikasyon). Telefon kaybolursa fotoğraflar bulutta duruyor. Ama telefonda yanlışlıkla bir albümü silersen, bulut da onu birkaç saniye içinde siliyor.
+
+Bu yüzden her ay fotoğrafları bir harici diske de kopyalıyorsun ve diski evde değil, anneannenin evinde saklıyorsun (yedek, başka bir konum). Ve yılda bir, o diski gerçekten takıp fotoğrafların açıldığını kontrol ediyorsun (geri yükleme denemesi). Açılmayan bir disk, hiç olmayan bir diskten daha tehlikelidir; çünkü olduğunu sanırsın.
+</Zihin>
+
+<Tuzak>
+**Replikasyonu yedek saymak.** Replikasyon hatalı silmeleri, bozulmaları ve fidye yazılımını da kopyalar. Ayrı, geçmişe ait ve değiştirilemez yedekler gerekir.
+
+**Geri yüklenmemiş yedeklere güvenmek.** Yedeklerin çalıştığını ancak geri yükleyerek bilebilirsin. Otomatik ve düzenli geri yükleme denemeleri yap, süresini ölç.
+
+**Yedekleri canlı sistemle aynı kimlik bilgileriyle saklamak.** Sistemi ele geçiren biri yedekleri de siler. Ayrı kimlik ve değiştirilemez saklama kullan.
+
+**Saklama süresini bozulmanın fark edilme süresinden kısa tutmak.** Bozulma fark edildiğinde bütün yedekler bozuk olabilir.
+
+**Her kurtarmayı tam geri yükleme sanmak.** Bütün veritabanını geçmişe döndürmek, sonraki doğru değişiklikleri de siler. Çoğu zaman yan tarafa geri yükleyip yalnızca kaybolan veriyi kopyalamak doğrudur.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki silme olayında nasıl kurtarırdın ve önceden ne kurulmuş olmasını isterdin?">
+Silmenin tam zamanını kayıtlardan bulur, son tam yedeği ve işlem günlüğünü kullanarak veritabanını silmeden hemen önceki ana, canlı sistemden ayrı bir sunucuda geri yüklerim. Oradan yalnızca silinen sipariş kayıtlarını canlı sisteme kopyalarım; böylece silmeden sonra gelen yeni siparişler korunur. Önceden kurulmuş olmasını istediğim şeyler: sürekli kayıt yedeği, bir saat geriden gelen gecikmeli bir replika, her gün otomatik geri yükleme denemesi ve doğrulaması, ve tehlikeli betiklerin önce bir kopya üzerinde ve gözden geçirilerek çalıştırılması.
+</KendiniSina>
+
+<KendiniSina soru="Yedeklerin her gece başarıyla alındığını gösteren bir alarm var. Bu yeterli mi?">
+Yeterli değil. Yedeğin alınması, geri yüklenebileceğini göstermez; yedek eksik, bozuk ya da yanlış yapılandırılmış olabilir veya anahtarı kaybolmuş olabilir. Her gün en son yedeği ayrı bir sunucuya gerçekten geri yükler, satır sayıları, son kayıtların zamanı ve örnek sorgularla doğrularım. Geri yüklemenin süresini ölçerek gerçek kurtarma süresini takip ederim. Ayrıca belirli aralıklarla bütün sistemi belgelenmiş prosedürle başka bir bölgede ayağa kaldıran tatbikatlar yaparım.
+</KendiniSina>
+
+<KendiniSina soru="Bir yazılım hatası üç hafta boyunca bazı siparişlerin tutarını yanlış kaydetmiş. Bunu nasıl daha erken yakalardın ve şimdi nasıl düzeltirsin?">
+Daha erken yakalamak için iş kuralı kontrolleri çalıştırırdım: örneğin her siparişin tutarının kalemlerin toplamına eşit olduğunu her gece denetleyen bir iş; böyle bir kural ilk gece alarm verirdi. Şimdi düzeltmek için önce hatayı durdurur, sonra etkilenen siparişleri bu kuralla bulurum. Doğru değerleri işlem günlüğünden ya da hatanın başlamasından önceki bir yedekten ve olay kayıtlarından yeniden hesaplarım. Düzeltmeyi önce bir kopyada deneyip doğrular, sonra canlı sisteme uygularım. Yedek saklama süresinin, bu tür sessiz hataların fark edilme süresinden uzun olduğundan emin olurum.
+</KendiniSina>
+
+<Ozet>
+- **Replikasyon yedek değildir**: hatalı silmeleri, bozulmaları ve saldırıları da kopyalar.
+- **Tam**, **artımlı** ve **sürekli kayıt** yedekleri birlikte **belirli bir ana geri dönmeyi** sağlar; **gecikmeli replika** hızlı kurtarma verir.
+- Geri yükleme türleri: tam, **yan tarafa** ve nesne düzeyinde; çoğu zaman yan tarafa geri yükleyip yalnızca kaybolanı kopyalamak doğrudur.
+- **3-2-1 kuralı**, **değiştirilemez** ve ayrı kimlik bilgileriyle korunan, şifreli yedekler.
+- **Geri yüklenmemiş yedek, yedek değildir**: her gün otomatik geri yükle, doğrula, süreyi ölç; felaket tatbikatı yap.
+- **Sessiz bozulma** için sağlama toplamları, bütünlük ve iş kuralı kontrolleri; büyük veritabanlarında kontrolü **böl** ve ağır kontrolleri geri yüklenmiş yedekte çalıştır.
+- Bölge kaybı için yedekten kurtarma, sıcak bekleyen bölge ya da aktif-aktif; seçim RPO ve RTO'ya bağlıdır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Replikasyon varken neden yedek almamız gerekir?"**
+
+"Replikasyon verinin birden fazla kopyasını tutar ve bir makine bozulursa veriyi korur. Ama her değişikliği de kopyalar: yanlışlıkla silinen bir tablo ya da hatalı bir yazma birkaç milisaniye içinde bütün kopyalara ulaşır. Yedek ise verinin geçmişteki bir halidir ve canlı sistemden ayrı saklanır; böyle hatalardan sonra veriyi önceki haline döndürmemizi sağlar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir veritabanı için yedekleme stratejisi nasıl tasarlarsın?"**
+
+"Önce verinin RPO ve RTO hedeflerini belirlerim. Genellikle haftalık tam yedek, gecelik artımlı yedek ve işlem günlüğünün sürekli yedeklenmesini kurarım; bu, herhangi bir ana birkaç saniyelik kayıpla dönmeyi sağlar. Hızlı kurtarma için bir saat geriden gelen gecikmeli bir replika ekleyebilirim. Yedekleri başka bir bölgede, değiştirilemez, şifreli ve canlı sistemden ayrı kimlik bilgileriyle saklarım. Her gün en son yedeği otomatik olarak ayrı bir sunucuya geri yükleyip doğrular ve süreyi ölçerim. Saklama süresini, bozulmaların fark edilme süresinden uzun tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Petabayt ölçeğinde verisi olan bir şirkette veri bütünlüğünü nasıl güvence altına alırsın?"**
+
+"Korumayı katmanlara ayırırım. Donanım arızalarına karşı replikasyon ve silme kodlama; hatalı yazma ve silmelere karşı belirli bir ana dönmeyi sağlayan sürekli yedekler ve nesne sürümleme; saldırılara karşı ayrı hesaplarda, değiştirilemez ve başka bölgede tutulan yedekler. Sessiz bozulmaya karşı her katmanda sağlama toplamları, kopyalar arası karşılaştırma ve her veri kümesi için sahiplerinin tanımladığı iş kuralı kontrolleri kurarım; ağır kontrolleri bölerek, canlı sistem yerine geri yüklenmiş kopyalarda çalıştırırım. Yedeklerin geri yüklenebilirliğini sürekli ve otomatik olarak denetler, gerçek kurtarma sürelerini veri büyüdükçe izlerim. Tehlikeli işlemleri, toplu silmeleri ve göçleri ek onay, önce kopyada deneme ve yumuşak silme ile sınırlarım. Düzenli felaket tatbikatlarıyla hem araçları hem insanları sınarım ve her veri kümesinin RPO ve RTO'sunu, işin o veriye verdiği değere göre ayrı ayrı belirlerim."
+</Mulakat>
+
+<Gezinti ders="veri-butunlugu" />

@@ -1,0 +1,226 @@
+export const metadata = {
+  title: "9.15 Reklam tıklama toplama",
+  description: "Saniyede milyonlarca tıklamayı dakikalık sayılara çeviren ve faturalamaya temel olan bir toplama sistemi tasarlamak: olay zamanı ve işleme zamanı, zaman pencereleri, filigran (watermark) ve geç gelen olaylar, tekrarları ayıklamak ve tam bir kez etkisi, sıcak reklamlar için ön toplama, akış ve toplu işlemle mutabakat, sahte tıklamaları süzmek ve sorgu için toplu veriyi saklamak.",
+};
+
+<Baslik
+  ders="reklam-tiklama"
+  lead="Bir reklam platformunda her tıklama paradır: reklamveren tıklama başına öder, yayıncı tıklama başına kazanır. Bu yüzden 'bir reklam son bir dakikada kaç kez tıklandı?' sorusunun cevabı hem hızlı (bütçesi biten kampanya durdurulmalı) hem de doğru (faturaya giden sayı bir eksik ya da bir fazla olamaz) olmalıdır. Bu ders, akış işlemenin en zor sorularını bir arada soran bu problemi anlatıyor."
+/>
+
+<Senaryo>
+Fincan, kahvecilerin uygulama içinde reklam vermesine izin verdi: bir kahveci "Kadıköy'de öne çık" kampanyası açıyor ve tıklama başına 2 TL ödüyordu. İlk sürüm her tıklamada veritabanındaki bir sayacı bir artırıyordu.
+
+Üç sorun hızla ortaya çıktı. Birincisi, kampanya günlerinde sayaç satırları kilit beklemesinden yavaşladı ve tıklama kayıtları zaman aşımına uğradı. İkincisi, mobil uygulama bağlantı koptuğunda tıklamayı yeniden gönderiyordu; bazı tıklamalar iki kez sayıldı ve bir kahveci faturasına itiraz etti. Üçüncüsü, metroda çevrimdışı yapılan tıklamalar uygulama bağlandığında bir saat gecikmeyle geliyordu; o saatin raporu çoktan kapatılmıştı.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Her reklam için **dakikalık** tıklama sayıları (ve bunlardan saatlik, günlük).
+- Son bir dakikada en çok tıklanan reklamlar.
+- Kampanya bütçesi bittiğinde reklamın **dakikalar içinde** durdurulması.
+- Faturalamaya giden **kesin** sayılar.
+- Filtreleme: ülke, cihaz türü, yayıncı.
+
+**Fonksiyonel olmayan:**
+
+- Hızlı sayılar için gecikme **birkaç dakika**; fatura sayıları için saatler kabul edilebilir.
+- **Doğruluk:** tekrarlar sayılmamalı, hiçbir tıklama kaybolmamalı.
+- **Ölçek:** saniyede milyonlarca tıklama.
+- Geç gelen olaylar doğru zaman dilimine sayılmalı.
+
+**Kapsam dışı:** reklam seçimi ve açık artırma, gösterim (impression) sayımı (benzer bir hat).
+
+## 2. Kabaca hesap
+
+<Hesap title="Olaylar, toplamlar ve depolama">
+1. Günde **10 milyar** tıklama olayı: ortalama saniyede ~**115.000**, tepe saatte **1 milyon**.
+2. Olay başına ~**200 bayt** (reklam, kullanıcı, zaman, cihaz, ülke, tıklama kimliği): günde **2 TB** ham veri.
+3. **2 milyon** aktif reklam. Dakikalık toplam satırı: reklam × dakika × (ülke, cihaz) birleşimleri. Her reklamın her dakikası için ortalama 10 birleşim: 2 × 10⁶ × 1.440 × 10 = **28,8 milyar** satır/gün; ama çoğu reklamın çoğu dakikası boştur, gerçekte birkaç yüz milyon satır.
+4. Toplanmış veri ham verinin yüzde birkaçı kadardır; sorgular hep toplanmış veriye gider.
+5. Ham olaylar faturalama itirazları ve yeniden hesap için **en az 90 gün** saklanır: 180 TB, nesne deposunda ([4.10](/veri-katmani/nesne-depolama/)).
+</Hesap>
+
+## 3. API
+
+```
+POST /tiklama   { tiklama_id, reklam_id, kullanici, olay_zamani, cihaz, ulke }  → 202
+
+GET  /reklamlar/{id}/tiklamalar?bas=..&bit=..&kirilim=dakika&filtre=ulke:TR
+     → [ { dakika, sayi }, ... ]
+GET  /reklamlar/en-cok?pencere=1dk&n=100
+```
+
+`tiklama_id` istemcide üretilen benzersiz bir kimliktir; yeniden gönderimlerde aynı kalır ve tekrarları ayıklamayı mümkün kılar ([2.8](/ag-ve-api/api-tasarimi/)).
+
+## 4. Veri modeli
+
+```
+ham_olaylar (yalnızca eklenen log, sonra nesne deposu):
+  tiklama_id, reklam_id, kullanici, olay_zamani, alinma_zamani, cihaz, ulke
+
+dakikalik_toplam:
+  (reklam_id, dakika, ulke, cihaz) → sayi
+```
+
+Toplam tablosu zamana göre bölümlenir; eski dakikalık veriler saatlik ve günlük toplamlara indirilip silinir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Akış ve toplu iş yan yana"
+  ipucu="hızlı sayı ve kesin sayı"
+  kutular={[
+    { id: "ist", ad: "Uygulamalar", tur: "istemci", x: 0, y: 1 },
+    { id: "log", ad: "Olay logu", alt: "reklama göre bölümlü", tur: "kuyruk", x: 1, y: 1 },
+    { id: "aki", ad: "Akış toplayıcı", alt: "dakikalık pencere", tur: "sunucu", x: 2, y: 0.2 },
+    { id: "ham", ad: "Ham olay arşivi", alt: "nesne deposu", tur: "veri", x: 2, y: 1.8 },
+    { id: "top", ad: "Toplam deposu", alt: "dakika, saat, gün", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "ist", e: "log" },
+    { den: "log", e: "aki" },
+    { den: "log", e: "ham" },
+    { den: "aki", e: "top", etiket: "hızlı" },
+    { den: "ham", e: "top", etiket: "mutabakat" },
+  ]}
+  vurgu={["aki"]}
+  aciklama="Tıklama olayları reklam kimliğine göre bölümlenmiş bir olay loguna yazılır. Akış toplayıcı olayları dakikalık pencerelerde sayar ve birkaç dakika içinde toplam deposuna yazar. Aynı olaylar ham olarak arşivlenir; bir toplu iş her saat ve gün sonunda arşivden kesin sayıları yeniden hesaplar ve akışın sonuçlarını doğrular ya da düzeltir."
+/>
+
+- **Olay logu:** tıklamalar önce kalıcı bir loga yazılır ve istemciye hemen cevap dönülür ([9.9](/ileri-seviye/mesaj-kuyrugu/)). Log reklam kimliğine göre bölümlenir; böylece bir reklamın bütün tıklamaları aynı bölümde ve aynı toplayıcıdadır.
+- **Akış toplayıcı:** her bölümü okuyup bellekte `(reklam, dakika, ülke, cihaz) → sayı` tablosunu tutar ve pencere kapandığında toplam deposuna yazar.
+- **Ham arşiv ve toplu iş:** ham olaylar arşivlenir; saatlik ve günlük toplu işler kesin sayıları hesaplar ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+
+Senaryodaki sayaç satırı kilit sorunu ortadan kalkar: tek tek artırma yerine bellekte toplanan sayılar dakikada bir yazılır.
+
+## 6. Derinleşme
+
+### Olay zamanı ve işleme zamanı
+
+Her tıklamanın iki zamanı vardır: kullanıcının tıkladığı an (**olay zamanı**) ve sistemin olayı gördüğü an (**işleme zamanı**). Normalde aralarında birkaç saniye vardır; ama metroda çevrimdışı yapılan bir tıklama bir saat sonra gelebilir. Fatura, tıklamanın yapıldığı dakikaya göre olmalıdır: pencereler **olay zamanına** göre kurulur.
+
+### Filigran ve geç gelen olaylar
+
+Olay zamanına göre "12:04 dakikası" penceresi ne zaman kapatılabilir? 12:05'te kapatılırsa geç gelenler kaçar; hiç kapatılmazsa sonuç hiç yayınlanmaz. **Filigran** (watermark), toplayıcının "olay zamanı X'ten küçük olayların artık büyük ölçüde geldiğini" varsaydığı noktadır: örneğin "en son gördüğüm olay zamanı eksi 2 dakika".
+
+- Filigran 12:05'i geçince 12:04 penceresi **kapatılır** ve sonucu yayınlanır.
+- Filigrandan **sonra** gelen 12:04 olayları **geç olay**dır. Seçenekler: atmak, kısa bir ek süre boyunca kabul edip pencerenin sonucunu **güncellemek**, ya da ayrı bir "geç olaylar" akışına yazıp toplu işe bırakmak.
+
+<Hesap title="Filigran gecikmesinin bedeli">
+1. Olayların **%99**'u 30 saniye içinde, **%99,9**'u 2 dakika içinde, kalanlar saatler içinde geliyor.
+2. **Filigran gecikmesi 30 sn:** pencere 30 sn sonra kapanır; olayların %1'i geç kalır. Saniyede 1 milyon olayda saniyede **10.000** geç olay.
+3. **Filigran gecikmesi 2 dk:** pencere 2 dk sonra kapanır; %0,1 geç kalır: saniyede **1.000**. Ama bütçe kontrolü 2 dk gecikmeli çalışır; tıklama başına 2 TL ile popüler bir kampanya bu sürede bütçesini birkaç yüz TL aşabilir.
+4. Pratikte iki katman kullanılır: bütçe kontrolü için kısa filigranlı (hızlı ama biraz eksik) sayılar; fatura için saatler sonra hesaplanan **kesin** sayılar.
+</Hesap>
+
+### Tekrarları ayıklamak
+
+Senaryodaki çift sayılan tıklamalar iki yerden gelebilir:
+
+- **İstemci yeniden gönderimi:** aynı `tiklama_id` iki kez gelir. Toplayıcı, son bir süre (örneğin 1 saat) içinde gördüğü tıklama kimliklerini tutar ve tekrarı atar. Milyarlarca kimlik için bellekte tam küme yerine, yanlış pozitif oranı çok düşük bir **bloom filter** kullanılabilir ([4.9](/veri-katmani/bloom-filter/)); daha uzun süre sonra gelen tekrarları toplu iş kesin olarak ayıklar.
+- **Toplayıcının kendi arızası:** toplayıcı bir pencerenin sonucunu yazdıktan sonra ama logdaki konumunu (offset) kaydetmeden önce çökerse, yeniden başladığında aynı olayları tekrar sayar.
+
+İkincisinin çözümü **tam bir kez etkisidir** ([5.3](/asenkron-ve-mimari/teslim-garantileri/)):
+
+- Toplam deposuna yazma **tekrar edilebilir** olur: "reklam 812, dakika 12:04, sayı = 5.120" (artır değil, **ayarla**). Aynı pencere iki kez yazılırsa sonuç değişmez.
+- Ya da toplam ile log konumu **aynı işlemde** yazılır; toplayıcı yeniden başladığında konumu kendi çıktısıyla birlikte okur.
+- Toplayıcının bellek durumu (açık pencereler, tekrar ayıklama kümesi) düzenli olarak kalıcı bir anlık görüntüye alınır ve log konumuyla birlikte saklanır.
+
+### Sıcak reklamlar
+
+Çok popüler bir reklam saniyede yüz binlerce tıklama alırsa, reklam kimliğine göre bölümlemede bütün yük tek bir bölüme ve tek bir toplayıcıya düşer. Çözüm iki aşamalı toplamadır:
+
+1. Olaylar reklam kimliği **ve rastgele bir alt anahtarla** (örneğin 0-15) bölümlenir; 16 toplayıcı aynı reklamın sayısının birer parçasını hesaplar.
+2. İkinci bir aşama, 16 kısmi sayıyı toplar.
+
+Toplamanın değişmeli ve birleşmeli olması (toplama sırası önemli değil) bunu mümkün kılar. "Farklı kullanıcı sayısı" gibi bu özelliği taşımayan ölçümler için yaklaşık veri yapıları (örneğin HyperLogLog) kullanılır.
+
+### Akış ile toplu işin mutabakatı
+
+Akış hızlıdır ama geç olaylar, tekrarlar ve arızalar yüzünden küçük hatalar içerebilir. Toplu iş yavaştır ama bütün ham veriyi görür ve kesindir. İki yaklaşım:
+
+- **İki hat:** akış hızlı sayıları, toplu iş kesin sayıları üretir; toplu işin sonucu geldiğinde akışın sonucunun **üzerine yazar**. Bedeli, aynı mantığın iki kez yazılması ve iki sonucun farklı olabilmesidir.
+- **Tek hat:** yalnızca akış işleme kullanılır; düzeltme gerektiğinde aynı akış kodu arşivdeki ham olaylar üzerinde **yeniden oynatılır**. Kod tektir ama yeniden oynatma altyapısı gerekir.
+
+Her iki durumda da akış ile kesin sonuç arasındaki fark **ölçülür**; fark belirli bir eşiği aşarsa alarm verilir. Bu fark, akış hattındaki bir hatanın en erken işaretidir.
+
+### Sahte tıklamalar
+
+Bir rakip ya da bot, bir reklamı binlerce kez tıklayarak reklamverenin bütçesini tüketebilir. Tıklamalar sayılmadan önce kurallarla süzülür: aynı kullanıcıdan ya da cihazdan kısa sürede çok sayıda tıklama, bilinen bot imzaları, olağandışı coğrafi desenler ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)). Bazı sahte tıklamalar ancak sonradan, daha geniş verilerle fark edilir; bu yüzden fatura sayıları toplu işte, gelişmiş modellerle ikinci kez süzülür ve reklamverene iade edilir.
+
+## 7. Darboğazlar ve takaslar
+
+- **Hız ile kesinlik:** kısa filigran hızlı ama eksik, uzun filigran doğru ama yavaş. İki katmanlı sayım ikisini birlikte sunar.
+- **Tekrar ayıklama belleği:** daha uzun pencere daha fazla tekrar yakalar ama daha fazla bellek ister; bloom filter ve toplu işte kesin ayıklama birlikte kullanılır.
+- **Sorgu deposu:** zaman ve reklama göre bölümlenmiş, sütun tabanlı bir analitik depo; sık sorgulanan kırılımlar önceden toplanır.
+
+<Takas title="Pencere kapatma politikası">
+| | Kısa filigran, geç olayları at | Uzun filigran | Kısa filigran + güncellenen sonuçlar | Kısa filigran + toplu iş düzeltmesi |
+|---|---|---|---|---|
+| Sonucun gelme süresi | Saniyeler | Dakikalar | Saniyeler (sonra değişebilir) | Saniyeler (saatler sonra kesinleşir) |
+| Doğruluk | Geç olaylar kaybolur | Yüksek | Yüksek | Kesin |
+| Tüketiciler için karmaşıklık | Düşük | Düşük | Sonuçların değişebildiğini bilmeli | İki sayı türünü ayırmalı |
+| Uygun yer | Yaklaşık panolar | Gecikmeye toleranslı raporlar | Canlı panolar | Faturalama |
+</Takas>
+
+<Zihin title="seçim gecesi sayımı">
+Seçim gecesi televizyonda dakika dakika sonuçlar gösterilir: sandıklar açıldıkça sayılar güncellenir (akış). Bu sayılar hızlıdır ama kesin değildir; bazı sandıkların tutanakları gecikir, yurt dışı oyları günler sonra gelir (geç olaylar).
+
+Resmî sonuç ise günler sonra, bütün tutanaklar tek tek kontrol edilerek açıklanır (toplu iş). Aynı tutanak iki kez gönderildiyse bir kez sayılır (tekrar ayıklama). Gece verilen sayılar kampanyaların tepkisini yönlendirir; ama milletvekili sayısı resmî sonuca göre belirlenir (bütçe kontrolü ve fatura).
+</Zihin>
+
+<Tuzak>
+**Her tıklamada veritabanındaki bir sayacı artırmak.** Popüler reklamlar kilit beklemesine ve zaman aşımına yol açar. Bellekte topla, pencere sonunda yaz.
+
+**Pencereleri işleme zamanına göre kurmak.** Geç gelen olaylar yanlış dakikaya sayılır ve fatura yanlış olur. Olay zamanı ve filigran kullan.
+
+**Toplam deposuna 'artır' diye yazmak.** Toplayıcının yeniden başlaması aynı olayları tekrar ekler. Pencere sonuçlarını tekrar edilebilir 'ayarla' yazmalarıyla ya da konumla aynı işlemde yaz.
+
+**Tekrar ayıklamayı unutmak.** İstemci yeniden gönderimleri faturaya fazla tıklama olarak yansır. İstemcide üretilen benzersiz tıklama kimliği kullan.
+
+**Akış sonuçlarını kesin sanmak.** Faturayı hızlı sayılarla kesmek itirazlara yol açar. Kesin sayıları ham veriden hesapla, farkı izle.
+</Tuzak>
+
+<KendiniSina soru="Metroda bir saat önce yapılan tıklama şimdi geldi. Sistem onu nasıl ele alır?">
+Pencereler olay zamanına göre kurulduğu için tıklama bir saat önceki dakikaya aittir. O pencere çoktan filigranla kapatılmıştır; akış toplayıcı bu olayı geç olay olarak tanır. Kısa bir ek süre içindeyse pencerenin sonucunu günceller; değilse olayı ayrı bir geç olaylar akışına yazar. Olay her durumda ham arşive de yazılmıştır; saatlik ya da günlük toplu iş, arşivdeki bütün olayları olay zamanına göre yeniden saydığında bu tıklama doğru dakikaya eklenir ve fatura kesin sayıyla hesaplanır.
+</KendiniSina>
+
+<KendiniSina soru="Akış toplayıcı bir pencerenin sonucunu yazdıktan hemen sonra çöktü ve logdaki konumunu kaydedemedi. Yeniden başladığında ne olur, nasıl doğru kalır?">
+Yeniden başladığında son kaydedilen konumdan itibaren olayları tekrar okur ve aynı pencereyi yeniden hesaplar. Toplam deposuna 'sayıyı şu kadar artır' diye yazılsaydı olaylar iki kez sayılırdı. Bunun yerine pencere sonucunu 'reklam 812, dakika 12:04, sayı şu' şeklinde ayarlayan tekrar edilebilir bir yazma yaparım; aynı sonuç iki kez yazılsa da değer değişmez. Alternatif olarak pencere sonucunu ve log konumunu aynı işlemde yazarım. Toplayıcının açık pencerelerini ve tekrar ayıklama durumunu da log konumuyla birlikte düzenli anlık görüntülere alırım.
+</KendiniSina>
+
+<KendiniSina soru="Neden bütçe kontrolü için akış sayılarını, fatura için toplu iş sayılarını kullanırız?">
+Bütçe kontrolü hızlı olmalıdır: bütçesi biten kampanya dakikalar içinde durdurulmazsa reklamveren ödemediği tıklamalar alır. Akış sayıları bunu sağlar ama geç olaylar, tekrarlar ve arızalar yüzünden küçük hatalar içerebilir. Fatura ise kesin olmalıdır ve saatler sonra hesaplanabilir; toplu iş bütün ham olayları görür, tekrarları kesin olarak ayıklar, sahte tıklamaları gelişmiş modellerle süzer ve geç gelen olayları doğru dakikaya sayar. İki sayı arasındaki fark izlenir; büyük fark akış hattındaki bir hatanın işaretidir.
+</KendiniSina>
+
+<Ozet>
+- Tıklamalar önce kalıcı bir **olay loguna** yazılır; sayaç satırı güncellemek yerine **bellekte toplanır**.
+- Pencereler **olay zamanına** göre kurulur; **filigran** pencerenin ne zaman kapanacağına karar verir, **geç olaylar** ayrıca ele alınır.
+- **Tekrar ayıklama** istemcide üretilen tıklama kimliğiyle; **tam bir kez etkisi** tekrar edilebilir yazmalarla ya da sonuç ve konumun birlikte yazılmasıyla.
+- **Sıcak reklamlar** alt anahtarlarla bölünür ve iki aşamada toplanır.
+- **Akış** hızlı sayılar, **toplu iş** kesin sayılar üretir; aradaki fark izlenir.
+- **Sahte tıklamalar** sayımdan önce kurallarla, fatura öncesi daha geniş verilerle süzülür.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Olay zamanı ile işleme zamanı arasındaki fark nedir?"**
+
+"Olay zamanı, olayın gerçekten gerçekleştiği andır; örneğin kullanıcının reklama tıkladığı an. İşleme zamanı ise sistemin olayı aldığı ve işlediği andır. Normalde aralarında birkaç saniye vardır, ama bağlantı sorunları yüzünden bir olay saatler sonra gelebilir. Faturalama gibi doğruluk gerektiren hesaplarda olaylar olay zamanına göre gruplanır, böylece geç gelen bir tıklama doğru dakikaya sayılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tıklamanın iki kez sayılmasını nasıl önlersin?"**
+
+"İki kaynağı ayrı ele alırım. İstemcinin yeniden gönderimleri için her tıklamaya istemcide benzersiz bir kimlik verilir; toplayıcı son bir süredeki kimlikleri tutar ve tekrarları atar, büyük ölçekte bloom filter kullanabilir, daha geç tekrarları toplu iş kesin olarak ayıklar. Toplayıcının kendi arızaları için sonuçları tekrar edilebilir yazarım: pencere sonucunu artırmak yerine değerini ayarlarım ya da sonucu ve log konumunu aynı işlemde kaydederim. Böylece toplayıcı yeniden başlayıp aynı olayları tekrar okusa bile sonuç değişmez."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu sistemin sayılarının doğru olduğundan nasıl emin olursun?"**
+
+"Ham olayları değiştirilemez bir arşivde saklar ve kesin sayıları her zaman bu arşivden yeniden hesaplanabilir yaparım. Akış ve toplu iş sonuçlarını sürekli karşılaştırır, farkı reklam, bölge ve saat bazında bir metrik olarak izler ve eşik aşılınca alarm veririm. Hat boyunca sayım noktaları koyarım: istemciden alınan, loga yazılan, toplayıcının okuduğu ve sayılan olay sayıları birbirini tutmalıdır. Geç olayların oranını ve filigran gecikmesini izlerim. Faturalama sayıları için tekrar ayıklama ve sahte tıklama süzmesinin sonuçlarını reklamverene açıklanabilir şekilde saklarım. Bir hata bulunduğunda arşivden ilgili dönemi yeniden oynatarak düzeltir, değişen faturaları açıkça raporlarım. Son olarak toplama mantığını, bilinen sonuçlu yapay olay akışlarıyla düzenli olarak test ederim."
+</Mulakat>
+
+<Gezinti ders="reklam-tiklama" />

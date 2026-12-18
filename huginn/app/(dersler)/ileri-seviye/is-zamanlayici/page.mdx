@@ -1,0 +1,224 @@
+export const metadata = {
+  title: "9.16 Dağıtık iş zamanlayıcı",
+  description: "Milyonlarca zamanlanmış ve tekrarlayan işi, belirlenen zamanda ve tam bir kez çalıştıran bir sistem tasarlamak: zamana göre indeks ve zaman çarkı, işleri tarayan zamanlayıcılar ile çalıştıran işçilerin ayrılması, kira ile iş sahipliği ve görünmezlik süresi, en az bir kez çalıştırma ve tekrar edilebilir işler, yeniden deneme ve ölü mektup kuyruğu, saat dilimleri ve yaz saati, bağımlı işler ve kaçırılan çalıştırmalar.",
+};
+
+<Baslik
+  ders="is-zamanlayici"
+  lead="'Her gece 02:00'de raporları üret', 'bu kullanıcıya 3 gün sonra hatırlatma gönder', 'ödeme başarısız olursa 1 saat sonra tekrar dene'. Tek bir sunucuda bunlar bir zamanlayıcı satırıdır. Ama sunucu o saatte kapalıysa iş hiç çalışmaz; iki sunucuda çalışırsa iş iki kez çalışır. Bu ders, milyonlarca işi doğru zamanda, kaybetmeden ve tekrarlamadan çalıştıran dağıtık bir zamanlayıcıyı tasarlıyor."
+/>
+
+<Senaryo>
+Fincan'ın zamanlanmış işleri tek bir sunucudaki işletim sistemi zamanlayıcısında duruyordu: gecelik kahveci raporları, haftalık fatura e-postaları, sepetini terk eden kullanıcılara hatırlatmalar.
+
+Bir gece sunucu bakım için yeniden başlatıldı ve 02:00 işleri çalışmadı; kahveciler sabah raporsuz kaldı. Ekip ikinci bir sunucuya aynı zamanlayıcıyı kurdu. Ertesi hafta kahveciler fatura e-postalarını **iki kez** aldı. Bir de ölçek sorunu vardı: sepet hatırlatmaları kullanıcı başına ayrı bir işti ve sayıları milyonları bulmuştu; tek bir sunucunun zamanlayıcısı bunları tutamıyordu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- **Tek seferlik işler:** "şu zamanda şunu çalıştır".
+- **Tekrarlayan işler:** cron ifadesiyle ("her gün 02:00, İstanbul saati").
+- İş durumu: bekliyor, çalışıyor, başarılı, başarısız; çalıştırma geçmişi.
+- Başarısız işlerin **yeniden denenmesi** ve sonunda bir insana bildirilmesi.
+- İşi iptal etme ve zamanını değiştirme.
+
+**Fonksiyonel olmayan:**
+
+- **Zamanlama doğruluğu:** iş, zamanından en fazla birkaç saniye sonra başlamalı.
+- **Kaybolmama:** zamanlanmış bir iş, bir sunucu çökse bile çalışmalı.
+- **Tekrarlamama:** bir işin etkisi bir kez olmalı.
+- **Ölçek:** yüz milyonlarca bekleyen iş, saniyede on binlerce çalıştırma.
+
+**Kapsam dışı:** işlerin kendi iş mantığı; işler, çağrılacak bir uç nokta ya da bir kuyruğa bırakılacak bir mesajdır.
+
+## 2. Kabaca hesap
+
+<Hesap title="Bekleyen işler ve çalıştırma hızı">
+1. **200 milyon** bekleyen tek seferlik iş (hatırlatmalar, yeniden denemeler, süresi dolacak teklifler), iş başına ~**500 bayt**: **100 GB**. Tek bir veritabanında tutulabilir ama yazma ve tarama yükü bölümlemeyi gerektirir.
+2. Ortalama saniyede **5.000** iş çalışıyor; ama işler belirli anlara yığılır: gece yarısı ve saat başları. 00:00:00'da **2 milyon** iş zamanlanmışsa, bunları 1 dakikada başlatmak için saniyede **33.000** çalıştırma.
+3. Bir işin ortalama süresi **2 saniye**: saniyede 33.000 iş × 2 sn = aynı anda ~**66.000** çalışan iş. İşçi başına 100 eşzamanlı iş ile **660** işçi.
+4. Bunun yerine işler zamanlanırken rastgele birkaç dakika yayılırsa (izin veren işler için), tepe 10 kat düşer.
+</Hesap>
+
+## 3. API
+
+```
+POST   /isler  { tur: tek|cron, zaman | cron_ifadesi, saat_dilimi, hedef,
+                 yuk, yeniden_deneme: { en_fazla: 5, bekleme: ussel },
+                 tekillik_anahtari }                → { is_id }
+GET    /isler/{id}                                  → durum, sonraki_calisma
+GET    /isler/{id}/calismalar                       → geçmiş
+DELETE /isler/{id}
+```
+
+`tekillik_anahtari` (örneğin "sepet_hatirlatma:kullanici_8812"), aynı işin iki kez zamanlanmasını önler ([2.8](/ag-ve-api/api-tasarimi/)).
+
+## 4. Veri modeli
+
+```
+isler:
+  is_id, tur, cron_ifadesi, saat_dilimi, hedef, yuk, sahip_servis,
+  sonraki_calisma (UTC), durum, deneme_sayisi, kira_sahibi, kira_bitisi
+
+calismalar:
+  is_id, calisma_id, planlanan_zaman, baslama, bitis, sonuc, hata
+```
+
+En önemli indeks `(bolum, sonraki_calisma)` üzerindedir: "zamanı gelmiş işleri getir" sorgusu bu indeksin başından okunur. İşler `is_id` hash'ine göre **bölümlere** ayrılır; her bölüm ayrı bir zamanlayıcı tarafından taranır ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Taramak ve çalıştırmak ayrı"
+  ipucu="zamanlayıcı bulur, işçi çalıştırır"
+  kutular={[
+    { id: "api", ad: "İş API'si", tur: "istemci", x: 0, y: 1 },
+    { id: "db", ad: "İş deposu", alt: "zamana göre indeks", tur: "veri", x: 1, y: 1 },
+    { id: "zam", ad: "Zamanlayıcılar", alt: "bölüm başına bir", tur: "sunucu", x: 2, y: 0 },
+    { id: "kuy", ad: "Çalıştırma kuyruğu", tur: "kuyruk", x: 3, y: 0.8 },
+    { id: "isc", ad: "İşçiler", alt: "yatay ölçekli", tur: "sunucu", x: 3, y: 2.2 },
+    { id: "olu", ad: "Ölü mektup", alt: "tükenen denemeler", tur: "kuyruk", x: 1.5, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "api", e: "db" },
+    { den: "zam", e: "db", etiket: "tara", cift: true },
+    { den: "zam", e: "kuy" },
+    { den: "kuy", e: "isc" },
+    { den: "isc", e: "olu", kesikli: true },
+  ]}
+  vurgu={["zam"]}
+  aciklama="İşler zamana göre indekslenmiş bir depoya yazılır. Her bölümün bir zamanlayıcısı vardır; zamanı gelen işleri tarar, sahiplenir ve bir çalıştırma kuyruğuna bırakır. İşçiler kuyruktan alıp çalıştırır ve sonucu kaydeder. Denemeleri tükenen işler bir ölü mektup kuyruğuna gider ve bir insana bildirilir."
+/>
+
+**Taramak ile çalıştırmak ayrı:** zamanlayıcılar yalnızca "zamanı geldi mi?" sorusunu cevaplar ve işi kuyruğa bırakır; işi çalıştırmak işçilerin görevidir. Uzun süren bir iş, zamanlayıcıyı bekletmez; işçi sayısı zamanlayıcıdan bağımsız ölçeklenir ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+**Bölüm başına bir zamanlayıcı:** her bölümü yalnızca bir zamanlayıcının taraması için bölümler zamanlayıcılara bir koordinasyon servisiyle atanır; atama bir kiradır ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)). Zamanlayıcı çökerse kira düşer ve bölüm başka bir zamanlayıcıya geçer.
+
+## 6. Derinleşme
+
+### Zamanı gelen işleri bulmak
+
+Her zamanlayıcı her saniye (ya da birkaç yüz milisaniyede bir) kendi bölümünde şu sorguyu çalıştırır:
+
+```
+sonraki_calisma <= şimdi + 5 sn VE durum = bekliyor
+sırala sonraki_calisma, ilk 1.000
+```
+
+Birkaç saniye **önceden** alınan işler bellekteki bir **zaman çarkına** (her yuvası bir saniyeyi temsil eden dairesel bir dizi) yerleştirilir; çark döndükçe yuvadaki işler tam zamanında kuyruğa bırakılır. Böylece veritabanı her saniye değil, toplu olarak sorgulanır ve zamanlama hassasiyeti çarkın yuva boyutuna iner.
+
+Çok uzak gelecekteki işler (3 ay sonraki bir hatırlatma) çarka hiç girmez; zamanı yaklaşınca indeksten okunur.
+
+### Sahiplik ve tekrarlamamak
+
+Senaryodaki çift e-posta, iki zamanlayıcının aynı işi görmesinden çıktı. Bir işi kuyruğa bırakmadan önce zamanlayıcı onu **koşullu** olarak sahiplenir:
+
+```
+UPDATE isler SET durum = 'kuyrukta', kira_sahibi = 'z3', kira_bitisi = şimdi + 60 sn
+WHERE is_id = 812 AND durum = 'bekliyor' AND sonraki_calisma = '02:00:00';
+```
+
+Yalnızca bir zamanlayıcının güncellemesi başarılı olur ([8.11](/dagitik-sistemler/optimistic-concurrency/)). İşçi de işi aldığında kiraya sahip olur ve uzun işlerde kirayı düzenli olarak uzatır (kalp atışı). İşçi çökerse kira dolar ve iş, **görünmezlik süresi** sonunda tekrar kuyruğa girer.
+
+### En az bir kez ve tekrar edilebilirlik
+
+Kiralar ve yeniden denemeler sayesinde iş **kaybolmaz**. Ama şu senaryo her zaman mümkündür: işçi e-postayı gönderdi, tam "başarılı" yazacakken çöktü; kira doldu ve başka bir işçi işi tekrar çalıştırdı. Dağıtık bir sistemde bir işin dış dünyadaki etkisinin **tam bir kez** olmasını zamanlayıcı tek başına garanti edemez ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+Çözüm: zamanlayıcı **en az bir kez** çalıştırır; işler **tekrar edilebilir** yazılır. Her çalıştırmanın benzersiz bir `calisma_id`'si vardır ve iş bunu hedef servise tekillik anahtarı olarak iletir: e-posta servisi aynı `calisma_id` ile gelen ikinci isteği gönderilmiş sayar.
+
+### Yeniden deneme ve ölü mektup
+
+Başarısız bir iş, üstel ve rastgele beklemeyle yeniden denenir: 1 dk, 2 dk, 4 dk... ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)). Hata türü ayrılır: geçici hatalar (zaman aşımı, 503) denenir; kalıcı hatalar (geçersiz yük, 400) denenmez. Deneme sayısı tükenen işler bir **ölü mektup kuyruğuna** gider; bir insan inceler, düzeltir ve yeniden kuyruğa alır. Ölü mektup kuyruğunun boyutu izlenir: büyümesi bir bağımlılığın bozulduğunu gösterir.
+
+### Tekrarlayan işler, saat dilimleri ve kaçırılan çalıştırmalar
+
+Cron işinin her çalıştırmasından sonra bir **sonraki zaman** hesaplanır ve kaydedilir. Zaman her zaman UTC olarak saklanır, ama hesap işin **kendi saat dilimiyle** yapılır: "her gün 02:00 İstanbul saati". Yaz saati uygulanan bölgelerde 02:30 bazı günlerde hiç yoktur, bazı günlerde iki kez vardır; işin bu durumlarda ne yapacağı (atla, bir kez çalıştır) açıkça tanımlanır.
+
+Sistem bir süre kapalı kaldıysa ya da iş birkaç kez çalıştırılamadıysa, **kaçırılan çalıştırmalar** için politika seçilir:
+
+- **Hepsini yetiştir:** saatlik veri toplama işleri için; kaçırılan her saat ayrı ayrı çalıştırılır.
+- **Yalnızca sonuncusunu çalıştır:** "güncel raporu üret" gibi işler için; geçmiş çalıştırmaların anlamı yoktur.
+- **Atla:** zamanı geçmiş hatırlatmalar için.
+
+Bir tekrarlayan işin önceki çalıştırması bitmeden yenisinin zamanı gelirse, **çakışma politikası** gerekir: bekle, atla ya da paralel çalıştır.
+
+### Bağımlı işler
+
+"Raporlar ancak gece verisi yüklendikten sonra üretilsin" gibi bağımlılıklar bir iş grafiği olarak tanımlanır: bir iş, bağımlı olduğu işler başarılı olunca kuyruğa girer. Bu, basit bir zamanlayıcıdan bir **iş akışı motoruna** geçiştir; ağır bağımlılıkları olan işler için ayrı bir orkestrasyon katmanı kullanılır ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)).
+
+## 7. Darboğazlar ve takaslar
+
+- **Gece yarısı tepeleri:** binlerce işin aynı ana zamanlanması işçileri ve hedef servisleri ezer. İzin veren işlere rastgele bir sapma eklenir; hedef servisler başına eşzamanlılık sınırı konur ([9.4](/ileri-seviye/asiri-yuk/)).
+- **Bölüm dengesizliği:** bir bölüm çok sayıda iş içerirse zamanlayıcısı geride kalır; bölümler yeniden bölünür.
+- **Zamanlama hassasiyeti ile maliyet:** daha sık tarama daha hassas zamanlama ama daha fazla veritabanı yükü; zaman çarkı ikisini dengeler.
+- **Saat farkları:** zamanlayıcıların saatleri birkaç yüz milisaniye farklı olabilir; zaman çok kritikse saat senkronu izlenir ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+<Takas title="Çalıştırma garantileri">
+| | En fazla bir kez | En az bir kez + tekrar edilebilir iş | Tam bir kez (dağıtık işlem) |
+|---|---|---|---|
+| İş kaybolabilir mi | Evet | Hayır | Hayır |
+| İş tekrar çalışabilir mi | Hayır | Evet, etkisi bir kez | Hayır |
+| Uygulama zorluğu | Kolay | İşlerin tekrar edilebilir olması gerekir | Hedef sistemle ortak işlem gerekir, çoğu zaman imkânsız |
+| Uygun yer | Önemsiz bildirimler | Çoğu iş | Aynı veritabanındaki işlemler |
+</Takas>
+
+<Zihin title="hastane ilaç saatleri">
+Bir hastanede hastalara ilaçlar belirli saatlerde verilir. Bütün ilaç saatleri tek bir hemşirenin defterindeyse, o hemşire hastalandığında ilaçlar verilmez (tek sunucu). İki hemşire aynı defterin kopyasını tutarsa, bir hasta aynı ilacı iki kez alır (iki zamanlayıcı).
+
+Bunun yerine ilaç saatleri bir panoda durur (iş deposu); her koridordan bir hemşire sorumludur (bölüm başına zamanlayıcı). İlacı vermeye giden hemşire panoya "bende" yazar (sahiplenme); geri dönmezse belirli bir süre sonra başka bir hemşire o ilacı üstlenir (kira ve görünmezlik süresi). İlacı veren hemşire hastanın kolundaki bilekliğe işaret koyar; ikinci gelen hemşire işareti görünce aynı ilacı tekrar vermez (tekrar edilebilirlik).
+</Zihin>
+
+<Tuzak>
+**Zamanlanmış işleri tek bir sunucunun zamanlayıcısına bırakmak.** Sunucu kapalıyken işler çalışmaz. İşleri kalıcı bir depoda tut, birden çok zamanlayıcı kullan.
+
+**Aynı işi birden çok zamanlayıcıya koşulsuz çalıştırtmak.** İşler iki kez çalışır. Sahiplenmeyi koşullu güncelleme ve kiralarla yap.
+
+**Tam bir kez çalıştırmayı zamanlayıcıdan beklemek.** Çökme anlarında işler tekrarlanabilir. İşleri tekrar edilebilir yaz ve her çalıştırmaya benzersiz bir kimlik ver.
+
+**Zamanları yerel saatle saklamak ve yaz saatini unutmak.** İşler bir saat kayar, atlanır ya da iki kez çalışır. UTC sakla, sonraki zamanı işin saat dilimiyle hesapla.
+
+**Gece yarısına binlerce iş koymak.** İşçiler ve hedef servisler aynı anda ezilir. İzin veren işleri zamana yay, hedeflere eşzamanlılık sınırı koy.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki çift fatura e-postası sorununu nasıl çözersin?">
+İşleri iki sunucunun kendi zamanlayıcılarından çıkarıp ortak, kalıcı bir iş deposuna taşırım. Zamanı gelen bir işi çalıştırmadan önce zamanlayıcı onu koşullu bir güncellemeyle sahiplenir: durumu 'bekliyor'dan 'kuyrukta'ya yalnızca hâlâ 'bekliyor' ise çevirir; iki zamanlayıcıdan yalnızca biri başarılı olur. Ayrıca her çalıştırmaya benzersiz bir kimlik verir ve e-posta servisine tekillik anahtarı olarak iletirim; işçi çöküp iş tekrar çalışsa bile e-posta servisi aynı kimlikli ikinci isteği gönderilmiş sayar.
+</KendiniSina>
+
+<KendiniSina soru="Bir işçi bir işi çalıştırırken çöktü. Ne olur?">
+İşçi işi alırken bir kira almıştı ve kirayı düzenli olarak uzatıyordu. Çöktüğünde kira uzatılmaz ve süresi dolar; iş görünmezlik süresinin sonunda yeniden kuyruğa girer ve başka bir işçi tarafından çalıştırılır. Çöken işçi işin bir kısmını yapmış olabilir, bu yüzden iş tekrar edilebilir olmalıdır. İş sürekli olarak işçileri çökertiyorsa, deneme sayısı tükenince ölü mektup kuyruğuna gider ve bir insan inceler.
+</KendiniSina>
+
+<KendiniSina soru="Zamanlama sistemi 3 saat kapalı kaldı. Saatlik bir veri toplama işi ve 'güncel stok raporunu gönder' işi için ne yaparsın?">
+Saatlik veri toplama işi her saatin verisini ayrı işlediği için kaçırılan üç çalıştırmanın hepsini sırayla yetiştiririm; her çalıştırma kendi saatinin verisini işler. Güncel stok raporu ise yalnızca son durumu gösterdiği için kaçırılan çalıştırmaları atlar, yalnızca bir kez, şimdi çalıştırırım. Bu politikalar her iş için önceden tanımlanmış olmalıdır. Ayrıca sistem açıldığında birikmiş işlerin hepsi aynı anda kuyruğa girip işçileri ve hedef servisleri ezmesin diye yetiştirme hızını sınırlarım.
+</KendiniSina>
+
+<Ozet>
+- İşler kalıcı bir **iş deposunda**, `sonraki_calisma` zamanına göre indekslenmiş ve **bölümlenmiş** olarak tutulur.
+- **Zamanlayıcılar** zamanı gelen işleri bulur ve kuyruğa bırakır; **işçiler** çalıştırır. İkisi ayrı ölçeklenir.
+- Bölümler zamanlayıcılara **kirayla** atanır; işler **koşullu güncelleme** ile sahiplenilir, işçi kirası dolunca iş geri döner.
+- Garanti **en az bir kez**dir; işler **tekrar edilebilir** yazılır ve her çalıştırmanın benzersiz kimliği hedefe iletilir.
+- **Zaman çarkı** hassas ve verimli zamanlama sağlar; yeniden deneme üstel beklemeyle, tükenen işler **ölü mektup kuyruğuna**.
+- Zamanlar **UTC** saklanır, işin **saat dilimiyle** hesaplanır; kaçırılan çalıştırmalar ve çakışmalar için politika tanımlanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Zamanlanmış işleri tek bir sunucuda çalıştırmanın sorunu nedir?"**
+
+"O sunucu kapalı ya da yeniden başlıyorken zamanı gelen işler hiç çalışmaz; sunucu bir tek hata noktasıdır. İkinci bir sunucuya aynı işleri koymak da çözüm değildir, çünkü bu sefer işler iki kez çalışır. Ayrıca iş sayısı arttıkça tek sunucu yetmez. Bu yüzden işleri ortak bir depoda tutan ve hangi sunucunun hangi işi çalıştıracağını koordine eden bir sistem gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Dağıtık bir zamanlayıcıda bir işin iki kez çalışmasını nasıl önlersin?"**
+
+"Önce iki zamanlayıcının aynı işi seçmesini koşullu sahiplenmeyle önlerim: işin durumu yalnızca hâlâ 'bekliyor' ise 'kuyrukta' yapılır ve kira bilgisi yazılır, yalnızca bir güncelleme başarılı olur. Bölümleri zamanlayıcılara kirayla atayarak aynı bölümün iki zamanlayıcı tarafından taranmasını da azaltırım. Ama işçi işi bitirip sonucu kaydetmeden çökerse iş yeniden çalışabilir; bunu zamanlayıcı tek başına önleyemez. Bu yüzden her çalıştırmaya benzersiz bir kimlik verir, işleri tekrar edilebilir yazar ve kimliği hedef servise tekillik anahtarı olarak iletirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüz milyonlarca işi ve gece yarısı tepelerini kaldıran bir zamanlayıcıyı nasıl tasarlarsın?"**
+
+"İşleri hash'e göre bölümlenmiş ve sonraki çalışma zamanına göre indekslenmiş bir depoda tutarım. Her bölümü kirayla tek bir zamanlayıcıya atar, zamanlayıcının birkaç saniye önceden toplu okuyup bellekteki bir zaman çarkında tutmasını sağlarım. Zamanı gelen işleri koşullu sahiplenip bir kuyruğa bırakır, işçileri kuyruğun derinliğine göre otomatik ölçeklerim. Gece yarısı tepelerini azaltmak için zamanlanırken sapmaya izin veren işlere rastgele bir sapma eklerim; hedef servisler başına eşzamanlılık sınırları ve öncelik sınıfları koyarak kritik işlerin önde kalmasını sağlarım. Uzak gelecekteki işleri daha ucuz bir depoda tutup zamanı yaklaşınca sıcak depoya taşırım. Zamanlama gecikmesini, yani planlanan zaman ile başlama arasındaki farkı, ana SLI olarak izler; ölü mektup kuyruğunu ve bölüm başına geride kalmayı alarmlara bağlarım."
+</Mulakat>
+
+<Gezinti ders="is-zamanlayici" />

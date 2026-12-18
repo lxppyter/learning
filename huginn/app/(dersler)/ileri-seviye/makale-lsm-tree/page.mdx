@@ -1,0 +1,151 @@
+export const metadata = {
+  title: "9.27 Makale: LSM-tree",
+  description: "LSM-tree makalesini okumaya hazırlık: yüksek ekleme hızlı tablolarda B-tree'nin rastgele disk erişimi problemi, beş dakika kuralı, bellekteki C0 ve diskteki C1 bileşenleri, kayan birleştirme (rolling merge) ve çok sayfalı bloklar, çok bileşenli LSM-tree ve bileşen boyutları arasındaki oran, arama ve silme, eşzamanlılık ve kurtarma, maliyet karşılaştırmaları; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü LSM motorlarıyla farkları.",
+};
+
+<Baslik
+  ders="makale-lsm-tree"
+  lead="Bu ders bir makale okuma rehberi ve aşamanın son dersi. LSM-tree makalesi, bu rehberlerdeki diğer makalelerden farklıdır: bir şirketin ürününü değil, bir veri yapısını ve onun maliyet analizini anlatır; uzun, matematik ağırlıklı ve yer yer zor okunur. Ama bugün kullandığın veritabanlarının büyük kısmının yazma yolunu anlamak istiyorsan, fikrin kaynağı burasıdır."
+/>
+
+## Makale hakkında
+
+Patrick O'Neil, Edward Cheng, Dieter Gawlick ve Elizabeth O'Neil, "The Log-Structured Merge-Tree (LSM-Tree)", Acta Informatica, 1996. Yaklaşık 30 sayfa. Bigtable (2006), LevelDB, RocksDB, Cassandra ve HBase'in depolama motorları bu fikri temel alır, ama onu önemli ölçüde değiştirerek.
+
+Hazırlık için: B-tree ile LSM-tree karşılaştırmasını [4.2](/veri-katmani/indeks-btree-lsm/)'de, bir LSM motorunun yazma ve okuma yolunu [9.8](/ileri-seviye/key-value-store/)'de, Bigtable'daki büyük ölçekli kullanımını [9.21](/ileri-seviye/makale-bigtable/)'de anlattık. Özellikle Bigtable rehberini önce okumak, bu makalenin "bugün" kısmını anlamayı çok kolaylaştırır.
+
+## Hangi problemi çözüyordu
+
+1990'ların banka ve işlem sistemlerinde, her işlemin bir kaydını tutan **geçmiş tabloları** (history table) vardı: saniyede yüzlerce ekleme, nadiren okuma. Bu tablolara bir B-tree indeksi eklendiğinde, her ekleme indeksin rastgele bir yaprağını diske okuyup yazmak demekti. Disk kolu (seek) bu rastgele erişimlerle doyuyordu ve indeksi tutmanın donanım maliyeti, verinin kendisini tutmaktan çok daha yüksek çıkıyordu.
+
+Makalenin sorusu: eklemeleri **toplayıp** diske büyük, sıralı parçalar halinde yazarak indeks bakım maliyetini ne kadar düşürebiliriz?
+
+## Ana fikirler
+
+1. **Eklemeleri bellekte topla.** Yeni kayıtlar önce bellekteki küçük, sıralı bir bileşene (**C0**) eklenir. Disk erişimi yoktur (kalıcılık ayrı bir işlem günlüğüyle sağlanır).
+2. **Diske toplu ve sıralı yaz.** C0 büyüdükçe, onun en küçük anahtarlı kısmı diskteki büyük bileşen **C1** ile bir **kayan birleştirme** (rolling merge) ile birleştirilir. C1'in yaprakları tam dolu ve **çok sayfalı bloklar** halinde okunup yazılır; böylece bir disk erişimi çok sayıda eklemeye bölünür.
+3. **Çok bileşen, geometrik oran.** Tek C1 yerine C0, C1, ..., CK bileşenleri kullanılabilir; her biri bir öncekinden sabit bir oranda büyüktür. Makale bu oranın toplam maliyeti en aza indiren değerini hesaplar.
+4. **Bedeli aramada.** Bir anahtarı bulmak için birden çok bileşene bakmak gerekebilir. LSM-tree, ekleme ağırlıklı ve arama seyrek iş yükleri için tasarlanmıştır.
+5. **Maliyeti bellek ve diskle birlikte düşün.** Makale, Gray ve Putzolu'nun **beş dakika kuralını** kullanarak, bir sayfayı bellekte tutmanın ne zaman disk erişiminden ucuz olduğunu hesaplar ve tasarımı buna göre boyutlandırır.
+
+<Diyagram
+  baslik="İki bileşenli [LSM-tree]"
+  ipucu="bellekte topla, diske sıralı birleştir"
+  kutular={[
+    { id: "ekl", ad: "Eklemeler", alt: "saniyede yüzlerce", tur: "istemci", x: 0, y: 0.4 },
+    { id: "log", ad: "İşlem günlüğü", alt: "kalıcılık", tur: "veri", x: 0, y: 2 },
+    { id: "c0", ad: "C0", alt: "bellekte, sıralı", tur: "cache", x: 1.5, y: 0.4 },
+    { id: "bir", ad: "Kayan birleştirme", alt: "çok sayfalı bloklar", tur: "sunucu", x: 1.5, y: 2 },
+    { id: "c1", ad: "C1", alt: "diskte, dolu yapraklar", tur: "veri", x: 3, y: 1.2 },
+  ]}
+  oklar={[
+    { den: "ekl", e: "c0" },
+    { den: "ekl", e: "log" },
+    { den: "c0", e: "bir" },
+    { den: "bir", e: "c1", cift: true },
+  ]}
+  vurgu={["bir"]}
+  aciklama="Yeni kayıtlar işlem günlüğüne ve bellekteki C0'a yazılır. C0 belirli bir boyutu aştığında, kayan birleştirme imleci C0'ın bir kesimini ve C1'in karşılık gelen yapraklarını çok sayfalı bloklar halinde okur, birleştirir ve diskteki yeni bir konuma sıralı olarak yazar. Disk erişimi, binlerce eklemeye bölüştürülmüş olur."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+Makale uzun ve bölümleri eşit derecede önemli değil. Önerilen okuma sırası:
+
+**Giriş.** Geçmiş tablosu örneğini ve B-tree ile yapılan maliyet hesabını dikkatle oku: saniyedeki ekleme sayısı, her ekleme için gereken disk erişimi, bunun gerektirdiği disk kolu sayısı ve maliyeti. Beş dakika kuralının açıklaması da burada. Makalenin bütün motivasyonu bu hesaptır; sayıları kendi hesap makinende tekrarla ([1.5](/temeller/kabaca-hesap/)).
+
+**İki bileşenli LSM-tree algoritması.** Makalenin kalbi. Şunlara dikkat et:
+
+- C0'ın neden herhangi bir bellek içi sıralı yapı olabildiği, C1'in neden B-tree'ye benzediği ama tam dolu düğümler taşıdığı.
+- Kayan birleştirmenin adımları: "boşaltılan blok" ve "doldurulan blok", imlecin anahtar uzayında dolaşması ve yeni blokların eskilerinin üzerine değil yeni yerlere yazılması.
+- Çok sayfalı blokların, bir disk erişimini birçok sayfaya yaymasının maliyeti nasıl düşürdüğü.
+- Aramaların hem C0'a hem C1'e bakması; silmelerin bir "silme kaydı" eklenerek yapılması ve birleştirme sırasında asıl kaydı yok etmesi.
+
+**Maliyet-performans ve çok bileşenli LSM-tree.** Matematik ağırlıklı. İlk okumada formüllerin ayrıntısına takılmadan sonuçlara bak: bir eklemenin maliyeti B-tree'ye göre kaç kat düşüyor, bileşen sayısı ve boyut oranı bunu nasıl etkiliyor, en iyi oranın neden bileşenler arasında **eşit** bir büyüme oranı olduğu. Bu oran fikri, bugünkü seviyeli sıkıştırmanın atasıdır.
+
+**Eşzamanlılık ve kurtarma.** Birleştirme sürerken aramaların ve eklemelerin nasıl devam ettiği; kurtarmada işlem günlüğünün ve kontrol noktalarının rolü. İlk okumada hızlıca geçilebilir.
+
+**Diğer erişim yöntemleriyle karşılaştırma.** B-tree ve başka yazma optimizasyonlu yapılarla maliyet karşılaştırması. LSM-tree'nin hangi iş yüklerinde kazandığını ve hangilerinde (sık ve hızlı arama) kaybettiğini özetle.
+
+**Sonuç.**
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| history table | Her işlemin kaydını tutan, sürekli eklenen ve seyrek okunan tablo |
+| C0 / C1 / CK component | Bellekteki küçük bileşen / diskteki büyük bileşen / en büyük bileşen |
+| rolling merge | Bir imlecin anahtar uzayında dolaşarak bileşenleri sürekli birleştirmesi |
+| multi-page block | Tek disk erişimiyle okunup yazılan birden çok ardışık sayfa |
+| emptying / filling block | Birleştirmede okunan eski blok / yazılan yeni blok |
+| five minute rule | Belirli aralıktan sık erişilen sayfayı bellekte tutmanın ucuz olduğu kuralı |
+| batch / amortize | Toplu yapmak / bir maliyeti birçok işleme bölüştürmek |
+| find / range find | Tek anahtar arama / aralık arama |
+| delete node entry | Silinen anahtarı işaretleyen kayıt (bugünkü adıyla tombstone) |
+| checkpoint | Kurtarma süresini kısaltan kalıcı durum noktası |
+| seek | Disk kolunun hedef izine gitmesi; rastgele erişimin asıl maliyeti |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Bellekte toplanan C0 | Memtable |
+| Kalıcılık için işlem günlüğü | Write-ahead log (WAL) |
+| Diskteki B-tree benzeri C1 ve kayan birleştirme | Değiştirilemez SSTable dosyaları ve arka planda sıkıştırma ([9.21](/ileri-seviye/makale-bigtable/)) |
+| Bileşenler arası sabit boyut oranı | Seviyeli (leveled) sıkıştırmadaki seviyeler arası oran; alternatif olarak kademeli (tiered) sıkıştırma |
+| Silme kaydı | Tombstone |
+| Aramada bütün bileşenlere bakmak | Bloom filter ile çoğu dosyayı atlamak ([4.9](/veri-katmani/bloom-filter/)); makalede yok |
+| Disk kolu maliyeti | SSD'lerde rastgele okuma ucuzladı ama yazma amplifikasyonu ve SSD ömrü yeni maliyet oldu |
+
+Yani bugünkü LSM motorları makalenin **fikrini** (topla, sıralı yaz, arka planda birleştir, boyutları geometrik büyüt) korur ama **yapısını** (tek bir yerinde değişen B-tree benzeri bileşen) değiştirmiştir. Bu ayrımı akılda tutmak, makaleyi okurken "bu RocksDB'deki gibi değil" şaşkınlığını önler.
+
+<Tuzak>
+**Makaledeki yapının RocksDB ya da LevelDB ile aynı olduğunu sanmak.** Makalede değiştirilemez SSTable dosyaları ve bloom filter yoktur; bileşenler B-tree benzeri yapılardır ve kayan birleştirmeyle güncellenir.
+
+**Matematiğe takılıp ana fikri kaçırmak.** İlk okumada maliyet formüllerinin sonuçlarına bak; ayrıntıya ikinci okumada dön.
+
+**LSM-tree'nin her iş yükünde B-tree'den iyi olduğunu düşünmek.** Makale açıkça ekleme ağırlıklı, aramaları seyrek iş yüklerini hedefler; sık aramalarda birden çok bileşene bakmanın bedeli vardır.
+
+**Disk varsayımlarını bugüne doğrudan taşımak.** Makalenin maliyet modeli 1990'ların döner disklerine dayanır; SSD'lerde rastgele okuma ucuzdur, ama sıralı ve toplu yazma hâlâ yazma amplifikasyonunu ve cihaz ömrünü belirler.
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: LSM-tree bir eklemenin disk maliyetini nasıl düşürür?">
+B-tree'de her ekleme, indeksin rastgele bir yaprağını diskten okuyup değiştirip geri yazmayı gerektirir; yaprak başına bir ya da iki rastgele disk erişimi. LSM-tree'de eklemeler önce bellekteki C0'da toplanır. Kayan birleştirme, C0'ın bir kesimini C1'in karşılık gelen çok sayfalı bloklarıyla birleştirir; tek bir disk erişimi birçok sayfayı ve her sayfa birçok yeni kaydı taşır. Böylece bir disk erişiminin maliyeti çok sayıda eklemeye bölüştürülür ve ekleme başına maliyet B-tree'ye göre kat kat düşer.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: bileşen sayısını artırmak neden bir noktaya kadar faydalıdır?">
+Tek bir C1 ile C0'ın boyutu sınırlıysa, C1 çok büyük olduğunda her birleştirmede C0'dan gelen az sayıda kayıt için C1'in büyük bir kısmını okuyup yazmak gerekir; birleştirme verimsizleşir. Araya ara bileşenler koymak, her birleştirmenin boyutları birbirine yakın iki bileşen arasında olmasını sağlar ve toplam disk trafiğini düşürür. Ama her yeni bileşen, aramaların bakması gereken bir yer daha ve ek birleştirme işi demektir. Makale bu dengeyi hesaplar ve bileşenler arası boyut oranlarının eşit olduğunda toplam maliyetin en aza indiğini gösterir.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: bugünkü bir LSM motoru makaledeki tasarımdan hangi açılardan ayrılır?">
+Bugünkü motorlar diskteki bileşenleri yerinde güncellenen B-tree benzeri yapılar yerine değiştirilemez, sıralı SSTable dosyaları olarak tutar ve dosyaları arka planda sıkıştırarak birleştirir; bu, eşzamanlılığı ve kurtarmayı basitleştirir. Aramaları hızlandırmak için her dosyaya bloom filter ve blok indeksi eklenir. Bileşenler, seviyeli ya da kademeli sıkıştırma stratejileriyle düzenlenir. Kalıcılık için yine bir önceden yazma günlüğü kullanılır. Temel fikir aynıdır: bellekte topla, diske sıralı yaz, boyutları geometrik büyüten arka plan birleştirmeleri yap.
+</KendiniSina>
+
+<Ozet>
+- 1996: ekleme ağırlıklı tablolarda B-tree'nin **rastgele disk erişimi** maliyetine çözüm.
+- Eklemeler bellekteki **C0**'da toplanır, diskteki **C1** ile **kayan birleştirme** ve **çok sayfalı bloklarla** sıralı olarak birleştirilir.
+- **Çok bileşenli** yapıda bileşenler arası **eşit boyut oranı** maliyeti en aza indirir.
+- Bedeli **aramadadır**: birden çok bileşene bakmak gerekir; silmeler **silme kaydıyla**.
+- En önemli kısımlar: girişteki maliyet hesabı ve iki bileşenli algoritma; matematiği ikinci okumaya bırak.
+- Bugünkü motorlar fikri korur, yapıyı değiştirir: **memtable, WAL, SSTable, sıkıştırma, bloom filter**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"LSM-tree nedir?"**
+
+"LSM-tree, yazma ağırlıklı iş yükleri için tasarlanmış bir indeks yapısıdır. Yeni kayıtlar önce bellekteki sıralı bir yapıya eklenir ve kalıcılık için bir günlüğe yazılır. Bellekteki yapı büyüdüğünde, kayıtlar diskteki daha büyük yapılarla toplu ve sıralı olarak birleştirilir. Böylece her ekleme için diske rastgele erişmek yerine, birçok ekleme tek bir sıralı yazmada diske gider."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"LSM-tree ve B-tree arasındaki takas nedir?"**
+
+"B-tree her kaydı diskteki doğru yerinde yerinde günceller; aramalar hızlıdır ama her yazma rastgele disk erişimi gerektirir. LSM-tree yazmaları bellekte toplayıp diske toplu ve sıralı yazar; yazma hızı çok yüksektir ama bir anahtar birden çok bileşende olabileceği için aramalar daha fazla yere bakar ve arka plandaki birleştirmeler aynı veriyi birçok kez yeniden yazar. Yani LSM-tree okuma ve yazma amplifikasyonunu artırma pahasına yazma hızını kazanır. Bugünkü motorlar okuma tarafını bloom filter'lar ve blok indeksleriyle hafifletir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir LSM motorunun sıkıştırma stratejisini nasıl seçersin?"**
+
+"Üç amplifikasyonu dengelerim: yazma amplifikasyonu (bir baytın kaç kez yeniden yazıldığı), okuma amplifikasyonu (bir aramada kaç dosyaya bakıldığı) ve alan amplifikasyonu (eski sürümlerin ve silinmiş kayıtların kapladığı fazla alan). Seviyeli sıkıştırma, makaledeki geometrik oran fikrine en yakın olanıdır: her seviyede anahtar aralıkları çakışmaz, okuma ve alan amplifikasyonu düşüktür ama yazma amplifikasyonu yüksektir; okuma ağırlıklı ve alanın pahalı olduğu iş yüklerinde seçerim. Kademeli sıkıştırma benzer boyutlu dosyaları birlikte birleştirir; yazma amplifikasyonu düşüktür ama okuma ve alan amplifikasyonu artar; yazma ağırlıklı, zaman serisi gibi iş yüklerinde seçerim. Zaman serisinde eski verinin topluca silinmesi için zaman pencereli sıkıştırma da bir seçenektir. Kararı gerçek iş yüküyle ölçerek veririm: sıkıştırma birikimini, p99 okuma gecikmesini, disk bant genişliğini ve SSD yazma hacmini izlerim; sıkıştırma geride kalırsa yazmaları yavaşlatan geri basıncın devreye girdiğini bilirim."
+</Mulakat>
+
+<Gezinti ders="makale-lsm-tree" />

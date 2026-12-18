@@ -1,0 +1,149 @@
+export const metadata = {
+  title: "9.22 Makale: Spanner",
+  description: "Spanner makalesini okumaya hazırlık: küresel ölçekte dağıtık ve dış tutarlı bir veritabanı, TrueTime ve belirsizlik aralığı, commit wait, Paxos grupları ve lider kiraları, Paxos üzerinde iki aşamalı commit, kilitsiz salt okunur işlemler ve anlık görüntü okumaları, dizinler ve veri yerleşimi; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-spanner"
+  lead="Bu ders bir makale okuma rehberi. Spanner, dağıtık sistemlerde uzun süre 'imkânsıza yakın' sayılan bir şeyi yapar: kıtalara yayılmış bir veritabanında, işlemlere gerçek zamanla tutarlı bir sıra verir. Bunun anahtarı yeni bir algoritmadan çok, saat belirsizliğini ölçüp açıkça hesaba katmaktır. Makalenin en zor ve en ödüllendirici kısmı bu fikirdir."
+/>
+
+## Makale hakkında
+
+James C. Corbett ve diğerleri (Google), "Spanner: Google's Globally-Distributed Database", OSDI 2012. Yaklaşık 14 sayfa; yoğun ve dikkatli okuma ister. Sonradan Google Cloud Spanner olarak sunuldu; CockroachDB ve YugabyteDB gibi sistemlere esin kaynağı oldu.
+
+Hazırlık için: dağıtık işlemleri ve iki aşamalı commit'i [8.9](/dagitik-sistemler/dagitik-islemler/)'da, Paxos'u [8.6](/dagitik-sistemler/paxos/)'da, tutarlılık modellerini [8.2](/dagitik-sistemler/tutarlilik-modelleri/)'de anlattık. Bu üç ders olmadan makale çok zor okunur.
+
+## Hangi problemi çözüyordu
+
+Bigtable ölçeklenebilirdi ama yalnızca tek satırda atomiklik sunuyordu; uygulama geliştiriciler satırlar arası işlemleri ve tutarlı ikincil indeksleri kendileri yazmaya çalışıyor ve hata yapıyordu. Google'ın reklam sistemi gibi kritik uygulamalar, MySQL'i elle bölümlemek zorunda kalıyordu ve bu da operasyonel bir kâbustu.
+
+İstenen şey: **SQL benzeri bir sorgu dili**, **satırlar ve veri merkezleri arası işlemler**, **güçlü tutarlılık** ve **küresel ölçek**, hepsi birlikte.
+
+## Ana fikirler
+
+1. **Belirsizliği bilinen zaman: TrueTime.** Saat bir an değil, bir **aralık** döndürür: `TT.now() = [en erken, en geç]`. GPS ve atom saatleriyle bu aralık birkaç milisaniyede tutulur.
+2. **Commit wait.** Bir işlem zaman damgası `s` aldıktan sonra, `s` kesinlikle geçmişte kalana kadar (`TT.after(s)` doğru olana kadar) commit'i görünür yapmayı bekler. Böylece işlemlerin zaman damgası sırası, gerçek zaman sırasıyla aynı olur: **dış tutarlılık**.
+3. **Paxos grupları.** Veri parçalara bölünür; her parça veri merkezlerine yayılmış bir **Paxos grubunda** kopyalanır ve her grubun uzun süreli kiralarla korunan bir lideri vardır.
+4. **Paxos üzerinde 2PC.** Birden çok grubu kapsayan işlemler iki aşamalı commit ile yapılır; ama her katılımcı ve koordinatör bir Paxos grubu olduğu için, koordinatörün çökmesi işlemi sonsuza kadar kilitlemez.
+5. **Kilitsiz salt okunur işlemler.** Zaman damgaları gerçek zamanla tutarlı olduğu için, salt okunur işlemler herhangi bir yeterince güncel kopyadan **bir zaman damgasındaki anlık görüntüyü** kilit almadan okuyabilir.
+
+<Diyagram
+  baslik="[Commit wait] ile dış tutarlılık"
+  ipucu="saat belirsizliği kadar bekle"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 1 },
+    { id: "koo", ad: "Koordinatör lider", alt: "Paxos grubu 1", tur: "sunucu", x: 1.3, y: 1 },
+    { id: "kat", ad: "Katılımcı lider", alt: "Paxos grubu 2", tur: "sunucu", x: 3, y: 1 },
+    { id: "tt", ad: "TrueTime", alt: "zaman aralığı döndürür", tur: "dis", x: 1.3, y: 2.4 },
+    { id: "kop", ad: "Grup kopyaları", alt: "başka kıtalarda", tur: "veri", x: 3, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "ist", e: "koo", etiket: "commit" },
+    { den: "koo", e: "kat", etiket: "hazırla" },
+    { den: "koo", e: "tt", etiket: "s seç, bekle", kesikli: true },
+    { den: "kat", e: "kop", etiket: "Paxos" },
+  ]}
+  vurgu={["tt"]}
+  aciklama="Koordinatör lider katılımcı gruplardan hazır olduklarını öğrenir, TrueTime'ın en geç değerinden büyük bir commit zaman damgası s seçer ve s kesinlikle geçmişte kalana kadar bekler. Her grup kararını kendi Paxos kopyalarına yazar. Bekleme süresi saat belirsizliğinin yaklaşık iki katıdır."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** Spanner'ın sunduklarının listesini ve "dış tutarlılık" iddiasını not et. Bigtable ve Megastore'dan neden yetinilmediğine bak.
+
+**2. Uygulama.** Mimariyi oku: evren (universe), bölgeler (zone), spanserver'lar; spanserver yazılım yığını şekli (tablet'ler, Paxos durum makinesi, lider üzerinde kilit tablosu ve işlem yöneticisi). Dizinler (directory) ve verinin veri merkezleri arasında taşınması; veri modeli ve `INTERLEAVE IN` ile hiyerarşik tablolar. Bu bölüm bir sonrakini anlamak için zemin.
+
+**3. TrueTime.** En kısa ve en önemli bölüm. API'nin üç fonksiyonunu ezberle (`now`, `after`, `before`). Belirsizliğin (epsilon) nasıl ölçüldüğüne, GPS ve atom saatlerinin neden birlikte kullanıldığına ve epsilon'un tipik değerine dikkat et. "Saatleri senkronlamak" ile "senkron hatasını bilmek" arasındaki farkı kavra.
+
+**4. Eşzamanlılık kontrolü.** Makalenin kalbi ve en zor kısmı.
+
+- İşlem türleri tablosu: okuma-yazma, salt okunur, anlık görüntü okuması; hangisi kilit alır, hangisi hangi kopyadan okunabilir?
+- Paxos lider kiraları ve kiraların ayrık olması kuralı.
+- Okuma-yazma işlemlerine zaman damgası verilmesi: başlangıç ve **commit wait** kuralları. Kısa ispatı adım adım izle.
+- Bir zaman damgasında okuma: "güvenli zaman" (t_safe) kavramı; bir kopyanın ne zaman yeterince güncel olduğu.
+- Salt okunur işlemlere zaman damgası verilmesi.
+- Ayrıntılar: okuma-yazma işlemlerinde yazmaların istemcide tamponlanması, 2PC'nin Paxos ile birleşimi ve şema değişikliklerinin gelecekteki bir zaman damgasıyla bloklamadan yapılması.
+
+**5. Değerlendirme.** Mikro testler, erişilebilirlik deneyi (lider öldürüldüğünde), TrueTime epsilon dağılımı ve F1 (reklam sistemi) vakası. Epsilon grafiklerindeki kuyruk değerlerine dikkat et.
+
+**6-8. İlgili çalışmalar, gelecek çalışmalar, sonuç.**
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| external consistency | Dış tutarlılık: T1, T2 başlamadan commit olduysa T1'in zaman damgası T2'ninkinden küçüktür (linearizability'nin işlemler için karşılığı) |
+| TrueTime / epsilon | Belirsizlik aralığı döndüren saat API'si / aralığın yarı genişliği |
+| commit wait | Zaman damgası kesinlikle geçmişte kalana kadar commit'i görünür yapmamak |
+| Paxos group | Aynı veriyi kopyalayan ve Paxos ile anlaşan kopyalar |
+| leader lease | Liderin belirli bir süre lider kalacağına dair garanti |
+| two-phase commit | Birden çok katılımcının birlikte commit ya da abort etmesi |
+| participant / coordinator | 2PC'de işleme katılan grup / kararı veren grup |
+| snapshot read | Geçmişteki bir zaman damgasındaki tutarlı görüntüyü okumak |
+| t_safe | Bir kopyanın, o zamana kadar bütün yazmaları gördüğü güvenli zaman |
+| directory | Birlikte taşınan ve yerleştirilen, aynı önekli anahtarlar kümesi |
+| spanserver / zone | Veriyi servis eden sunucu / yönetim ve fiziksel yalıtım birimi |
+| wound-wait | Kilitlenmeyi önlemek için eski işlemin yenisini iptal ettiği kural |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| TrueTime ve atom saatleri | Bulut sağlayıcılar hassas saat servisleri sunar; açık kaynak sistemler bunun yerine hibrit mantıksal saatler kullanır ve daha zayıf garantiyi kabul eder |
+| Commit wait | Spanner'da hâlâ; saat belirsizliği küçüldükçe bekleme de küçüldü |
+| Paxos gruplarına bölünmüş veri | CockroachDB, YugabyteDB, TiDB: aralık başına Raft grupları ([8.7](/dagitik-sistemler/raft/)) |
+| Paxos üzerinde 2PC | Aynı sistemlerde standart dağıtık işlem modeli |
+| Kilitsiz anlık görüntü okumaları | Çok sürümlü eşzamanlılık kontrolü ile yaygın |
+| SQL ve şema | "NewSQL" akımının temel vaadi; Spanner sonradan tam SQL'e geçti |
+
+<Tuzak>
+**TrueTime'ın saatleri mükemmel senkronladığını sanmak.** TrueTime saatleri senkronlamaz; senkron hatasının **üst sınırını** bilir ve bunu açıkça döndürür. Bütün sihir bu sınırın küçük ve güvenilir olmasındadır.
+
+**Commit wait'in her işlemi çok yavaşlattığını düşünmek.** Bekleme, Paxos'un veri merkezleri arası yazma süresiyle çoğunlukla örtüşür; epsilon küçük olduğu için ek gecikme sınırlıdır.
+
+**CAP'i aştığını düşünmek.** Spanner ağ bölünmelerinde tutarlılığı seçer; çok yüksek erişilebilirliği güvenilir ağ altyapısı ve kopya yerleşimiyle sağlar ([8.1](/dagitik-sistemler/cap/)).
+
+**4. bölümü tek okumada anlamayı beklemek.** Zaman damgası kuralları ve güvenli zaman kavramı birkaç okuma ve kâğıt üzerinde örnek gerektirir.
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: commit wait neden dış tutarlılığı garanti eder?">
+Koordinatör commit zaman damgası s'yi TrueTime'ın o anki en geç değerinden büyük seçer ve s kesinlikle geçmişte kalana, yani TrueTime'ın en erken değeri s'yi geçene kadar commit'i görünür yapmaz. Bu, T1'in commit'i istemcilere görünür olduğunda gerçek zamanın s1'i kesinlikle geçmiş olduğu anlamına gelir. T1 görünür olduktan sonra başlayan T2, zaman damgasını TrueTime'ın o anki en geç değerinden büyük seçeceği için s2, s1'den kesinlikle büyük olur. Böylece zaman damgası sırası gerçek zaman sırasıyla aynı olur.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: 2PC'nin klasik koordinatör çökmesi problemi Spanner'da neden ortadan kalkar?">
+Klasik 2PC'de katılımcılar hazırlandıktan sonra koordinatör çökerse, kararı bilmeden kilitlerini tutarak beklemek zorunda kalırlar. Spanner'da koordinatör ve katılımcıların her biri tek bir makine değil, bir Paxos grubudur. Hazırlık ve commit kararları Paxos ile grubun kopyalarına yazılır; lider çökerse grup yeni bir lider seçer ve yeni lider kararı kopyalanmış günlükten öğrenerek devam eder. Böylece 2PC'nin protokolü aynı kalır ama tek makine arızası artık işlemi bloklamaz.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: salt okunur işlemler neden kilit almadan ve herhangi bir kopyadan okuyabilir?">
+Her yazma, gerçek zamanla tutarlı bir zaman damgasıyla saklanır ve veri çok sürümlüdür. Salt okunur bir işlem bir zaman damgası seçer ve o zaman damgasındaki anlık görüntüyü okur; geçmişteki bir anlık görüntü değişmeyeceği için kilide gerek yoktur. Bir kopya, güvenli zamanı seçilen zaman damgasından büyükse o ana kadar bütün yazmaları görmüş demektir ve okumayı lidere gitmeden yerel olarak servis edebilir. Bu, okuma ağırlıklı iş yüklerinde büyük bir gecikme ve ölçek kazancıdır.
+</KendiniSina>
+
+<Ozet>
+- 2012, Google: küresel ölçekte, SQL benzeri, satırlar ve veri merkezleri arası işlemli bir veritabanı.
+- **TrueTime** zamanı belirsizlik aralığıyla döndürür; **commit wait** belirsizlik kadar bekleyerek **dış tutarlılık** sağlar.
+- Veri **Paxos gruplarına** bölünür; gruplar arası işlemler **Paxos üzerinde 2PC** ile.
+- Çok sürümlü veri ve zaman damgalarıyla **kilitsiz salt okunur işlemler** ve anlık görüntü okumaları.
+- En önemli bölümler: 3 (TrueTime) ve 4 (eşzamanlılık kontrolü).
+- Halefleri saat donanımı yerine hibrit mantıksal saatlerle benzer mimariyi açık kaynakta kurdu.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Spanner'ı Bigtable'dan ayıran en önemli özellik nedir?"**
+
+"Bigtable yalnızca tek bir satırda atomik işlemler sunar. Spanner ise birçok satırı, hatta farklı veri merkezlerindeki verileri kapsayan işlemleri güçlü tutarlılıkla destekler ve SQL benzeri bir sorgu dili sunar. Böylece geliştiriciler satırlar arası tutarlılığı kendi kodlarında sağlamak zorunda kalmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"TrueTime nedir ve neden gereklidir?"**
+
+"TrueTime şu anki zamanı tek bir değer yerine bir aralık olarak döndüren bir saat API'sidir: gerçek zamanın bu aralığın içinde olduğu garanti edilir. Aralığın genişliği GPS alıcıları ve atom saatleriyle birkaç milisaniyede tutulur. Spanner, bir işlemin zaman damgasını seçtikten sonra bu belirsizlik kadar bekler; böylece bir işlem commit olduktan sonra başlayan her işlem kesinlikle daha büyük bir zaman damgası alır. Bu, zaman damgası sırasının gerçek zaman sırasıyla aynı olmasını, yani dış tutarlılığı sağlar."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Spanner'ın mimarisini saat donanımı olmadan kurmak isteseydin neyi farklı yapardın?"**
+
+"Atom saatleri olmadan saat belirsizliği yüzlerce milisaniyeye çıkabilir; her işlemde o kadar beklemek kabul edilemez. Açık kaynak halefleri gibi hibrit mantıksal saatler kullanır, maksimum saat sapmasını bir yapılandırma değeri olarak varsayar ve okumalarda belirsizlik aralığına düşen bir değerle karşılaşınca okumanın zaman damgasını ileri alıp yeniden denerim. Bu, tek anahtar düzeyinde doğrusallaştırılabilirliği korur ama Spanner'ın bütün işlemler için verdiği dış tutarlılık garantisini zayıflatır; birbirinden bağımsız anahtarlara dokunan iki işlemin sırası gerçek zamanla ters olabilir. Saat sapmasını izler, varsayılan sınırı aşan düğümleri kümeden çıkarırım. Gerektiğinde bulut sağlayıcının hassas saat servisini kullanarak belirsizliği küçültür, böylece hem bekleme sürelerini hem de yeniden denemeleri azaltırım."
+</Mulakat>
+
+<Gezinti ders="makale-spanner" />

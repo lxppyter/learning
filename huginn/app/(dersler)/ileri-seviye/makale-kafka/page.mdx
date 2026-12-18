@@ -1,0 +1,151 @@
+export const metadata = {
+  title: "9.26 Makale: Kafka",
+  description: "Kafka makalesini okumaya hazırlık: günlük (log) verisi için dağıtık bir mesajlaşma sistemi, konular ve bölümler, segment dosyaları ve mesaj kimliği olarak konum (offset), sayfa önbelleği ve sendfile ile sıfır kopya aktarım, durumsuz aracı ve tüketicinin kendi konumunu tutması, çekme modeli, tüketici grupları ve ZooKeeper ile koordinasyon, en az bir kez teslim; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-kafka"
+  lead="Bu ders bir makale okuma rehberi. Kafka'nın ilk makalesi kısa ve sade bir atölye makalesidir; ama içindeki birkaç karar (mesajları silmeden saklamak, tüketicinin konumunu aracının değil tüketicinin tutması, diski sıralı kullanmak) mesajlaşma sistemlerine bakışı değiştirdi. Okurken her kararın klasik mesaj kuyruklarından nasıl ayrıldığını izle."
+/>
+
+## Makale hakkında
+
+Jay Kreps, Neha Narkhede ve Jun Rao (LinkedIn), "Kafka: a Distributed Messaging System for Log Processing", NetDB 2011. Yalnızca 7 sayfa; tek oturuşta okunabilir. Makale Kafka'nın **ilk** sürümünü anlatır; kopyalama (replication), işlem desteği ve tam bir kez semantiği sonradan eklendi.
+
+Kafka tarzı bir sistemi [9.9](/ileri-seviye/mesaj-kuyrugu/)'da baştan tasarladık; yayın/abone modelini [5.2](/asenkron-ve-mimari/pub-sub/)'de, teslim garantilerini [5.3](/asenkron-ve-mimari/teslim-garantileri/)'te anlattık.
+
+## Hangi problemi çözüyordu
+
+LinkedIn her gün yüz milyonlarca **günlük olayı** üretiyordu: sayfa görüntülemeleri, aramalar, tıklamalar, sistem metrikleri. Bu veriler hem gerçek zamanlı uygulamalara (öneri, akış, arama sıralaması) hem de çevrimdışı analiz sistemlerine (Hadoop, veri ambarı) gitmeliydi.
+
+Mevcut mesaj kuyrukları her mesajı tek tek onaylatıyor, mesajları tüketilince siliyor, bellekte biriken mesajlarla yavaşlıyor ve bu hacim için tasarlanmamıştı. Günlük toplama sistemleri ise çoğunlukla yalnızca çevrimdışı tüketim içindi ve aracı ile tüketici arasında sıkı bağ kuruyordu.
+
+## Ana fikirler
+
+1. **Basit depolama: yalnızca eklenen log.** Her bölüm, segment dosyalarına bölünmüş bir logdur. Mesajlar sona eklenir ve **konumlarıyla** (offset) adreslenir; ayrı bir mesaj kimliği ve indeks yapısı yoktur.
+2. **Diski sıralı kullan, işletim sistemine güven.** Mesajlar uygulama belleğinde değil, işletim sisteminin **sayfa önbelleğinde** tutulur; tüketicilere **sendfile** ile kullanıcı alanına kopyalamadan gönderilir.
+3. **Durumsuz aracı.** Aracı (broker) hangi tüketicinin neyi okuduğunu tutmaz. Mesajlar bir saklama süresi (örneğin 7 gün) boyunca durur; tüketici kendi konumunu tutar ve isterse **geri sararak** yeniden okuyabilir.
+4. **Çekme modeli.** Tüketiciler veriyi kendi hızlarında çeker; yavaş bir tüketici aracıyı ya da diğer tüketicileri etkilemez.
+5. **Bölüm paralellik birimidir.** Bir tüketici grubunda her bölüm aynı anda yalnızca bir tüketiciye verilir; bölüm içinde sıra korunur. Koordinasyon ZooKeeper ile yapılır.
+
+<Diyagram
+  baslik="Bölüm bir log, konum tüketicide"
+  ipucu="aracı durumsuz, tüketici çeker"
+  kutular={[
+    { id: "ure", ad: "Üreticiler", alt: "toplu gönderim", tur: "istemci", x: 0, y: 1 },
+    { id: "ara", ad: "Aracı", alt: "bölüm logları", tur: "kuyruk", x: 1.4, y: 1 },
+    { id: "dis", ad: "Segment dosyaları", alt: "sayfa önbelleği", tur: "veri", x: 1.4, y: 2.4 },
+    { id: "gr", ad: "Tüketici grubu", alt: "bölüm başına bir", tur: "sunucu", x: 3, y: 1 },
+    { id: "zk", ad: "ZooKeeper", alt: "üyelik ve konumlar", tur: "dis", x: 3, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "ure", e: "ara", etiket: "ekle" },
+    { den: "ara", e: "dis" },
+    { den: "gr", e: "ara", etiket: "çek" },
+    { den: "gr", e: "zk", kesikli: true },
+  ]}
+  vurgu={["ara"]}
+  aciklama="Üreticiler mesajları toplu olarak aracıdaki bölümlerin sonuna ekler. Aracı mesajları segment dosyalarına yazar ve işletim sisteminin sayfa önbelleğinden servis eder. Tüketiciler verilen bir konumdan itibaren mesajları çeker; hangi bölümün hangi tüketicide olduğu ve tüketilen konumlar ZooKeeper'da tutulur."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** LinkedIn'deki günlük verisi hacmini ve çevrimiçi ile çevrimdışı tüketicilerin birlikte beslenmesi ihtiyacını not et.
+
+**2. İlgili çalışmalar.** Kısa ama önemli: klasik mesaj kuyruklarının (JMS ve benzerleri) neden uymadığına dair dört gerekçeyi listele (teslim garantilerinin pahalılığı, verim odaklı olmamaları, dağıtık desteğin zayıflığı, birikmiş mesajlarla yavaşlama). Günlük toplayıcılarla farkı da burada.
+
+**3. Kafka mimarisi ve tasarım ilkeleri.** Makalenin neredeyse tamamı. Üç alt kısım:
+
+- **Tek bölümde verimlilik:**
+  - Basit depolama: segment dosyaları, konumun mesaj kimliği olması, bellekteki seyrek konum indeksi. Şekildeki log düzenini incele.
+  - Verimli aktarım: toplu üretme ve tüketme, uygulama önbelleği yerine sayfa önbelleği, **sendfile** ile kopyalama sayısının dörtten ikiye inmesi.
+  - Durumsuz aracı: saklama süresine göre silme ve "tüketici geri sarabilir" özelliğinin pratik faydaları.
+- **Dağıtık koordinasyon:** tüketici grupları, bölümün paralellik birimi olması, merkezi bir koordinatör yerine ZooKeeper'da tutulan kayıtlar (aracı, tüketici, sahiplik ve konum kayıtları) ve yeniden dengeleme algoritması. Algoritmayı iki tüketici ve dört bölümle kâğıt üzerinde çalıştır.
+- **Teslim garantileri:** en az bir kez; tek bölüm içinde sıra garantisi; bölümler arasında sıra yok; kontrol toplamlarıyla bozulma tespiti; kopyalama yokluğu ve bunun sonucu (aracı diski kaybolursa mesajlar kaybolur).
+
+**4. LinkedIn'de kullanım.** Veri merkezi düzeni, gerçek zamanlı ve çevrimdışı tüketim, uçtan uca denetim (üretilen ve tüketilen mesaj sayılarının karşılaştırılması).
+
+**5. Deneysel sonuçlar.** Üretici ve tüketici hızlarının ActiveMQ ve RabbitMQ ile karşılaştırması. Farkın nedenlerine (toplu gönderim, daha küçük mesaj başlığı, onay bekleme, verimli depolama) dikkat et.
+
+**6. Sonuç ve gelecek çalışmalar.** Kopyalamanın bir sonraki adım olarak planlandığını not et.
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| topic / partition | Mesaj akışının adı / bir konunun sıralı, yalnızca eklenen parçası |
+| broker | Bölümleri tutan ve servis eden aracı sunucu |
+| producer / consumer | Üretici / tüketici |
+| segment file | Bölüm logunun yaklaşık eşit boyutlu (örneğin 1 GB) dosyası |
+| offset | Mesajın logdaki konumu; aynı zamanda mesaj kimliği |
+| consumer group | Bir konuyu birlikte tüketen, her mesajı yalnızca birinin aldığı tüketiciler |
+| pull model | Tüketicinin veriyi kendi hızında çektiği model |
+| page cache | İşletim sisteminin dosya verisi için kullandığı bellek önbelleği |
+| sendfile / zero-copy | Dosyadan ağa veriyi uygulama belleğine kopyalamadan gönderen sistem çağrısı |
+| stateless broker | Tüketicilerin ne okuduğunu tutmayan aracı |
+| retention | Mesajların silinmeden önce saklandığı süre |
+| rebalance | Tüketici ya da aracı değiştiğinde bölümlerin tüketicilere yeniden dağıtılması |
+| at-least-once | Her mesajın en az bir kez teslim edildiği, tekrarların mümkün olduğu garanti |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Yalnızca eklenen bölüm logları ve konumlar | Değişmedi; Kafka ve benzerlerinin (Pulsar, Redpanda, Kinesis) temeli |
+| Sayfa önbelleği ve sıfır kopya | Hâlâ temel performans kaynağı |
+| Kopyalama yok | Sonraki sürümlerde lider-takipçi kopyalama ve senkron kopya kümesi (ISR) eklendi ([9.9](/ileri-seviye/mesaj-kuyrugu/)) |
+| Konumların ZooKeeper'da tutulması | Konumlar artık Kafka'nın kendi iç konusunda tutuluyor |
+| ZooKeeper ile koordinasyon | Kafka koordinasyonu kendi içindeki Raft tabanlı bir yapıya taşıdı (KRaft) |
+| En az bir kez | Tekrar edilebilir üretici ve işlemlerle tam bir kez etkisi seçeneği eklendi |
+| Zamana dayalı saklama | Ek olarak anahtara göre sıkıştırma (log compaction) ve katmanlı depolama |
+
+<Tuzak>
+**Makaleyi bugünkü Kafka'nın tanımı sanmak.** Makale ilk sürümü anlatır; kopyalama, işlemler ve tam bir kez semantiği yoktur.
+
+**Kafka'yı klasik bir kuyruk gibi düşünmek.** Mesajlar tüketilince silinmez; birçok bağımsız tüketici grubu aynı veriyi farklı konumlardan okuyabilir.
+
+**Bölümler arası sıra beklemek.** Sıra yalnızca tek bir bölüm içinde garanti edilir; sıra gereken mesajlar aynı anahtarla aynı bölüme gönderilmelidir.
+
+**Diskin yavaş olduğu varsayımını sorgulamamak.** Makalenin temel argümanı, sıralı disk erişiminin ve sayfa önbelleğinin rastgele erişimden ve uygulama içi önbellekten çok daha hızlı olabileceğidir ([1.4](/temeller/gecikme-sayilari/)).
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: aracının tüketici konumlarını tutmaması neden bir avantajdır?">
+Klasik kuyruklarda aracı her mesajın hangi tüketiciye teslim edildiğini ve onaylandığını tutar; bu, mesaj başına durum ve disk yazması demektir ve tüketici sayısı arttıkça yük büyür. Kafka'da aracı yalnızca logu tutar; tüketici bir konum numarasını kendisi saklar. Böylece aracı basit ve hızlı kalır, mesajları saklama süresine göre topluca siler. Tüketici isterse konumunu geri alarak, örneğin bir hata düzeltildikten sonra, aynı veriyi yeniden işleyebilir. Bedeli, mesajın ne zaman güvenle silinebileceğini tüketicilere göre değil, süreye göre belirlemektir.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: sendfile ve sayfa önbelleği neden bu kadar önemli?">
+Normal bir dosyadan ağa gönderimde veri diskten işletim sistemi önbelleğine, oradan uygulama belleğine, oradan çekirdeğin soket arabelleğine ve en son ağ kartına kopyalanır. Sendfile, veriyi işletim sistemi önbelleğinden doğrudan soket arabelleğine aktararak kopyalamaların ve sistem çağrılarının yarısını ortadan kaldırır. Mesajları uygulama belleğinde değil sayfa önbelleğinde tutmak da aynı verinin iki kez önbelleklenmesini ve çöp toplama yükünü önler. Çoğu tüketici en son mesajları okuduğu için veri genellikle zaten önbellektedir ve neredeyse hiç disk okuması yapılmaz.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: makaledeki tasarımda bir aracının diski bozulursa ne olur?">
+İlk sürümde kopyalama yoktur; her bölüm yalnızca tek bir aracıda bulunur. Aracı geçici olarak kapanırsa o bölümler o süre boyunca okunamaz ve yazılamaz; disk kalıcı olarak bozulursa henüz tüketilmemiş mesajlar kaybolur. Makale bunu açıkça kabul eder ve kopyalamayı gelecek çalışma olarak gösterir. LinkedIn'in günlük verisi kullanım durumunda küçük kayıplar kabul edilebilir bulunmuştu; sonraki sürümlerde lider-takipçi kopyalama ve senkron kopya kümesiyle bu boşluk kapatıldı.
+</KendiniSina>
+
+<Ozet>
+- 2011, LinkedIn: günlük verisi için yüksek hacimli, dağıtık bir mesajlaşma sistemi.
+- Her **bölüm** segment dosyalarına bölünmüş, **yalnızca eklenen bir log**; mesaj kimliği **konumdur**.
+- **Sayfa önbelleği** ve **sendfile** ile sıralı disk ve sıfır kopya aktarım.
+- **Durumsuz aracı**: konumu tüketici tutar, mesajlar süreye göre silinir, tüketici geri sarabilir.
+- **Çekme modeli**, **tüketici grupları**, bölüm başına tek tüketici; koordinasyon **ZooKeeper** ile.
+- **En az bir kez** teslim, bölüm içinde sıra; ilk sürümde kopyalama yok.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Kafka'yı klasik bir mesaj kuyruğundan ayıran nedir?"**
+
+"Klasik kuyruklarda mesaj tüketildiğinde silinir. Kafka'da ise mesajlar bir log dosyasına eklenir ve belirli bir süre, örneğin yedi gün, saklanır. Her tüketici grubu nerede kaldığını kendi konum numarasıyla takip eder; bu yüzden birçok farklı sistem aynı veriyi bağımsız olarak okuyabilir ve bir tüketici gerekirse geçmiş mesajları yeniden okuyabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kafka neden bu kadar yüksek hızlara ulaşır?"**
+
+"Birkaç karar birlikte etki eder. Mesajlar diske sıralı olarak eklenir; sıralı disk erişimi rastgele erişimden çok daha hızlıdır. Mesajlar uygulama belleğinde değil işletim sisteminin sayfa önbelleğinde tutulur ve tüketicilere sendfile ile kopyalanmadan gönderilir. Üreticiler ve tüketiciler mesajları toplu olarak gönderip alır, böylece ağ ve disk çağrılarının sayısı azalır. Aracı her mesaj için tüketici durumu tutmaz; mesaj başlığı küçüktür. Paralellik bölümlerle sağlanır, her bölüm farklı bir aracıda ve tüketicide işlenebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İlk Kafka makalesindeki tasarımın sınırları nelerdi ve nasıl aşıldı?"**
+
+"En önemli sınır kopyalamanın olmamasıydı; bir aracının kaybı o bölümlerin verilerinin kaybı demekti. Bu, bölüm başına lider-takipçi kopyalama, senkron kopya kümesi ve üreticinin seçebileceği onay seviyeleriyle aşıldı. İkincisi, tüketici konumlarının ve yeniden dengelemenin ZooKeeper'a dayanmasıydı; çok sayıda tüketicide ZooKeeper'ı zorluyordu ve her istemcinin karmaşık bir koordinasyon mantığı taşımasını gerektiriyordu. Konumlar Kafka'nın kendi iç konusuna, yeniden dengeleme aracı tarafındaki bir grup koordinatörüne taşındı; sonunda ZooKeeper bağımlılığı tamamen kaldırılıp meta veri Raft tabanlı bir yapıyla Kafka'nın içinde yönetilmeye başlandı. Üçüncüsü, yalnızca en az bir kez teslimdi; tekrar edilebilir üreticiler ve bölümler arası işlemlerle tam bir kez etkisi mümkün hale geldi. Temel fikir ise hiç değişmedi: bölümlenmiş, yalnızca eklenen, tüketici tarafından konumla okunan log."
+</Mulakat>
+
+<Gezinti ders="makale-kafka" />
