@@ -1,0 +1,140 @@
+export const metadata = {
+  title: "1.2 Performans ve ölçeklenebilirlik",
+  description: "Performans sorunu ile ölçeklenebilirlik sorununun farkı, ölçeklenebilir sistemin tanımı, dikey ve yatay büyüme ve paylaşılan parçaların büyümeyi nasıl sınırladığı.",
+};
+
+<Baslik
+  ders="performans-ve-olcek"
+  lead="&quot;Site yavaş&quot; cümlesi iki çok farklı sorunu anlatabilir. Biri tek bir kullanıcı için bile yavaş olan bir sistem, öteki yalnızca kalabalıkta yavaşlayan bir sistem. Bu ders ikisini ayırmayı ve bir sistemin büyüyebilir olmasının ne demek olduğunu anlatıyor."
+/>
+
+<Senaryo>
+Ayşe kahvecisinin sitesini düzeltmek için iki arkadaşından yardım istedi.
+
+Birinci arkadaş siteyi gece yarısı, kimse yokken açtı. Menü sayfası dört saniyede açıldı. "Senin site yavaş" dedi.
+
+İkinci arkadaş siteyi sabah sekizde, en yoğun saatte denedi. Sayfa yine dört saniyede açıldı. Öğlen, yoğunluk azalınca bir kez daha baktı: yine dört saniye. "Kalabalıkla bir ilgisi yok" dedi.
+
+Bir hafta sonra Ayşe menü sayfasındaki gereksiz bir sorguyu düzeltti. Sayfa gece yarısı 0,2 saniyede açılmaya başladı. Ama sabah sekizde sayfa yine saniyelerce bekletiyordu.
+
+Ayşe'nin önünde hangi sorun vardı: bir mi, iki mi?
+</Senaryo>
+
+## İki ayrı soru
+
+Ayşe'nin sitesinde aslında iki ayrı sorun vardı ve ikisi aynı belirtiyi veriyordu.
+
+**Performans sorunu:** sistem *tek bir kullanıcı için* bile yavaştır. Gece yarısı, sunucu boştayken menünün dört saniyede açılması buydu. Sebep çoğunlukla işin kendisindedir: gereksiz bir sorgu, yanlış bir algoritma, fazla büyük bir sayfa.
+
+**Ölçeklenebilirlik sorunu:** sistem tek bir kullanıcı için hızlıdır ama *yük artınca* yavaşlar. Ayşe sorguyu düzelttikten sonra ortaya çıkan sabah sekiz yavaşlığı buydu. Sebep işin kendisinde değil, aynı anda yapılan işin miktarındadır: sunucunun işlemcisi, belleği, veritabanı bağlantıları ya da ağı bir noktada dolar.
+
+<Zihin title="tek kişilik masa">
+Bir lokantada bir yemeğin 40 dakikada çıkması bir performans sorunudur: tarif yavaştır, mutfak boşken bile yavaştır. Tarifi değiştirirsin.
+
+Yemek 10 dakikada çıkıyor ama öğle saatinde 50 dakikaya uzuyorsa bu bir ölçeklenebilirlik sorunudur: tarif iyidir, ama tek bir aşçı aynı anda gelen yirmi siparişe yetişemez. Tarifi değiştirmek yetmez; ya daha hızlı bir aşçı ya da daha çok aşçı gerekir.
+</Zihin>
+
+Bu ayrım önemlidir çünkü çözümleri farklıdır. Performans sorununu daha çok sunucu eklemek çözmez: dört saniyelik bir sorgu on sunucuda da dört saniye sürer. Ölçeklenebilirlik sorununu da kodu biraz hızlandırmak çoğu zaman çözmez: yük ikiye katlanınca aynı duvara yeniden çarparsın.
+
+<Tuzak>
+"Site yavaş" şikâyetini duyunca hemen sunucu eklemek. Önce sistemi **boşken** ölç. Boşken de yavaşsa bu bir performans sorunudur ve yeni sunucular yalnızca faturayı büyütür.
+</Tuzak>
+
+## Ölçeklenebilir ne demek?
+
+Bir sistemin **ölçeklenebilir** (scalable) olması, ona kaynak ekledikçe kapasitesinin de o oranda artması demektir. İki katı sunucu, aşağı yukarı iki katı kullanıcıya hizmet edebilmeli.
+
+Bu tanımın iki önemli parçası var:
+
+- **"O oranda."** Sunucu sayısını ikiye katlayıp kapasiteyi yalnızca yüzde on artıran bir sistem, teknik olarak büyüyor ama ölçeklenmiyor demektir.
+- **"Kapasite."** Ölçeklenebilirlik tek bir isteğin hızıyla ilgili değildir. Bir istek 0,2 saniye sürüyorsa, iyi ölçeklenen bir sistemde yük arttıkça da 0,2 saniye civarında kalır; daha hızlı olmaz.
+
+## İki yönde büyümek
+
+Kapasite eklemenin iki yolu var. İkisini [3.1 Dikey ve yatay ölçekleme](/buyume/dikey-ve-yatay-olcekleme/) dersinde ayrıntılı göreceğiz; şimdilik adlarını ve takaslarını bilmek yeter.
+
+<Takas title="Dikey mi, yatay mı?">
+| | Dikey ölçekleme (scale up) | Yatay ölçekleme (scale out) |
+|---|---|---|
+| Ne yaparsın | Aynı sunucuyu güçlendirirsin: daha çok işlemci, bellek, disk | Yanına yeni sunucular eklersin |
+| Kazanırsın | Kod değişmez; tek makineyi yönetmek kolaydır | Neredeyse sınırsız büyürsün; bir sunucu çökse de diğerleri çalışır |
+| Kaybedersin | Bir tavanı var; büyük makineler orantısız pahalıdır; o makine çökerse her şey durur | Sunucular arasında yük dağıtmak, veriyi paylaşmak ve tutarlı tutmak gerekir |
+| İlk tercih | Erken aşamada, yük tahmin edilebilirken | Yük tek makinenin sınırına yaklaşınca |
+</Takas>
+
+## Büyümeyi ne durdurur?
+
+Ayşe yatay ölçeklemeyi seçti ve uygulamayı üç sunucuya çıkardı. Kapasite üç katına çıkmadı. Neden?
+
+<Diyagram
+  baslik="Üç uygulama, tek veritabanı"
+  ipucu="paylaşılan parça"
+  kutular={[
+    { id: "s1", ad: "Uygulama 1", tur: "sunucu", x: 0, y: 0 },
+    { id: "s2", ad: "Uygulama 2", tur: "sunucu", x: 0, y: 1 },
+    { id: "s3", ad: "Uygulama 3", tur: "sunucu", x: 0, y: 2 },
+    { id: "db", ad: "Veritabanı", alt: "herkes buraya yazar", tur: "veri", x: 2, y: 1 },
+  ]}
+  oklar={[
+    { den: "s1", e: "db" },
+    { den: "s2", e: "db" },
+    { den: "s3", e: "db" },
+  ]}
+  vurgu={["db"]}
+  aciklama="Uygulama sunucuları çoğaldı ama hepsi aynı veritabanına gidiyor. Her sipariş o tek veritabanına yazılmak zorunda. Uygulama tarafını ne kadar büyütürsen büyüt, kapasiteyi en dar yer belirler."
+/>
+
+Her sistemde herkesin paylaştığı bir parça vardır: bir veritabanı, bir kilit, bir sayaç, tek bir dosya. Yük arttıkça bütün istekler o parçanın önünde sıraya girer. Bu parçaya **darboğaz** (bottleneck) denir ve sistemin kapasitesi, en hızlı parçası kadar değil, **en dar parçası** kadardır.
+
+<Hesap title="Üç sunucu neden üç kat değil?">
+1. Bir uygulama sunucusu saniyede **100 isteği** karşılayabiliyor.
+2. Her istek veritabanında ortalama **4 milisaniye** iş yaptırıyor. Veritabanı aynı anda tek bir işi yapabiliyorsa saniyede en fazla 1.000 / 4 = **250 istek** karşılayabilir.
+3. Üç uygulama sunucusu kâğıt üzerinde 3 × 100 = **300 istek/saniye** demek.
+4. Ama veritabanı 250'de doluyor. Sistemin gerçek kapasitesi **250 istek/saniye**. Dördüncü bir uygulama sunucusu eklemek kapasiteyi hiç artırmaz.
+</Hesap>
+
+Bu yüzden ölçeklenebilir bir sistem tasarlamak, paylaşılan parçaları azaltmak ya da onları da büyütülebilir hale getirmek demektir. Bu rehberin büyük bir kısmı tam olarak bunu anlatıyor: veritabanını çoğaltmak ([4.3 Replikasyon](/veri-katmani/replikasyon/)), bölmek ([4.5 Partitioning ve sharding](/veri-katmani/partitioning-ve-sharding/)) ve ona hiç gitmemek ([3.4 Cache katmanları](/buyume/cache-katmanlari/)).
+
+<NedenOnemli>
+Ölçeklenebilirlik yalnızca sunucuyla ilgili değildir. Ekip büyüdükçe kodun da, operasyonun da büyüyebilmesi gerekir. Yüz sunucuyu tek tek elle güncellemek ya da on kişilik bir ekibin aynı dosyada çalışması da birer darboğazdır. Yine de bu rehberde çoğunlukla yük açısından konuşacağız.
+</NedenOnemli>
+
+<KendiniSina soru="Bir rapor sayfası gece, sistemde kimse yokken 12 saniyede açılıyor. Ekip iki sunucu daha eklemeyi öneriyor. Ne dersin?">
+Bu bir performans sorunu: sistem boşken de yavaş. Sunucu eklemek tek bir raporun hızını değiştirmez, çünkü o rapor yine tek bir sunucuda, aynı işi yaparak hazırlanır. Önce raporun neden 12 saniye sürdüğüne bakmak gerekir: yavaş bir sorgu, eksik bir indeks ya da gereksiz büyük bir veri okuma olabilir.
+</KendiniSina>
+
+<KendiniSina soru="Sunucu sayısını 4'ten 8'e çıkardın ama kapasite yalnızca yüzde 10 arttı. İlk nereye bakarsın?">
+Paylaşılan bir parçaya. Uygulama sunucuları ikiye katlanınca kapasitenin neredeyse hiç artmaması, darboğazın uygulama sunucularında olmadığını gösterir. En sık şüpheliler veritabanı, ortak bir cache ya da bütün sunucuların beklediği bir kilit ve dış servis.
+</KendiniSina>
+
+<KendiniSina soru="Dikey ölçekleme neden sonsuza kadar sürdürülemez?">
+Çünkü tek bir makinenin bir tavanı var: piyasada alabileceğin en büyük işlemci ve bellek bellidir. Ayrıca büyük makineler kapasitelerinden orantısız olarak pahalıdır ve ne kadar büyük olursa olsun tek bir makine çökünce bütün sistem durur.
+</KendiniSina>
+
+<Ozet>
+- **Performans sorunu:** tek bir kullanıcı için bile yavaş. **Ölçeklenebilirlik sorunu:** tek kullanıcı için hızlı, yük altında yavaş.
+- İkisinin çözümü farklıdır; önce sistemi boşken ölç.
+- Ölçeklenebilir sistem: kaynak ekledikçe kapasitesi o oranda artar.
+- **Dikey ölçekleme** makineyi büyütür, **yatay ölçekleme** makine ekler.
+- Kapasiteyi en dar parça belirler. Ölçeklemek, paylaşılan parçaları azaltmak ya da onları da büyütmektir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Performans ile ölçeklenebilirlik arasındaki fark nedir?"**
+
+"Performans sorunu varsa sistem tek bir kullanıcı için bile yavaştır; ölçeklenebilirlik sorunu varsa tek kullanıcı için hızlıdır ama yük artınca yavaşlar. Birincisinde işin kendisini, yani sorguyu ya da algoritmayı düzeltirim. İkincisinde kapasite eklerim ya da sistemin paylaşılan bir parçasını büyütülebilir hale getiririm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Sunucu ekledin ama kapasite artmadı. Ne yaparsın?"**
+
+"Bu, darboğazın eklediğim katmanda olmadığını gösterir. Her katmanı yük altında ölçerim: uygulama sunucularının işlemci kullanımı, veritabanının bağlantı sayısı ve sorgu süreleri, cache'in isabet oranı, dış servislerin yanıt süreleri. Genellikle bütün sunucuların paylaştığı bir parçada, çoğunlukla veritabanında bir doluluk görürüm. Çözüm o parçaya göre değişir: okumaları replikalara dağıtmak, cache eklemek ya da yazmaları bölmek."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemi ölçeklenebilir tasarladığını nasıl gösterirsin?"**
+
+"İddia etmek yerine ölçerim. Yük testinde sunucu sayısını artırırken kapasitenin nasıl değiştiğini çizerim; doğrusal artıştan saptığı nokta bana darboğazı gösterir. Tasarımda da paylaşılan durumu bilinçli olarak sınırlarım: uygulama sunucularını durumsuz tutarım, veriyi bölünebilir bir anahtarla tasarlarım ve her paylaşılan parça için 'bu on katına çıkınca ne olur?' sorusunu yanıtlarım. Hiçbir sistem sonsuza kadar doğrusal büyümez, ama nerede duracağını önceden bilmek gerekir."
+</Mulakat>
+
+<Gezinti ders="performans-ve-olcek" />

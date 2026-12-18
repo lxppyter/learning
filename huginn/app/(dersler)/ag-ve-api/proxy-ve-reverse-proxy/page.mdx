@@ -1,0 +1,137 @@
+export const metadata = {
+  title: "2.5 Proxy ve reverse proxy",
+  description: "İstemci adına çalışan proxy ile sunucu adına çalışan reverse proxy'nin farkı, reverse proxy'nin üstlendiği işler, gerçek istemci adresinin nasıl taşındığı ve bu ara katmanın bedeli.",
+};
+
+<Baslik
+  ders="proxy-ve-reverse-proxy"
+  lead="İstemci ile sunucu her zaman doğrudan konuşmaz; araya biri girebilir. Bu aracı kimin adına çalıştığına göre iki ayrı ad alır. Bu ders ikisini ayırıyor ve özellikle sunucuların önüne konan aracının neden neredeyse her sistemde bulunduğunu anlatıyor."
+/>
+
+<Senaryo>
+Fincan büyüdü, bir ofis tuttu. Ofisteki bilgisayarlar internete doğrudan çıkmıyor; bütün trafik şirketin bir sunucusundan geçiyor. Bu sunucu zararlı siteleri engelliyor ve sık indirilen dosyaları saklıyor.
+
+Öte yandan Fincan'ın kendi sunucuları da internete doğrudan açık değil. Kullanıcıların bütün istekleri önce bir sunucuya geliyor; o da isteği arkadaki uygulama sunucularından birine iletiyor.
+
+Ekipteki yeni stajyer sordu: "İkisine de proxy diyorsunuz. Aynı şey mi?" Değil. Biri ofisin adına konuşuyor, öteki Fincan'ın.
+</Senaryo>
+
+## Kimin adına?
+
+**Proxy** (ileri proxy, forward proxy) **istemcilerin** önünde durur ve onların adına internete çıkar. Dışarıdaki sunucu isteği ofisteki bilgisayardan değil, proxy'den geliyormuş gibi görür.
+
+**Reverse proxy** (ters proxy) **sunucuların** önünde durur ve onların adına istekleri karşılar. İstemci isteğin arkada hangi sunucuya gittiğini bilmez; yalnızca reverse proxy ile konuştuğunu sanır, aslında onunla konuşur.
+
+<Diyagram
+  baslik="İki aracı, iki taraf"
+  ipucu="biri istemcileri, öteki sunucuları temsil eder"
+  kutular={[
+    { id: "pc1", ad: "Çalışan 1", tur: "istemci", x: 0, y: 0 },
+    { id: "pc2", ad: "Çalışan 2", tur: "istemci", x: 0, y: 1 },
+    { id: "proxy", ad: "Proxy", alt: "ofis adına", tur: "sunucu", x: 1, y: 0.5 },
+    { id: "rp", ad: "Reverse proxy", alt: "Fincan adına", tur: "sunucu", x: 3, y: 0.5 },
+    { id: "s1", ad: "Uygulama 1", tur: "sunucu", x: 4, y: 0 },
+    { id: "s2", ad: "Uygulama 2", tur: "sunucu", x: 4, y: 1 },
+  ]}
+  oklar={[
+    { den: "pc1", e: "proxy" },
+    { den: "pc2", e: "proxy" },
+    { den: "proxy", e: "rp", etiket: "internet" },
+    { den: "rp", e: "s1" },
+    { den: "rp", e: "s2" },
+  ]}
+  gruplar={[
+    { ad: "ofis", kutular: ["pc1", "pc2", "proxy"] },
+    { ad: "Fincan veri merkezi", kutular: ["rp", "s1", "s2"] },
+  ]}
+  aciklama="Soldaki proxy ofisin adına dışarı çıkar: dışarıdaki sunucular çalışanları değil, proxy'yi görür. Sağdaki reverse proxy Fincan'ın adına istekleri karşılar: dışarıdaki istemciler uygulama sunucularını değil, reverse proxy'yi görür."
+/>
+
+<Zihin title="sekreter ve resepsiyon">
+İleri proxy, bir yöneticinin sekreterine benzer: yönetici dışarıyı aramak istediğinde sekreter arar, karşı taraf sekreterle konuşur. Hangi numaraların aranabileceğine de sekreter karar verir.
+
+Reverse proxy, bir otelin resepsiyonudur: misafir odalardaki görevlilerle doğrudan konuşmaz, her şeyi resepsiyona söyler. Resepsiyon işi doğru görevliye iletir. Misafir arkada kaç kişinin çalıştığını, kimin izinde olduğunu bilmez.
+</Zihin>
+
+## İleri proxy ne işe yarar?
+
+- **Erişim denetimi:** hangi sitelere çıkılabileceğine karar vermek.
+- **Önbellek:** aynı dosyayı yüz kişi indirecekse bir kez indirip saklamak.
+- **Kimliği gizlemek:** dışarıdaki sunucu istemcinin değil, proxy'nin adresini görür.
+- **Kayıt tutmak:** kimin nereye çıktığını tek bir yerde görmek.
+
+Sistem tasarımında ileri proxy daha az konuşulur; asıl yıldız reverse proxy'dir.
+
+## Reverse proxy ne işe yarar?
+
+Fincan'ın önündeki reverse proxy, uygulama sunucularının yapmak zorunda kalacağı birçok işi tek bir yerde toplar:
+
+- **TLS sonlandırma:** sertifika yalnızca burada durur ([2.4](/ag-ve-api/http-ve-tls/)).
+- **Yük dağıtma:** istekleri arkadaki sunuculara dağıtır ([3.2 Load balancer](/buyume/load-balancer/)).
+- **Yola göre yönlendirme:** `/api/...` isteklerini uygulama sunucularına, `/resimler/...` isteklerini başka bir servise gönderir.
+- **Sıkıştırma:** cevapları gzip ya da brotli ile sıkıştırır.
+- **Statik dosya ve önbellek:** sık istenen, değişmeyen cevapları kendisi verir; uygulamaya hiç uğramaz.
+- **Koruma:** arkadaki sunucuların adreslerini gizler, istek sınırlaması (rate limiting) uygular, kötü niyetli istekleri daha uygulamaya ulaşmadan durdurur.
+- **Tek kapı:** arkadaki sunucular değişse, çoğalsa ya da yeniden adlandırılsa bile dışarıya tek bir adres görünür.
+
+<Hesap title="Sıkıştırma ne kadar kazandırır?">
+1. Akış ekranı için dönen JSON cevabı ortalama **200 KB**. Metin olduğu için iyi sıkışır; sıkıştırılmış hali yaklaşık **30 KB**.
+2. Tepe yükte saniyede **2.000** akış isteği geliyor.
+3. Sıkıştırmasız: 2.000 × 200 KB = **400 MB/s** ≈ 3,2 Gbps.
+4. Sıkıştırmalı: 2.000 × 30 KB = **60 MB/s** ≈ 0,5 Gbps.
+5. Tek bir ayarla dışarı giden trafik yaklaşık **yedide bire** iner. Mobil kullanıcıların sayfası da daha hızlı açılır.
+</Hesap>
+
+<Takas title="Reverse proxy koymak mı, koymamak mı?">
+| | Reverse proxy ile | Doğrudan sunuculara |
+|---|---|---|
+| Kazanırsın | TLS, sıkıştırma, önbellek, sınırlama tek yerde; sunucular gizli; arkadaki düzen serbestçe değişir | Bir aracı daha az; biraz daha düşük gecikme |
+| Kaybedersin | Fazladan bir durak; yedekli kurulmazsa yeni bir tek hata noktası; bir yapılandırma daha | Her sunucu kendi TLS'ini, sınırlamasını ve güvenliğini yönetmek zorunda; sunucular doğrudan internete açık |
+| Ne zaman | Neredeyse her zaman; tek sunuculu bir sistemde bile | Çok küçük, iç ağda kalan araçlarda |
+</Takas>
+
+<Tuzak>
+**Gerçek istemci adresini kaybetmek.** Reverse proxy'nin arkasındaki uygulama, her isteğin aynı IP adresinden, yani proxy'den geldiğini görür. Kullanıcı başına sınırlama ya da kayıt tutma bozulur. Proxy, istemcinin gerçek adresini `X-Forwarded-For` gibi bir başlıkla iletir ve uygulama oradan okur.
+
+**O başlığa körü körüne güvenmek.** `X-Forwarded-For` başlığını istemcinin kendisi de gönderebilir. Uygulama bu başlığı yalnızca kendi proxy'sinden geldiğinde ciddiye almalı; yoksa herkes istediği adresten geliyormuş gibi görünebilir.
+</Tuzak>
+
+<KendiniSina soru="Bir şirket, çalışanlarının sosyal medya sitelerine girmesini engellemek istiyor. Hangisini kullanır?">
+İleri proxy. Çalışanların istekleri proxy üzerinden dışarı çıkar; proxy hangi sitelere izin verileceğine karar verir. Reverse proxy ise şirketin kendi sunucularının önünde durur ve dışarıdan gelen istekleri karşılar; çalışanların nereye gittiğiyle ilgilenmez.
+</KendiniSina>
+
+<KendiniSina soru="Fincan'ın uygulama sunucuları birden bire bütün isteklerin aynı IP adresinden geldiğini kaydetmeye başladı. Ne olmuş olabilir?">
+Önlerine bir reverse proxy konmuş ve uygulama istemci adresini doğrudan bağlantıdan okuyor. Bağlantı artık proxy'den geldiği için hep onun adresini görüyor. Uygulama gerçek adresi, proxy'nin eklediği `X-Forwarded-For` başlığından okumalı.
+</KendiniSina>
+
+<KendiniSina soru="Tek bir reverse proxy'nin arkasında on uygulama sunucusu var. Bu düzenin zayıf noktası nedir?">
+Reverse proxy'nin kendisi bir tek hata noktasıdır: o durursa on sunucu da ulaşılamaz olur ([1.6](/temeller/erisilebilirlik-ve-spof/)). Çözüm, en az iki reverse proxy çalıştırmak ve aralarında otomatik geçiş kurmaktır.
+</KendiniSina>
+
+<Ozet>
+- **Proxy** istemcilerin adına dışarı çıkar; **reverse proxy** sunucuların adına istekleri karşılar.
+- İleri proxy erişim denetimi, önbellek ve istemciyi gizlemek için kullanılır.
+- Reverse proxy TLS sonlandırma, yük dağıtma, yönlendirme, sıkıştırma, önbellek ve koruma işlerini tek yerde toplar.
+- Reverse proxy'nin arkasında gerçek istemci adresi `X-Forwarded-For` ile taşınır; bu başlığa yalnızca kendi proxy'nden geldiğinde güven.
+- Reverse proxy de yedekli kurulmazsa tek hata noktasıdır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Proxy ile reverse proxy arasındaki fark nedir?"**
+
+"Proxy istemcilerin önünde durur ve onların adına dışarıya istek gönderir; dışarıdaki sunucu proxy'yi görür. Reverse proxy sunucuların önünde durur ve dışarıdan gelen istekleri karşılayıp arkadaki sunuculara iletir; istemci arkadaki sunucuları görmez. Birincisi istemci tarafını, ikincisi sunucu tarafını temsil eder."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Reverse proxy'ye hangi işleri yüklersin?"**
+
+"Her sunucuda tekrar edilmesi gereken işleri: TLS sonlandırma, sıkıştırma, istek sınırlaması, statik dosyaların ve değişmeyen cevapların önbelleğe alınması, yola göre farklı servislere yönlendirme. Böylece uygulama sunucuları yalnızca iş mantığına odaklanır. Gerçek istemci adresini bir başlıkla iletirim ve uygulamanın bu başlığa yalnızca proxy'den geldiğinde güvenmesini sağlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Reverse proxy'ye ne kadar iş yüklemeli? Sınır nerede?"**
+
+"Reverse proxy her isteğin geçtiği yer olduğu için ona yüklenen her iş bütün trafiğe eklenir ve oradaki bir hata her şeyi etkiler. TLS, sıkıştırma, sınırlama ve basit yönlendirme gibi genel, durumsuz işleri orada tutarım. İş mantığını, kullanıcıya özel kararları ve veritabanına giden her şeyi uygulamada bırakırım. Proxy yapılandırmasını da kod gibi sürümlerim, değişiklikleri önce küçük bir trafik dilimiyle denerim ve proxy'leri yedekli çalıştırırım."
+</Mulakat>
+
+<Gezinti ders="proxy-ve-reverse-proxy" />

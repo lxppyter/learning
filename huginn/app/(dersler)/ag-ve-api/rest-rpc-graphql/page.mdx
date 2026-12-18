@@ -1,0 +1,160 @@
+export const metadata = {
+  title: "2.6 REST, RPC ve GraphQL",
+  description: "Bir API'yi tasarlamanın üç yolu: kaynak odaklı REST, işlem odaklı RPC ve gRPC, istemcinin ne istediğini kendisinin söylediği GraphQL; her birinin güçlü ve zayıf yanları ve ne zaman seçildiği.",
+};
+
+<Baslik
+  ders="rest-rpc-graphql"
+  lead="İki program HTTP üzerinden konuşmaya karar verdiğinde, sırada hangi dilde konuşacakları sorusu var. Bu ders üç yaygın yaklaşımı yan yana koyuyor: her şeyi bir kaynak olarak gören REST, her şeyi bir işlem olarak gören RPC ve istemcinin tam olarak ne istediğini yazdığı GraphQL."
+/>
+
+<Senaryo>
+Fincan'ın mobil uygulamasında bir kahvecinin sayfası açılınca üç şey görünüyor: kahvecinin bilgileri, son üç gönderisi ve her gönderinin yorum sayısı.
+
+Mobil ekip yakınıyor: "Bu sayfayı açmak için sunucuya yedi istek atıyoruz. Önce kahveci, sonra gönderileri, sonra her gönderi için yorumlar. Kötü bir mobil bağlantıda sayfa iki saniyede açılıyor."
+
+Web ekibi başka bir şeyden yakınıyor: "Kahveci isteği bize kırk alan dönüyor, biz üçünü kullanıyoruz."
+
+Arka uçtaki ödeme servisi ise saniyede binlerce kez sipariş servisini çağırıyor ve her çağrıda JSON'u yazıp okumak işlemcinin önemli bir kısmını yiyor.
+
+Üç ekip, aynı API'den üç farklı şey istiyor.
+</Senaryo>
+
+## REST: her şey bir kaynak
+
+**REST** (representational state transfer), API'yi **kaynaklar** etrafında kurar. Her kaynağın bir adresi vardır ve o kaynak üzerinde HTTP yöntemleriyle işlem yapılır:
+
+| İstek | Anlamı |
+|---|---|
+| `GET /kahveciler/42` | 42 numaralı kahveciyi getir |
+| `GET /kahveciler/42/gonderiler` | Onun gönderilerini getir |
+| `POST /kahveciler/42/gonderiler` | Ona yeni bir gönderi ekle |
+| `PATCH /gonderiler/7` | 7 numaralı gönderiyi değiştir |
+| `DELETE /gonderiler/7` | 7 numaralı gönderiyi sil |
+
+Adresler **isimdir**, fiiller HTTP yöntemlerindedir. REST, HTTP'nin kendi özelliklerini doğrudan kullanır: durum kodları, önbellek başlıkları, durumsuzluk. Bu yüzden anlaşılması kolaydır, her dilde kullanılabilir ve `GET` cevapları tarayıcılar, CDN'ler ve reverse proxy'ler tarafından kendiliğinden önbelleğe alınabilir.
+
+Zayıf yanları senaryoda göründü:
+
+- **Eksik getirme** (under-fetching): bir ekran için birden çok kaynağa ayrı ayrı istek atmak gerekir.
+- **Fazla getirme** (over-fetching): her kaynak bütün alanlarını döner, istemci kullanmasa bile.
+
+## RPC: her şey bir işlem
+
+**RPC** (remote procedure call), başka bir bilgisayardaki bir fonksiyonu, kendi programındaki bir fonksiyon gibi çağırmaktır: `siparisOlustur(kullanici, urunler)`. Adresler isim değil, **fiildir**.
+
+Bugün en yaygın RPC çerçevesi **gRPC**'dir:
+
+- Servisler ve mesajlar bir şema dosyasında tanımlanır; istemci ve sunucu kodu bu şemadan üretilir. Yanlış alan adı ya da tip derleme sırasında yakalanır.
+- Mesajlar JSON yerine **ikili** (binary) bir biçimde, Protocol Buffers ile kodlanır: daha küçük ve okuması daha hızlıdır.
+- HTTP/2 üzerinde çalışır; tek bağlantıda birçok çağrı ve iki yönlü akış destekler.
+
+Bedeli: tarayıcılar gRPC'yi doğrudan konuşamaz, mesajlar insan gözüyle okunamaz ve HTTP önbellekleri işe yaramaz. Bu yüzden gRPC çoğunlukla **servisler arası** iç iletişimde kullanılır; senaryodaki ödeme servisi gibi.
+
+## GraphQL: istemci ne istediğini söyler
+
+**GraphQL**'de tek bir adres vardır. İstemci ne istediğini bir sorgu olarak yazar ve sunucu tam olarak onu döner:
+
+```graphql
+{
+  kahveci(id: 42) {
+    ad
+    sehir
+    gonderiler(son: 3) {
+      foto
+      yorumSayisi
+    }
+  }
+}
+```
+
+Mobil ekibin yedi isteği tek isteğe iner; web ekibi de yalnızca istediği üç alanı alır.
+
+<Diyagram
+  baslik="Tek sorgu, birçok servis"
+  ipucu="birleştirme sunucu tarafında"
+  kutular={[
+    { id: "mobil", ad: "Mobil uygulama", tur: "istemci", x: 0, y: 1 },
+    { id: "gql", ad: "GraphQL katmanı", tur: "sunucu", x: 1, y: 1 },
+    { id: "kahveci", ad: "Kahveci servisi", tur: "sunucu", x: 3, y: 0 },
+    { id: "gonderi", ad: "Gönderi servisi", tur: "sunucu", x: 3, y: 1 },
+    { id: "yorum", ad: "Yorum servisi", tur: "sunucu", x: 3, y: 2 },
+  ]}
+  oklar={[
+    { den: "mobil", e: "gql", etiket: "1 istek" },
+    { den: "gql", e: "kahveci" },
+    { den: "gql", e: "gonderi" },
+    { den: "gql", e: "yorum" },
+  ]}
+  aciklama="İstemci yavaş mobil ağ üzerinden tek bir istek atar. Birden çok servise gitme işini, aynı veri merkezinde, çok daha kısa gidiş dönüşlerle GraphQL katmanı yapar."
+/>
+
+<Hesap title="Yedi istek mi, bir istek mi?">
+1. Mobil ağda bir gidiş dönüş **80 ms**. Veri merkezi içinde **0,5 ms**.
+2. REST: önce kahveci, sonra gönderiler, sonra yorumlar. Her adım bir öncekinin cevabını bekliyor: en az **3 tur** × 80 ms = **240 ms**, sunucu işi hariç.
+3. GraphQL: mobil ağda **1 tur** = 80 ms. İçeride üç servise gitmek 3 × 0,5 ms = **1,5 ms**.
+4. Toplam yaklaşık **82 ms**. Kazanç, yavaş ağdaki gidiş dönüşleri hızlı ağa taşımaktan geliyor.
+</Hesap>
+
+GraphQL'in de bedeli var:
+
+- **Önbellek zorlaşır.** Her şey aynı adrese, çoğunlukla `POST` ile gider; HTTP önbellekleri cevapları ayırt edemez.
+- **Sorgu maliyeti öngörülemez.** İstemci iç içe, çok pahalı bir sorgu yazabilir. Sunucunun sorgu derinliğini ve maliyetini sınırlaması gerekir.
+- **N+1 sorunu:** yüz gönderinin her biri için yorum sayısını ayrı ayrı sormak, sunucu tarafında yüz bir sorgu demektir. İstekleri toplu hale getiren bir katman gerekir.
+
+<Takas title="REST, gRPC, GraphQL">
+| | REST | gRPC | GraphQL |
+|---|---|---|---|
+| Odak | Kaynaklar | İşlemler | İstemcinin sorgusu |
+| Biçim | Genellikle JSON | İkili (Protocol Buffers) | JSON |
+| Önbellek | HTTP önbellekleriyle kolay | Yok | Zor |
+| Sözleşme | İsteğe bağlı (OpenAPI) | Zorunlu şema, üretilen kod | Zorunlu şema |
+| Güçlü yanı | Basit, her yerde çalışır | Hızlı, tipli, akış destekli | Esnek, az istek |
+| Tipik kullanım | Herkese açık API'ler | Servisler arası iç çağrılar | Birçok farklı ekranı olan istemciler |
+</Takas>
+
+<Tuzak>
+**REST adreslerine fiil koymak.** `POST /siparisOlustur`, `GET /kullaniciyiSil?id=5` gibi adresler REST değil, HTTP üzerinden yapılmış dağınık bir RPC'dir. REST'te `POST /siparisler` ve `DELETE /kullanicilar/5` yazılır.
+
+**Moda olduğu için GraphQL seçmek.** Birkaç basit ekranı olan bir uygulamada GraphQL'in getirdiği şema, sorgu sınırlama ve önbellek karmaşıklığı, çözdüğü sorundan büyük olabilir.
+</Tuzak>
+
+<KendiniSina soru="Herkese açık, başka şirketlerin de kullanacağı bir API yazıyorsun. Hangisiyle başlarsın?">
+Büyük olasılıkla REST ile. Her dilde ve her araçta kolayca kullanılır, HTTP önbelleklerinden yararlanır ve dışarıdaki geliştiricilerin öğrenmesi gereken yeni bir şey yoktur. gRPC tarayıcıdan doğrudan kullanılamaz; GraphQL ise sorgu maliyetini sınırlamak gibi ek işler getirir.
+</KendiniSina>
+
+<KendiniSina soru="İç ağda iki servis saniyede 50.000 kez birbirini çağırıyor ve JSON işlemek işlemcinin %30'unu yiyor. Ne önerirsin?">
+gRPC. İkili kodlama JSON'dan daha küçük ve daha hızlı işlenir, HTTP/2 bağlantıyı verimli kullanır ve iki servis aynı şemadan üretilen kodu kullandığı için tip hataları erkenden yakalanır. Servisler iç ağda olduğu için tarayıcı desteği ya da HTTP önbelleği gerekmez.
+</KendiniSina>
+
+<KendiniSina soru="GraphQL kullanan bir sunucuda, akış ekranı açıldığında veritabanına yüzlerce sorgu gidiyor. Neden olabilir?">
+N+1 sorunu. Sunucu önce gönderileri bir sorguyla getiriyor, sonra her gönderinin yorum sayısı için ayrı bir sorgu atıyor. Çözüm, aynı istek içindeki bu küçük sorguları bekletip tek bir toplu sorguda birleştiren bir katmandır.
+</KendiniSina>
+
+<Ozet>
+- **REST** kaynak odaklıdır: adresler isim, işlemler HTTP yöntemleri. Basittir ve HTTP önbelleklerinden yararlanır.
+- REST'in zayıf yanları **eksik getirme** (çok istek) ve **fazla getirme** (gereksiz alanlar).
+- **RPC / gRPC** işlem odaklıdır; şemalı, ikili ve hızlıdır. Servisler arası iletişimde güçlüdür.
+- **GraphQL** istemcinin tam olarak ne istediğini söylemesini sağlar; az istek, esnek ekranlar. Bedeli önbellek zorluğu, sorgu maliyeti ve N+1.
+- Bir sistemde üçü birlikte bulunabilir: dışarıya REST ya da GraphQL, içeride gRPC.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"REST nedir?"**
+
+"REST, bir API'yi kaynaklar etrafında tasarlama biçimidir. Her kaynağın bir adresi vardır, örneğin `/kahveciler/42`, ve o kaynak üzerinde HTTP yöntemleriyle işlem yapılır: okumak için GET, oluşturmak için POST, silmek için DELETE. Her istek tek başına anlaşılır, yani sunucu istemciyle ilgili bir durum tutmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"REST ile GraphQL arasında nasıl seçim yaparsın?"**
+
+"İstemci çeşitliliğine bakarım. Az sayıda, birbirine benzeyen istemci varsa REST basit ve yeterlidir; önbellek de kendiliğinden çalışır. Birçok farklı ekranı ve istemcisi olan, her ekranın farklı alan birleşimleri istediği bir üründe GraphQL istek sayısını ve gereksiz veriyi azaltır. GraphQL seçersem sorgu derinliğini ve maliyetini sınırlar, N+1 sorununa karşı toplu yükleme kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemin dış ve iç API'lerini nasıl ayırırsın?"**
+
+"Dışarıya açık API'yi istemcilerin ihtiyacına göre tasarlarım: genellikle REST, çok farklı ekranlar varsa GraphQL. Bu katman kimlik doğrulama, sınırlama ve sürümleme gibi işleri de üstlenir. İçerideki servisler arasında gRPC kullanırım: şema sözleşmeyi zorunlu kılar, ikili kodlama verimlidir ve zaman aşımı ile iptal gibi bilgiler çağrı zinciri boyunca taşınabilir. İki katmanı ayırmak, iç servisleri değiştirirken dış istemcileri kırmamamı sağlar."
+</Mulakat>
+
+<Gezinti ders="rest-rpc-graphql" />

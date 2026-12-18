@@ -1,0 +1,159 @@
+export const metadata = {
+  title: "2.8 API tasarımı: idempotency, sayfalama, sürümleme",
+  description: "Tekrarlanan isteklerin iki kez işlenmemesi için idempotency anahtarı, offset ve cursor ile sayfalama, eski istemcileri kırmadan API'yi değiştirmek için sürümleme.",
+};
+
+<Baslik
+  ders="api-tasarimi"
+  lead="Bir API'nin çalışması yetmez; kötü bir ağda, çok büyük bir listede ve yıllar içinde değişirken de doğru çalışması gerekir. Bu ders bu üç durumun her biri için bir tasarım aracı anlatıyor: idempotency, sayfalama ve sürümleme."
+/>
+
+<Senaryo>
+Fincan'ın destek ekibine aynı hafta üç şikâyet geldi.
+
+**Birincisi:** "Metroda sipariş verdim. Ekran dondu, tekrar bastım. Hesabımdan iki kez para çekildi, iki kahve hazırlandı."
+
+**İkincisi:** "Akışta aşağı kaydırırken bazı gönderileri iki kez görüyorum, bazılarını hiç göremiyorum."
+
+**Üçüncüsü:** "Uygulamayı güncellemedim, dün akşamdan beri kahveci sayfaları açılmıyor." Bir gün önce arka uç ekibi, bir alanın adını `sehir`den `konum` olarak değiştirmişti.
+
+Üç şikâyetin de kodda bir hatayla ilgisi yoktu. Üçü de API'nin tasarımıyla ilgiliydi.
+</Senaryo>
+
+## Idempotency: aynı isteği iki kez işlememek
+
+Metrodaki kullanıcının başına geleni adım adım düşünelim. Uygulama `POST /siparisler` isteğini gönderdi. Sunucu siparişi oluşturdu, ödemeyi aldı ve cevap verdi. Ama cevap, tünele giren trende kayboldu. Uygulama cevabı alamadığı için isteğin başarısız olduğunu düşündü; kullanıcı da tekrar bastı.
+
+İstemci açısından "cevap gelmedi" iki anlama gelebilir: istek sunucuya **hiç ulaşmadı**, ya da ulaştı, işlendi ve **cevap yolda kayboldu**. İstemci hangisinin olduğunu bilemez. Güvenli olan tek davranış yeniden denemektir. Öyleyse sunucu, aynı isteğin ikinci kez gelmesine hazır olmalıdır.
+
+[2.4](/ag-ve-api/http-ve-tls/)'te gördüğümüz gibi `GET`, `PUT` ve `DELETE` doğası gereği idempotenttir. `POST` değildir. Bir `POST` isteğini idempotent yapmanın yolu bir **idempotency anahtarıdır**:
+
+1. İstemci her **yeni sipariş denemesi** için rastgele bir anahtar üretir (örneğin bir UUID) ve isteğe ekler: `Idempotency-Key: 7c9e...`.
+2. Aynı siparişi yeniden denerken **aynı anahtarı** kullanır.
+3. Sunucu anahtarı ilk gördüğünde siparişi işler ve sonucu anahtarla birlikte kaydeder.
+4. Aynı anahtar yeniden gelirse işlemi tekrarlamaz, kaydettiği sonucu döner.
+
+<Diyagram
+  baslik="Idempotency anahtarı"
+  ipucu="ikinci istek aynı cevabı alır"
+  kutular={[
+    { id: "mobil", ad: "Mobil uygulama", alt: "anahtar: 7c9e", tur: "istemci", x: 0, y: 0 },
+    { id: "api", ad: "Sipariş API'si", tur: "sunucu", x: 1, y: 0 },
+    { id: "anahtar", ad: "Anahtar kayıtları", alt: "7c9e → sipariş 812", tur: "veri", x: 2, y: 1 },
+    { id: "siparis", ad: "Siparişler", tur: "veri", x: 2, y: 0 },
+  ]}
+  oklar={[
+    { den: "mobil", e: "api", etiket: "POST + anahtar", cift: true },
+    { den: "api", e: "anahtar", etiket: "gördüm mü?" },
+    { den: "api", e: "siparis", etiket: "yalnızca ilk kez" },
+  ]}
+  aciklama="Sunucu önce anahtara bakar. Daha önce görmediyse siparişi oluşturur ve sonucu anahtarla birlikte kaydeder. Gördüyse siparişe dokunmadan eski sonucu döner."
+/>
+
+İki ayrıntı önemli:
+
+- **Anahtarı istemci üretir.** Sunucu üretseydi, cevap kaybolduğunda istemci anahtarı da öğrenemezdi.
+- **Aynı anda gelen iki istek.** İkisi de "anahtarı görmedim" deyip iki sipariş oluşturabilir. Anahtar sütununa veritabanında **benzersizlik kısıtı** konur; ikinci kayıt başarısız olur ve o istek ilkinin sonucunu bekler.
+
+Kayıtlar sonsuza kadar tutulmaz; yeniden denemelerin makul süresi geçince (örneğin 24 saat) silinebilir.
+
+## Sayfalama: büyük listeyi parça parça vermek
+
+Bir kahvecinin on bin gönderisi olabilir. Hepsini tek cevapta göndermek hem sunucuyu hem ağı hem de telefonu boğar. Liste **sayfalar** halinde verilir. İki yaygın yöntem var.
+
+**Offset sayfalama:** "İlk 20'yi atla, sonraki 20'yi ver."
+
+```
+GET /gonderiler?offset=40&limit=20
+```
+
+**Cursor sayfalama:** "Son gördüğüm gönderi şuydu, ondan sonraki 20'yi ver." Cursor, son öğenin sıralama değerini (örneğin tarih ve kimlik) taşıyan bir işarettir.
+
+```
+GET /gonderiler?sonra=2026-12-18T09:14:03Z_812&limit=20
+```
+
+Akıştaki ikinci şikâyetin sebebi offset'ti. Kullanıcı ilk 20 gönderiyi gördü; bu sırada en üste 3 yeni gönderi eklendi. "20'yi atla, sonraki 20'yi ver" dediğinde, liste 3 kaydığı için az önce gördüğü 3 gönderiyi yeniden gördü. Gönderiler silinseydi bu kez bazılarını hiç göremeyecekti. Cursor bu sorunu yaşamaz: "şu gönderiden sonrası" sorusu, listenin başına ne eklenirse eklensin aynı cevabı verir.
+
+<Hesap title="Derin sayfanın maliyeti">
+1. Kullanıcı akışta çok aşağı indi: `offset=100000&limit=20`.
+2. Veritabanı 100.000 satırı atlamak için onları da **okumak** zorunda: toplam **100.020** satır okur, 20'sini döner.
+3. Cursor ile sorgu "şu değerden büyük ilk 20" olur. Sıralama sütununda bir indeks varsa veritabanı doğrudan o noktaya gider ve yaklaşık **20** satır okur.
+4. Sayfa derinleştikçe offset yavaşlar, cursor yavaşlamaz.
+</Hesap>
+
+<Takas title="Offset mi, cursor mu?">
+| | Offset | Cursor |
+|---|---|---|
+| Kazanırsın | Basit; istediğin sayfaya atlayabilirsin ("5. sayfa"); toplam sayfa sayısı gösterilebilir | Liste değişse de kayma yok; derin sayfalarda da hızlı |
+| Kaybedersin | Liste değişirken tekrar ve atlama; derin sayfalarda yavaşlık | Belirli bir sayfaya atlanamaz; yalnızca ileri ve geri gidilir |
+| Uygun yer | Az değişen, küçük listeler; yönetim panelleri | Sonsuz kaydırma, akışlar, büyük ve sık değişen listeler |
+</Takas>
+
+## Sürümleme: eski istemcileri kırmamak
+
+Web sitesi güncellenince herkes yeni sürümü görür. Mobil uygulama öyle değildir: kullanıcıların bir kısmı aylarca, hatta yıllarca güncelleme yapmaz. Arka uçtaki her değişiklik, piyasada hâlâ çalışan **eski uygulamalarla** da uyumlu olmalıdır.
+
+Değişiklikleri iki gruba ayırmak gerekir:
+
+| Güvenli değişiklikler | Kıran değişiklikler |
+|---|---|
+| Yeni bir alan eklemek | Bir alanı silmek |
+| Yeni bir adres eklemek | Bir alanın adını değiştirmek |
+| Zorunlu olmayan yeni bir parametre eklemek | Bir alanın tipini değiştirmek (sayıyı metin yapmak) |
+| | Bir alanın anlamını değiştirmek (fiyatı kuruştan liraya çevirmek) |
+| | Yeni bir zorunlu parametre eklemek |
+
+Üçüncü şikâyetin sebebi `sehir` alanını `konum` yapmaktı: kıran bir değişiklik. Doğrusu şuydu:
+
+1. Yeni alanı **ekle**: cevapta hem `sehir` hem `konum` bulunsun.
+2. Yeni uygulama sürümü `konum`u kullansın.
+3. Eski sürümlerin kullanımını izle. Kullanım yeterince azalınca `sehir`i kaldır.
+
+Kıran bir değişiklik kaçınılmazsa API'nin **yeni bir sürümü** çıkarılır. En yaygın yol sürümü adrese yazmaktır: `/v1/kahveciler`, `/v2/kahveciler`. Bir başlıkla da belirtilebilir. Hangisi seçilirse seçilsin kural aynıdır: eski sürüm, onu kullanan istemciler kayboluncaya kadar çalışmaya devam eder ve kaldırılacağı önceden duyurulur.
+
+<Tuzak>
+**Yeniden denemeyi idempotency olmadan eklemek.** İstemciye "başarısız olursa tekrar dene" kodunu eklemek, idempotent olmayan bir uçta yinelenen siparişler, çift ödemeler ve çift e-postalar demektir.
+
+**"Kimse bu alanı kullanmıyor" varsayımı.** Bir alanı silmeden önce gerçekten kullanılıp kullanılmadığını ölçmek gerekir. Eski bir uygulama sürümü, bir ortak firma ya da unutulmuş bir iç araç onu hâlâ okuyor olabilir.
+</Tuzak>
+
+<KendiniSina soru="İstemci bir POST isteğine zaman aşımı aldı. Sipariş oluştu mu, oluşmadı mı?">
+Bilinemez. İstek sunucuya ulaşmamış olabilir; ulaşıp işlenmiş ve cevabı kaybolmuş da olabilir. Bu yüzden istemci aynı idempotency anahtarıyla yeniden denemelidir. Sipariş oluşmuşsa sunucu kayıtlı sonucu döner; oluşmamışsa şimdi oluşturur. İki durumda da tek bir sipariş olur.
+</KendiniSina>
+
+<KendiniSina soru="Bir yönetim panelinde müşteri listesi var, kullanıcılar 'Sayfa 7'ye gitmek istiyor. Liste günde birkaç kez değişiyor. Hangi sayfalamayı seçersin?">
+Offset. Kullanıcıların belirli bir sayfaya atlaması gerekiyor; cursor bunu sağlamaz. Liste nadiren değiştiği için kayma sorunu önemsiz, panel de az sayıda kişi tarafından kullanıldığı için derin sayfa maliyeti kabul edilebilir.
+</KendiniSina>
+
+<KendiniSina soru="Ürün fiyatı alanı şu an kuruş olarak (4500) dönüyor. Ekip lira olarak (45,00) dönmesini istiyor. Bunu nasıl yaparsın?">
+Mevcut alanın anlamını değiştirmek kıran bir değişikliktir: eski uygulamalar 45'i kuruş sanıp 0,45 lira gösterir. Bunun yerine yeni bir alan eklenir (örneğin `fiyatTL`), yeni uygulamalar onu kullanır, eski alan bir süre daha aynı anlamıyla kalır ve kullanımı bitince kaldırılır.
+</KendiniSina>
+
+<Ozet>
+- Ağda "cevap gelmedi", isteğin işlenip işlenmediğini söylemez; istemci yeniden denemeli, sunucu buna hazır olmalı.
+- **Idempotency anahtarı:** istemci üretir, yeniden denemede aynısını gönderir; sunucu sonucu anahtarla saklar ve tekrarda onu döner. Aynı anda gelen kopyalara karşı benzersizlik kısıtı konur.
+- **Offset** sayfalama basittir ama liste değişirken kayar ve derin sayfalarda yavaşlar; **cursor** sayfalama kaymaz ve hızlı kalır.
+- Alan eklemek güvenlidir; silmek, yeniden adlandırmak ve anlamını değiştirmek kırar.
+- Kıran değişiklik gerekiyorsa yeni bir **sürüm** çıkarılır; eski sürüm istemcileri kaybolana kadar çalışır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Idempotent bir işlem ne demektir?"**
+
+"Bir kez yapmakla birden çok kez yapmanın aynı sonucu verdiği işlemdir. Bir kaydı silmek idempotenttir: ikinci silme bir şey değiştirmez. Sipariş oluşturmak değildir: iki kez yaparsan iki sipariş olur. Ağ hatalarında istekler yeniden denendiği için, para ya da sipariş gibi işlemlerin idempotent hale getirilmesi gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Sonsuz kaydırmalı bir akış için sayfalamayı nasıl tasarlarsın?"**
+
+"Cursor sayfalama kullanırım. Cursor, son görülen öğenin sıralama değerlerini, örneğin oluşturulma zamanını ve eşitlikleri ayırmak için kimliğini taşır. Sorgu 'bu değerlerden küçük ilk N kayıt' olur ve bu sütunlar üzerinde bir indeks bulunur. Böylece akışın başına yeni gönderiler eklense de kullanıcı tekrar ya da atlama görmez, derin sayfalar da yavaşlamaz. Cursor'ı istemciye anlamını bilmesi gerekmeyen kapalı bir değer olarak veririm, böylece içeriğini sonradan değiştirebilirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir ödeme API'sinde idempotency'yi uçtan uca nasıl sağlarsın?"**
+
+"İstemci her ödeme denemesi için bir anahtar üretir ve bütün yeniden denemelerde onu kullanır. Sunucu anahtarı, isteğin özetiyle birlikte benzersizlik kısıtı olan bir tabloya, ödeme kaydıyla aynı işlem içinde yazar; böylece 'ödeme yapıldı ama anahtar kaydedilmedi' durumu oluşmaz. Aynı anahtar farklı bir istek gövdesiyle gelirse hata dönerim. Dış ödeme sağlayıcısına giden çağrıya da kendi anahtarımı geçiririm, çünkü o çağrı da yeniden denenebilir. Son olarak, anahtarın ne kadar saklanacağını yeniden deneme süresinden uzun tutarım."
+</Mulakat>
+
+<Gezinti ders="api-tasarimi" />

@@ -1,0 +1,162 @@
+export const metadata = {
+  title: "1.3 Gecikme, throughput ve bant genişliği",
+  description: "Gecikme, throughput ve bant genişliğinin farkı, ortalamanın neden yanılttığı, yüzdelikler (p50, p95, p99) ve aynı anda kaç isteğin içeride olduğunu veren Little yasası.",
+};
+
+<Baslik
+  ders="gecikme-ve-throughput"
+  lead="Bir sistemin hızını anlatmak için üç sözcük kullanılır ve sık sık birbirine karıştırılır. Bu ders üçünü ayırıyor, ortalama yanıt süresinin neden yanılttığını gösteriyor ve bu sayılardan sistemin içinde aynı anda kaç istek olduğunu hesaplamayı öğretiyor."
+/>
+
+<Senaryo>
+Ayşe'nin sitesi artık üç sunucuda çalışıyor. Barındırma firmasının paneli güzel bir sayı gösteriyor: **ortalama yanıt süresi 150 milisaniye.** Göz açıp kapayıncaya kadar.
+
+Ama müşterilerden yine şikâyet geliyor. "Sipariş ver tuşuna bastım, sayfa iki saniye dondu." Bir değil, birkaç kişi aynı şeyi söylüyor.
+
+Panel 150 milisaniye diyor, müşteriler iki saniye diyor. Hangisi yalan söylüyor?
+</Senaryo>
+
+## Üç ayrı sayı
+
+**Gecikme** (latency): tek bir isteğin baştan sona ne kadar sürdüğü. Müşteri tuşa bastı, sayfa açıldı: arada geçen süre. Birimi zamandır: milisaniye, saniye.
+
+**Throughput**: sistemin birim zamanda tamamladığı iş miktarı. "Saniyede 300 sipariş" ya da "saniyede 40 megabayt". Birimi iş / zamandır.
+
+**Bant genişliği** (bandwidth): bir bağlantının birim zamanda taşıyabileceği **en fazla** veri. "1 gigabit/saniyelik bağlantı" gibi. Bu bir kapasitedir; o kadarını taşıyacağın anlamına gelmez.
+
+<Zihin title="otoyol">
+Bir şehirden diğerine giden bir otoyol düşün.
+
+- **Gecikme**, tek bir arabanın yolculuğunun ne kadar sürdüğüdür: 2 saat.
+- **Bant genişliği**, yolun kaç şeritli olduğudur: en fazla ne kadar araba aynı anda geçebilir.
+- **Throughput**, saatte gerçekten kaç arabanın karşı tarafa vardığıdır.
+
+Yolu dört şeritten sekiz şeride çıkarmak saatte varan araba sayısını artırabilir, ama tek bir arabanın yolculuğunu kısaltmaz. Yol boşken bir araba yine 2 saatte varır. Gecikme ve kapasite iki ayrı şeydir.
+</Zihin>
+
+İyi bir sistemden beklenen, **kabul edilebilir bir gecikmeyle olabildiğince yüksek throughput**'tur. Bu ikisi çoğu zaman birbirini çeker: sistemi doldurdukça throughput artar, ama bir noktadan sonra istekler sıraya girer ve gecikme hızla yükselir.
+
+<Tuzak>
+Bit ile baytı karıştırmak. Ağ hızları genellikle **bit** ile söylenir (1 Gbps = saniyede 1 gigabit), dosya ve depolama boyutları **bayt** ile (1 GB). Bir bayt 8 bittir. 1 Gbps'lik bir bağlantı saniyede en fazla 125 megabayt taşır, 1 gigabayt değil.
+</Tuzak>
+
+## Ortalama neden yalan söyler?
+
+Ayşe panelin arkasındaki ham ölçümlere baktı. Son 100 isteğin 95'i 50 milisaniyede bitmişti. Ama 5 istek, veritabanında bir kilidi beklediği için 2 saniye sürmüştü.
+
+<Hesap title="Ortalama ile müşterinin yaşadığı">
+1. 95 istek × 50 ms = **4.750 ms**
+2. 5 istek × 2.000 ms = **10.000 ms**
+3. Toplam 14.750 ms, 100 isteğe bölünce ortalama **147,5 ms**.
+4. Oysa hiçbir istek 147,5 ms sürmedi. Ya 50 ms sürdü ya 2 saniye.
+</Hesap>
+
+Ortalama iki farklı deneyimi karıştırıp hiç kimsenin yaşamadığı bir sayı üretti. Panel yalan söylemiyordu; yanlış soruyu yanıtlıyordu.
+
+Bu yüzden gecikme **yüzdeliklerle** (percentile) konuşulur:
+
+| Ölçü | Anlamı | Ayşe'nin sistemi |
+|---|---|---|
+| **p50** (medyan) | İsteklerin yarısı bundan hızlı | 50 ms |
+| **p95** | İsteklerin %95'i bundan hızlı | 50 ms |
+| **p99** | İsteklerin %99'u bundan hızlı | 2.000 ms |
+| En yavaş | Tek tek en kötü istek | 2.000 ms |
+
+p99'a bakınca sorun hemen görünüyor: her yüz müşteriden biri iki saniye bekliyor. Kahvecide günde binlerce sipariş verildiğini düşünürsen, bu her gün düzinelerce mutsuz müşteri demek.
+
+<NedenOnemli>
+Yavaş isteklere **kuyruk gecikmesi** (tail latency) denir ve göründüğünden önemlidir. Çoğu zaman en yavaş istekleri en değerli kullanıcılar yaşar: sepeti en dolu olan, en çok sipariş geçmişi olan, yani en çok verisi olan müşteriler.
+</NedenOnemli>
+
+### Bir sayfa, birçok istek
+
+Kuyruk gecikmesinin bir de çarpan etkisi var. Bir sayfayı açmak için arka planda tek bir istek değil, birkaç servise birden istek gidebilir: menü, sepet, öneriler, kampanyalar.
+
+<Diyagram
+  baslik="Bir sayfa, dört istek"
+  ipucu="en yavaşı bekler"
+  kutular={[
+    { id: "sayfa", ad: "Sipariş sayfası", tur: "sunucu", x: 0, y: 1 },
+    { id: "menu", ad: "Menü", alt: "p99: 1 sn", tur: "sunucu", x: 2, y: 0 },
+    { id: "sepet", ad: "Sepet", alt: "p99: 1 sn", tur: "sunucu", x: 2, y: 1 },
+    { id: "oneri", ad: "Öneriler", alt: "p99: 1 sn", tur: "sunucu", x: 2, y: 2 },
+    { id: "kampanya", ad: "Kampanyalar", alt: "p99: 1 sn", tur: "sunucu", x: 2, y: 3 },
+  ]}
+  oklar={[
+    { den: "sayfa", e: "menu" },
+    { den: "sayfa", e: "sepet" },
+    { den: "sayfa", e: "oneri" },
+    { den: "sayfa", e: "kampanya" },
+  ]}
+  aciklama="Sayfa, dört cevabın hepsi gelmeden açılamaz. Dördünden biri yavaşsa sayfa da yavaştır."
+/>
+
+Her servis yüz isteğin yalnızca birinde yavaşsa bile, dört servise birden giden bir sayfanın yavaş olma olasılığı daha yüksektir:
+
+<Hesap title="Dört servisten en az biri yavaş olursa">
+1. Bir servisin hızlı cevap verme olasılığı: **0,99**.
+2. Dördünün birden hızlı cevap verme olasılığı: 0,99 × 0,99 × 0,99 × 0,99 ≈ **0,96**.
+3. Yani sayfaların yaklaşık **%4'ü** yavaş açılır; tek bir servisin yavaşlık oranının dört katı.
+4. Servis sayısı 100 olsaydı: 0,99¹⁰⁰ ≈ 0,37. Sayfaların neredeyse **üçte ikisi** yavaş olurdu.
+</Hesap>
+
+Bu yüzden çok sayıda servisten oluşan sistemlerde tek tek servislerin p99'u, hatta p99,9'u titizlikle izlenir.
+
+## İçeride kaç istek var?
+
+Gecikme ile throughput arasında basit ama çok kullanışlı bir bağ var. Buna **Little yasası** denir:
+
+> İçerideki istek sayısı = throughput × gecikme
+
+Bir kahvecide saatte 60 müşteri geliyor ve her biri içeride ortalama 20 dakika (⅓ saat) kalıyorsa, içeride aynı anda ortalama 60 × ⅓ = **20 kişi** vardır. Masa sayısını buna göre ayarlarsın.
+
+Sistemlerde de aynısı geçerli:
+
+<Hesap title="Ayşe'nin sunucuları aynı anda kaç isteği taşıyor?">
+1. 1.1'de o akşamın tepe yükünü yaklaşık **85 istek/saniye** bulmuştuk.
+2. Bir isteğin ortalama gecikmesi **0,2 saniye** olsun.
+3. Aynı anda içeride olan istek sayısı: 85 × 0,2 = **17**.
+4. Gecikme veritabanı kilidi yüzünden 2 saniyeye çıkarsa: 85 × 2 = **170**. Aynı yükte, içerideki istek sayısı on katına çıkar.
+</Hesap>
+
+Son satır önemli. Gecikme arttığında sunucu aynı anda çok daha fazla isteği tutmak zorunda kalır: daha çok bağlantı, daha çok bellek, daha çok iş parçacığı. Bir yerde bu kaynaklar biter ve sistem tamamen kilitlenir. Yavaşlık, kendi başına bir çöküş sebebidir.
+
+<KendiniSina soru="Bir ekip 'Bağlantımızı 1 Gbps'den 10 Gbps'ye çıkardık, sayfalar artık on kat hızlı açılacak' diyor. Haklılar mı?">
+Büyük olasılıkla hayır. Bant genişliği bir kapasitedir; bağlantı zaten dolu değilse daha geniş bir yol tek bir sayfanın gecikmesini değiştirmez. Sayfanın açılma süresi çoğunlukla sunucudaki iş, veritabanı sorguları ve ağın gidiş dönüş süresinden oluşur. Bağlantı doluyduysa bant genişliği artırmak kuyrukta bekleyen trafiği azaltarak yardımcı olur, ama on kat hızlanma beklemek yanlış.
+</KendiniSina>
+
+<KendiniSina soru="Panel ortalama yanıt süresini 120 ms gösteriyor. Kullanıcıların iyi bir deneyim yaşadığını söyleyebilir misin?">
+Hayır. Ortalama, yavaş isteklerin sayısını ve süresini gizleyebilir. p95 ve p99 değerlerine bakmak gerekir. Ortalama 120 ms iken p99 3 saniye olabilir; bu da her yüz kullanıcıdan birinin üç saniye beklediği anlamına gelir.
+</KendiniSina>
+
+<KendiniSina soru="Bir servis saniyede 500 isteği, her biri 40 ms'de karşılıyor. Servis aynı anda ortalama kaç isteği işliyor?">
+Little yasasıyla: 500 × 0,04 = **20 istek**. Bu sayı, servisin kaç bağlantıya ya da iş parçacığına ihtiyaç duyacağını kabaca kestirmeye yarar.
+</KendiniSina>
+
+<Ozet>
+- **Gecikme:** tek bir isteğin süresi. **Throughput:** birim zamanda biten iş. **Bant genişliği:** bir bağlantının en fazla taşıyabileceği veri.
+- Hedef, kabul edilebilir gecikmeyle olabildiğince yüksek throughput'tur.
+- Ortalama yanıltır; gecikme **p50, p95, p99** ile ölçülür.
+- Bir sayfa birçok servisi bekliyorsa yavaş olma olasılığı katlanarak artar.
+- **Little yasası:** içerideki istek = throughput × gecikme. Gecikme artınca sistem aynı yükte çok daha fazla isteği taşımak zorunda kalır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Gecikme ile throughput arasındaki fark nedir?"**
+
+"Gecikme tek bir isteğin ne kadar sürdüğüdür, throughput ise birim zamanda kaç isteğin bittiğidir. Bir otoyol düşünürsek gecikme bir arabanın yolculuk süresi, throughput saatte karşıya geçen araba sayısıdır. Bant genişliği ise yolun şerit sayısı gibi, en fazla ne kadar trafik taşınabileceğini söyleyen bir kapasitedir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yanıt süresini neden ortalama yerine yüzdeliklerle izlersin?"**
+
+"Ortalama, hızlı isteklerin arasına karışan yavaş istekleri gizler. p50 tipik deneyimi, p95 ve p99 en kötü deneyimi yaşayan kullanıcıları gösterir. Bir sayfa birden çok servisi beklediğinde her servisin kuyruk gecikmesi sayfaya katlanarak yansır, bu yüzden servisler için hedefleri p99 üzerinden koyarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Sistem tepe yükte aniden kilitleniyor. Gecikme ile bunun ilişkisi ne olabilir?"**
+
+"Little yasasına göre içerideki istek sayısı throughput ile gecikmenin çarpımıdır. Bir bağımlılık yavaşlayınca gecikme artar, aynı yükte açık bağlantı ve iş parçacığı sayısı katlanır ve bir havuz dolunca yeni istekler de beklemeye başlar. Bu kendini besleyen bir döngüdür. Önlem olarak bağımlılıklara zaman aşımı koyarım, havuzları sınırlarım ve dolduklarında istekleri bekletmek yerine hızlıca reddederim. Böylece yavaşlık bütün sisteme yayılmaz."
+</Mulakat>
+
+<Gezinti ders="gecikme-ve-throughput" />

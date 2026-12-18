@@ -1,0 +1,185 @@
+export const metadata = {
+  title: "2.2 DNS",
+  description: "Bir alan adının IP adresine nasıl çevrildiği, çözümleme zinciri, kayıt türleri, TTL ve önbellek, taşımada TTL'in neden önceden düşürüldüğü, DNS ile trafik yönlendirme ve anycast.",
+};
+
+<Baslik
+  ders="dns"
+  lead="İnsanlar adları hatırlar, bilgisayarlar adresleri kullanır. DNS bu ikisi arasındaki çeviriyi yapan, dünyanın her yerine dağılmış dev bir rehberdir. Bu ders bir adın nasıl adrese dönüştüğünü ve bu çevirinin neden bazen saatlerce eski kalabildiğini anlatıyor."
+/>
+
+<Senaryo>
+Fincan yeni bir veri merkezine taşındı. Ekip gece yarısı yeni sunucuları açtı ve `fincan.app` adının yeni sunucuların adresini göstermesini sağladı. Testlerde her şey yolundaydı.
+
+Ertesi sabah destek ekibinin telefonu durmadı. Bazı kullanıcılar uygulamayı sorunsuz kullanıyordu, bazıları ise hâlâ eski veri merkezine gidiyordu. Eski sunucular kapatıldığı için onlara hiçbir şey açılmıyordu.
+
+Aynı ad, aynı anda, farklı kişilere farklı adresi gösteriyordu. Nasıl?
+</Senaryo>
+
+## Ad ve adres
+
+Bir önceki derste paketlerin IP adresleriyle yönlendirildiğini gördük. Ama kimse `185.12.64.7` yazarak bir siteye girmez; `fincan.app` yazar. **DNS** (domain name system), bir alan adını IP adresine çeviren sistemdir.
+
+DNS tek bir sunucu değildir. Dünyanın her yerine dağılmış, birbirine sorumluluk devreden binlerce sunucudan oluşan, hiyerarşik bir rehberdir. Bu yüzden hem çok büyük hem de çok dayanıklıdır.
+
+## Bir ad nasıl çözülür?
+
+Telefon `fincan.app` adresini ilk kez sorduğunda şu zincir işler:
+
+<Diyagram
+  baslik="Bir adın çözülmesi"
+  ipucu="her basamak bir sonrakini gösterir"
+  kutular={[
+    { id: "tel", ad: "Telefon", tur: "istemci", x: 0, y: 1 },
+    { id: "resolver", ad: "Çözümleyici", alt: "resolver", tur: "cache", x: 1, y: 1 },
+    { id: "kok", ad: "Kök sunucu", alt: ".", tur: "dis", x: 3, y: 0 },
+    { id: "tld", ad: "TLD sunucusu", alt: ".app", tur: "dis", x: 3, y: 1 },
+    { id: "yetkili", ad: "Yetkili sunucu", alt: "fincan.app", tur: "dis", x: 3, y: 2 },
+  ]}
+  oklar={[
+    { den: "tel", e: "resolver", etiket: "1", cift: true },
+    { den: "resolver", e: "kok", etiket: "2", cift: true },
+    { den: "resolver", e: "tld", etiket: "3", cift: true },
+    { den: "resolver", e: "yetkili", etiket: "4", cift: true },
+  ]}
+  aciklama="Telefon yalnızca çözümleyiciye sorar. Çözümleyici cevabı bilmiyorsa kökten başlayarak sorar ve her basamakta bir sonraki adresi öğrenir. Sonunda cevabı telefona verir ve bir süre aklında tutar."
+/>
+
+1. **Telefon** soruyu bir **çözümleyiciye** (resolver) sorar. Bu genellikle internet sağlayıcısının ya da herkese açık bir DNS hizmetinin sunucusudur.
+2. Çözümleyici cevabı bilmiyorsa bir **kök sunucuya** sorar. Kök sunucu `fincan.app`i bilmez, ama `.app` uzantısından kimin sorumlu olduğunu bilir.
+3. Çözümleyici **TLD sunucusuna** (top-level domain, `.app`) sorar. O da `fincan.app`in kendisini bilmez, ama bu adın **yetkili sunucusunu** bilir.
+4. Çözümleyici **yetkili sunucuya** sorar. Bu sunucu Fincan ekibinin yönettiği kayıtları tutar ve gerçek cevabı verir: `185.12.64.7`.
+
+Bu zincir kulağa uzun gelir, ama nadiren baştan sona işler. Çünkü her basamakta cevaplar **önbelleğe** alınır.
+
+## TTL: cevap ne kadar taze kalır?
+
+Her DNS cevabıyla birlikte bir **TTL** (time to live) gelir: bu cevabın saniye cinsinden ne kadar süre önbellekte tutulabileceği. TTL 3.600 ise çözümleyici bu cevabı bir saat boyunca kimseye sormadan kullanır. Telefonun işletim sistemi ve tarayıcı da kendi önbelleklerini tutar.
+
+Fincan'ın sabahki sorunu buydu. Eski kaydın TTL'i **86.400 saniye**, yani bir gündü. Gece yarısı kaydı değiştirdiklerinde, eski cevabı önbelleğine almış her çözümleyici onu bir güne kadar kullanmaya devam etti. Değişiklik dünyaya bir anda değil, önbellekler süresi doldukça yavaş yavaş yayıldı.
+
+<Takas title="Kısa TTL mi, uzun TTL mi?">
+| | Kısa TTL (örneğin 60–300 sn) | Uzun TTL (örneğin 1 gün) |
+|---|---|---|
+| Kazanırsın | Değişiklikler hızla yayılır; bir sunucu bozulunca trafiği çabuk başka yere çevirirsin | Çözümleme çoğu zaman önbellekten gelir; kullanıcı daha hızlı bağlanır; DNS sunucularına daha az yük düşer |
+| Kaybedersin | Daha sık sorgu, ilk bağlantılarda biraz daha gecikme | Değişiklik saatlerce, hatta bir gün boyunca herkese ulaşmaz |
+| Ne zaman | Adres sık değişiyorsa ya da hızlı yönlendirme gerekiyorsa | Adres yıllarca aynı kalacaksa |
+</Takas>
+
+<Hesap title="Taşımadan önce ne zaman hazırlanmalı?">
+1. Kaydın TTL'i şu an **86.400 sn** (1 gün).
+2. TTL'i bugün **300 sn**'ye düşürürsen, bu yeni değer ancak eski cevaplar önbellekten düştükçe, yani en geç **1 gün** sonra herkese ulaşır.
+3. Bu yüzden TTL'i taşımadan **en az 1 gün önce** düşürürsün.
+4. Taşıma anında adresi değiştirdiğinde, en eski önbellek bile en fazla **5 dakika** sonra yenilenir.
+5. Taşıma oturduktan sonra TTL'i yeniden yükseltirsin.
+</Hesap>
+
+<Tuzak>
+TTL'i taşıma anında düşürmek. Önbelleklerde duran eski cevaplar eski TTL ile, yani bir gün boyunca geçerli kalır; yeni TTL'in onlara hiçbir etkisi yoktur. TTL'i düşürmek ancak eski TTL kadar önceden yapıldığında işe yarar.
+
+Bir de eski sunucuları hemen kapatmak. Taşımadan sonra bir süre eski sunucular da çalışmaya devam etmeli; önbellekleri geç yenilenen kullanıcılar oraya gidecek.
+</Tuzak>
+
+## Kayıt türleri
+
+Yetkili sunucuda bir alan adı için farklı türde kayıtlar tutulur:
+
+| Tür | Ne söyler | Örnek |
+|---|---|---|
+| **A** | Adın IPv4 adresi | `fincan.app → 185.12.64.7` |
+| **AAAA** | Adın IPv6 adresi | `fincan.app → 2001:db8::7` |
+| **CNAME** | Bu ad başka bir adın takma adıdır | `www.fincan.app → fincan.app` |
+| **MX** | Bu alan adının e-postalarını kabul eden sunucu | `fincan.app → mail.fincan.app` |
+| **NS** | Bu alan adının yetkili DNS sunucuları | `fincan.app → ns1.saglayici.net` |
+| **TXT** | Serbest metin; çoğunlukla alan adının sahipliğini kanıtlamak için | `doğrulama kodu` |
+
+CNAME özellikle kullanışlıdır: `cdn.fincan.app` adını bir CDN sağlayıcısının verdiği uzun bir ada bağlarsın. Sağlayıcı arkadaki adresleri değiştirdiğinde senin hiçbir şey yapman gerekmez.
+
+## DNS ile yönlendirme
+
+DNS yalnızca bir adı bir adrese çevirmez; kime hangi adresi vereceğini de seçebilir. Yönetilen DNS hizmetlerinin çoğu bunu sunar:
+
+- **Ağırlıklı yönlendirme:** isteklerin %90'ını eski sunuculara, %10'unu yenilere gönder. Yeni bir sürümü küçük bir kitleyle denemek için kullanılır.
+- **Gecikmeye göre yönlendirme:** kullanıcıyı ona en hızlı cevap veren bölgeye gönder.
+- **Coğrafi yönlendirme:** Avrupa'dan gelenleri Avrupa'daki sunuculara gönder.
+- **Sağlık kontrolüyle yönlendirme:** bir bölge cevap vermiyorsa onun adresini vermeyi bırak.
+
+Hepsinin bir sınırı var: TTL. Bir bölge çöktüğünde DNS hemen başka adres vermeye başlar, ama önbellekte eski adresi tutan kullanıcılar TTL dolana kadar çökmüş bölgeye gitmeye devam eder. Bu yüzden hızlı geçiş gereken yerlerde DNS'in önüne ya da arkasına bir load balancer da konur.
+
+## Anycast: aynı adres, birçok yer
+
+Buraya kadar bir IP adresinin tek bir yeri gösterdiğini varsaydık. Ama kök sunucuları düşün: dünyanın her yerinden, her saniye milyonlarca soru alıyorlar. Hepsi tek bir binada dursa hem uzaktaki kullanıcılar yavaş cevap alır hem de o bina çökünce bütün internet ad çözemez hale gelir.
+
+Çözüm **anycast**'tir: **aynı IP adresi**, dünyanın farklı şehirlerindeki birçok sunucudan aynı anda duyurulur. İnternetin yönlendiricileri bir paketi o adrese götürürken **ağ açısından en yakın** olanı seçer. İzmir'den soran İstanbul'daki kopyaya, Berlin'den soran Frankfurt'taki kopyaya ulaşır. İkisi de aynı adrese sorduğunu sanır.
+
+<Diyagram
+  baslik="Anycast"
+  ipucu="tek adres, en yakın kopya"
+  kutular={[
+    { id: "izmir", ad: "Kullanıcı", alt: "İzmir", tur: "istemci", x: 0, y: 0 },
+    { id: "berlin", ad: "Kullanıcı", alt: "Berlin", tur: "istemci", x: 0, y: 1 },
+    { id: "ist", ad: "DNS sunucusu", alt: "İstanbul · 1.1.1.1", tur: "sunucu", x: 2, y: 0 },
+    { id: "fra", ad: "DNS sunucusu", alt: "Frankfurt · 1.1.1.1", tur: "sunucu", x: 2, y: 1 },
+  ]}
+  oklar={[
+    { den: "izmir", e: "ist", etiket: "1.1.1.1'e sor" },
+    { den: "berlin", e: "fra", etiket: "1.1.1.1'e sor" },
+  ]}
+  aciklama="İki kullanıcı da aynı adrese soruyor. Hangi kopyaya gideceklerine DNS değil, internetin yönlendiricileri karar veriyor: paket ağ açısından en yakın kopyaya ulaşıyor."
+/>
+
+DNS ile yönlendirmeden farkı, kararı **kimin** verdiğidir. DNS ile yönlendirmede DNS her kullanıcıya **farklı bir adres** verir ve bu cevap TTL boyunca önbellekte kalır. Anycast'te herkes **aynı adresi** kullanır; kararı ağ verir. Bir kopya çökerse yönlendiriciler birkaç saniye içinde trafiği bir sonraki en yakın kopyaya taşır. Önbellekte bekleyen eski bir cevap yoktur.
+
+Anycast'i kullanan üç tanıdık yer:
+
+- **DNS:** kök sunucular, `1.1.1.1` ve `8.8.8.8` gibi genel çözümleyiciler.
+- **CDN:** kullanıcı her zaman en yakın uç sunucuya gider ([3.7](/buyume/cdn/)).
+- **Saldırıya dayanmak:** bir sunucuya yönelik devasa bir sahte trafik dalgası dünyadaki onlarca kopyaya bölünür; tek bir yer boğulmaz ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+
+Bedeli de var: kullanıcıyla kopya arasındaki yol değişirse paketler bir anda başka bir kopyaya gitmeye başlayabilir. DNS'in tek soru tek cevaplık kısa konuşmaları için bu sorun değildir. Uzun süren bir bağlantıda ise karşıdaki sunucu konuşmanın ortasında değişmiş olur; bu yüzden uzun bağlantılar için anycast'in yanında ek önlemler alınır.
+
+<KendiniSina soru="Bir kullanıcı 'Bende site açılıyor, arkadaşımda açılmıyor' diyor. Az önce DNS kaydını değiştirdin. Ne oluyor olabilir?">
+İki kullanıcı farklı çözümleyiciler kullanıyor ve çözümleyicilerden biri eski cevabı hâlâ önbellekte tutuyor. Kaydın eski TTL'i dolana kadar o çözümleyiciyi kullanan herkes eski adrese gider. Yapılacak şey, eski adresteki sunucuları TTL süresi boyunca açık tutmaktır.
+</KendiniSina>
+
+<KendiniSina soru="Dünyanın 30 şehrinde kopyası olan bir DNS hizmetinin İstanbul kopyası çöktü. İstanbul'daki kullanıcılar ne yaşar?">
+Neredeyse hiçbir şey. Kopyalar anycast ile aynı adresi duyurduğu için İstanbul kopyası duyurmayı bırakınca yönlendiriciler paketleri bir sonraki en yakın kopyaya, örneğin Sofya'ya ya da Frankfurt'a götürür. Kullanıcılar birkaç milisaniye daha uzun bekler. Hiçbir ayarın değişmesi ya da bir TTL'in dolması gerekmez.
+</KendiniSina>
+
+<KendiniSina soru="Telefon her istekte kök sunucudan başlayarak mı sorar?">
+Hayır. Telefon yalnızca çözümleyiciye sorar ve cevabı TTL süresince kendi önbelleğinde tutar. Çözümleyici de çoğu cevabı önbellekten verir; `.app` gibi uzantıların sunucularını zaten bildiği için kök sunuculara çok nadiren gider.
+</KendiniSina>
+
+<KendiniSina soru="Neden `www.fincan.app` için CNAME, `fincan.app` için A kaydı kullanılır?">
+`fincan.app`in IP adresini doğrudan A kaydıyla verirsin. `www.fincan.app` ise ayrı bir sunucuya gitmiyor, aynı yere gidiyor; onu `fincan.app`e bir takma ad olarak bağlarsın. Böylece adres değiştiğinde yalnızca tek bir kaydı güncellemen yeterli olur.
+</KendiniSina>
+
+<Ozet>
+- DNS, alan adlarını IP adreslerine çeviren, dünyaya dağılmış hiyerarşik bir rehberdir.
+- Çözümleme zinciri: **çözümleyici → kök → TLD → yetkili sunucu.** Çoğu cevap önbellekten gelir.
+- **TTL**, bir cevabın ne kadar süre önbellekte tutulacağını söyler. Değişiklikler TTL kadar gecikmeyle yayılır.
+- Bir taşımada TTL'i eski TTL kadar **önceden** düşür, eski sunucuları bir süre açık tut.
+- Kayıt türleri: **A, AAAA, CNAME, MX, NS, TXT.**
+- DNS ağırlığa, gecikmeye, coğrafyaya ve sağlığa göre yönlendirme yapabilir, ama TTL bu geçişleri yavaşlatır.
+- **Anycast:** aynı IP adresi birçok yerden duyurulur, paket ağ açısından en yakın kopyaya gider. Bir kopya çökünce trafik kendiliğinden bir sonrakine geçer.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Tarayıcıya bir adres yazdığında DNS tarafında ne olur?"**
+
+"Tarayıcı önce kendi ve işletim sisteminin önbelleğine bakar. Cevap yoksa bir çözümleyiciye sorar. Çözümleyici de cevabı bilmiyorsa sırayla kök sunucuya, uzantının TLD sunucusuna ve sonunda alan adının yetkili sunucusuna sorar. Yetkili sunucu IP adresini verir, çözümleyici bunu TTL süresi boyunca önbelleğe alır ve tarayıcıya iletir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir servisi yeni bir IP adresine taşıyacaksın. DNS tarafında nasıl bir plan yaparsın?"**
+
+"Kaydın şu anki TTL'ine bakarım. Taşımadan en az o süre kadar önce TTL'i birkaç dakikaya düşürürüm. Taşıma günü yeni sunucuları hazırlayıp kaydı yeni adrese çeviririm, ama eski sunucuları bir süre daha açık tutarım ve oraya gelen trafiği izlerim. Trafik sıfıra inince eskileri kapatırım ve TTL'i yeniden yükseltirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir bölge çöktüğünde trafiği diğer bölgeye aktarmak için DNS'e güvenebilir misin?"**
+
+"Kısmen. Sağlık kontrollü DNS, bozuk bölgenin adresini vermeyi hızla bırakır, ama önbelleğinde eski cevabı tutan istemciler TTL dolana kadar oraya gitmeye devam eder. Bazı istemciler ve çözümleyiciler TTL'e tam uymaz, bu da süreyi uzatır. Bu yüzden DNS'i kaba yönlendirme için kullanırım ve TTL'i kısa tutarım; hızlı geçiş gereken yerde ise iki bölgeyi aynı adresten sunabilen bir küresel load balancer ya da anycast gibi bir katman eklerim. Geçişi de düzenli olarak denerim."
+</Mulakat>
+
+<Gezinti ders="dns" />
