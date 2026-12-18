@@ -52,7 +52,7 @@ export const ASAMALAR: Asama[] = [
   {
     slug: "ag-ve-api",
     baslik: "Ağ ve API",
-    ozet: "İsteğin yolculuğu: DNS'ten HTTP'ye, REST'ten WebSocket'e.",
+    ozet: "İsteğin yolculuğu: DNS, HTTP ve TLS, API stilleri, iyi API tasarımı ve özel ağlar.",
     dersler: [
       d("osi-ve-ip", "OSI modeli ve IP adresleri", J, "ASD", "BBG", "CNP"),
       d("dns", "DNS", J, "SDP", "BBG", "CFL"),
@@ -83,7 +83,7 @@ export const ASAMALAR: Asama[] = [
   {
     slug: "veri-katmani",
     baslik: "Veri katmanı",
-    ozet: "Veriyi saklamak, çoğaltmak ve bölmek.",
+    ozet: "Veriyi saklamak, indekslemek, çoğaltmak ve bölmek; doğru veritabanını seçmek.",
     dersler: [
       d("acid-ve-izolasyon", "ACID, işlemler ve izolasyon seviyeleri", M, "ASD", "BBG"),
       d("indeks-btree-lsm", "İndeks, B-Tree ve LSM-Tree", M, "ASD", "BBG"),
@@ -120,7 +120,7 @@ export const ASAMALAR: Asama[] = [
   {
     slug: "tasarim-yontemi",
     baslik: "Tasarım yöntemi ve ilk problemler",
-    ozet: "Bir tasarım sorusuna adım adım yaklaşmak ve ilk problemler.",
+    ozet: "Her tasarım sorusunda kullanılacak yedi adımlı yöntem ve onu uygulayan ilk dört problem.",
     dersler: [
       d("yontem", "Tasarım yöntemi", J, "SDP", "BBK", "SDH"),
       d("url-kisaltici", "URL kısaltıcı ve Pastebin", J, "SDP", "ASD", "EDU"),
@@ -151,7 +151,7 @@ export const ASAMALAR: Asama[] = [
   {
     slug: "dagitik-sistemler",
     baslik: "Dağıtık sistemlerin doğası",
-    ozet: "Tutarlılık, hata, consensus ve temel makaleler.",
+    ozet: "Tutarlılık, hata tespiti, consensus, dağıtık işlemler ve bunların arkasındaki sistemler.",
     dersler: [
       d("cap", "CAP", S, "SDP", "ASD"),
       d("tutarlilik-modelleri", "Tutarlılık modelleri ve linearizability", S, "SDP", "MIT"),

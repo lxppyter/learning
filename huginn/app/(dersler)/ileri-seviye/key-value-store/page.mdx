@@ -92,7 +92,7 @@ Depo değerin içine bakmaz; birleştirme kuralını (iki sepetin birleşimi) uy
 
 **Replikasyon:** bir anahtar, halkada saat yönünde ilk **N = 3** farklı fiziksel düğümde saklanır (tercih listesi). Liste, kopyaların farklı rack'lere ve mümkünse farklı veri merkezlerine düşeceği şekilde seçilir.
 
-**Koordinatör:** tercih listesinin ilk düğümü (ya da ilk sağlıklı düğümü) isteği yönetir. İstemci halka haritasını gossip'ten öğrenip doğrudan doğru düğüme gidebilir; ya da bir yük dengeleyiciye gider ve herhangi bir düğüm isteği doğru koordinatöre iletir.
+**Koordinatör:** tercih listesinin ilk düğümü (ya da ilk sağlıklı düğümü) isteği yönetir. İstemci halka haritasını gossip'ten öğrenip doğrudan doğru düğüme gidebilir; ya da bir load balancer'a gider ve herhangi bir düğüm isteği doğru koordinatöre iletir.
 
 **Tutarlılık:** her istek için **W** (yazma onayı) ve **R** (okuma cevabı) seçilir. **R + W > N** ise okuma ve yazma kümeleri kesişir ve okuma en son onaylanan yazmayı görür; daha düşük değerler erişilebilirliği ve hızı artırır ([4.3](/veri-katmani/replikasyon/)).
 
