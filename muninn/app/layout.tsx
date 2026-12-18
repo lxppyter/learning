@@ -16,7 +16,7 @@ const runic = Noto_Sans_Runic({ subsets: ["runic"], weight: "400", variable: "--
 const mono = JetBrains_Mono({ subsets: ["latin", "latin-ext"], variable: "--font-jetbrains" });
 
 export const metadata: Metadata = {
-  title: { default: "Muninn · PostgreSQL 19", template: "%s · Muninn" },
+  title: { default: "Muninn · Veritabanı Yönetimi", template: "%s · Muninn" },
   description:
     "PostgreSQL 19 resmi dokümanını görsellerle, senaryolarla ve gerçek sorgu çıktılarıyla anlatan Türkçe rehber.",
 };
