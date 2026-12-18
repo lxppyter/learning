@@ -88,6 +88,7 @@ export function Diyagram({
         {ipucu && <div className="font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase">{ingilizce(ipucu)}</div>}
       </div>
       <svg
+        data-pagefind-ignore
         role="img"
         aria-label={duz(baslik)}
         viewBox={`${-pay} ${-pay} ${y.genislik + 2 * pay} ${y.yukseklik + 2 * pay}`}

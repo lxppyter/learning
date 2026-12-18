@@ -13,6 +13,3 @@ npm-debug.log*
 
 # env files
 .env*
-
-# generated editor-assistant files
-AGENTS.md
