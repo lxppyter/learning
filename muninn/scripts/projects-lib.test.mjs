@@ -102,6 +102,17 @@ test("preflight explains a stopped Docker", () => {
   assert.doesNotThrow(() => preflight(() => {}));
 });
 
+test("preflight gives docker info a time limit", () => {
+  let options;
+  preflight((cmd, opts) => { options = opts; });
+  assert.ok(options?.timeout > 0 && options.timeout <= 30000);
+});
+
+test("preflight explains a Docker that does not answer", () => {
+  const err = Object.assign(new Error("spawnSync ETIMEDOUT"), { code: "ETIMEDOUT" });
+  assert.throws(() => preflight(() => { throw err; }), /Docker yanıt vermiyor/);
+});
+
 function shFiles(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap((n) => {

@@ -206,6 +206,25 @@ export function givenFiles(project: Project, index: number): string[] {
   return [...files].sort();
 }
 
+/**
+ * Every file a project page shows gets the id dosya-<yol>, so a page must not show
+ * the same file twice: Dosyalar shows the task's given files, Dosya shows one more.
+ */
+export function checkFileIds(pages: { page: string; source: string }[]): void {
+  const problems: string[] = [];
+  for (const { page, source } of pages) {
+    const shown: string[] = [];
+    for (const m of source.matchAll(/<Dosyalar\s+proje="([^"]+)"\s+gorev="([^"]+)"/g)) {
+      const { project, index } = findTask(m[1], m[2]);
+      shown.push(...givenFiles(project, index));
+    }
+    for (const m of source.matchAll(/<Dosya\s+proje="[^"]+"\s+yol="([^"]+)"/g)) shown.push(m[1]);
+    const twice = shown.filter((f, i) => shown.indexOf(f) !== i);
+    for (const f of new Set(twice)) problems.push(`${page}: ${f} iki kez gösteriliyor`);
+  }
+  if (problems.length) throw new Error(`Projeler kontrolü:\n${problems.join("\n")}`);
+}
+
 export function levelCounts(project: Project): Record<Level, number> {
   const counts: Record<Level, number> = { junior: 0, mid: 0, senior: 0 };
   for (const t of project.tasks) counts[t.level]++;

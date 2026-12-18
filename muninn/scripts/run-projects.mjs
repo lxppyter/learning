@@ -126,7 +126,7 @@ async function main() {
   }
 
   try {
-    preflight((cmd) => execSync(cmd, { stdio: "ignore" }));
+    preflight((cmd, opts) => execSync(cmd, { stdio: "ignore", ...opts }));
   } catch (e) {
     console.error(e.message);
     process.exit(1);

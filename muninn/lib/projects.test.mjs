@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PROJECTS, findTask, givenFiles, levelCounts, checkProjects, projectHref } from "./projects.ts";
+import { PROJECTS, findTask, givenFiles, levelCounts, checkProjects, checkFileIds, projectHref } from "./projects.ts";
 
 const atlas = () => PROJECTS.find((p) => p.slug === "atlas-commerce");
 const allPages = () => PROJECTS.flatMap((p) => p.tasks.map((t) => `${p.slug}/${t.slug}`));
@@ -66,4 +66,20 @@ test("findTask returns the task and its index", () => {
 test("projectHref builds trailing-slash paths", () => {
   assert.equal(projectHref("atlas-commerce"), "/projeler/atlas-commerce/");
   assert.equal(projectHref("atlas-commerce", "kurulum"), "/projeler/atlas-commerce/kurulum/");
+});
+
+test("checkFileIds passes when each file is shown once on a page", () => {
+  const source = '<Dosyalar proje="atlas-commerce" gorev="kurulum" />\n<Dosya proje="atlas-commerce" yol="baska.sql" />';
+  assert.doesNotThrow(() => checkFileIds([{ page: "atlas-commerce/kurulum", source }]));
+});
+
+test("checkFileIds reports a file shown twice by Dosya", () => {
+  const source = '<Dosya proje="upgrade-lab" yol="sql/a.sql" />\n<Dosya proje="upgrade-lab" yol="sql/a.sql" />';
+  assert.throws(() => checkFileIds([{ page: "upgrade-lab/kurulum", source }]), /upgrade-lab\/kurulum: sql\/a\.sql/);
+});
+
+test("checkFileIds reports a Dosya that repeats a file Dosyalar already shows", () => {
+  const given = givenFiles(atlas(), 1)[0];
+  const source = `<Dosyalar proje="atlas-commerce" gorev="${atlas().tasks[1].slug}" />\n<Dosya proje="atlas-commerce" yol="${given}" />`;
+  assert.throws(() => checkFileIds([{ page: "atlas-commerce/x", source }]), new RegExp(given.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });

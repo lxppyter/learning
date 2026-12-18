@@ -93,10 +93,12 @@ export function withSecrets(text, secrets) {
     .replace(/^REPL_PASSWORD=.*$/m, `REPL_PASSWORD=${secrets[1]}`);
 }
 
+/** Docker that does not answer would hang the runner, so docker info gets a time limit. */
 export function preflight(exec) {
   try {
-    exec("docker info");
-  } catch {
+    exec("docker info", { timeout: 20000 });
+  } catch (err) {
+    if (err?.code === "ETIMEDOUT") throw new Error("Docker yanıt vermiyor: Docker Desktop'ı yeniden başlat.");
     throw new Error("Docker Desktop çalışmıyor: önce Docker Desktop'ı aç.");
   }
 }

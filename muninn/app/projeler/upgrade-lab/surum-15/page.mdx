@@ -33,9 +33,7 @@ GiST, `inet` tipi için iki ayrı operatör sınıfı (opclass) tanır: PostgreS
 </Ipucu>
 
 <Cozum>
-<Dosya proje="upgrade-lab" yol="upgrade/Dockerfile" />
-
-PGDG deposunda her major sürüm ayrı bir bileşendir; satırın sonuna `15` de eklendi.
+Dockerfile'ın son hâli yukarıdaki [verilen dosyalarda](#dosya-upgrade/Dockerfile): PGDG deposunda her major sürüm ayrı bir bileşendir; `sed` satırında `16`'nın önüne `15` eklendi, `apt-get install` satırına da `postgresql-15`.
 
 <Adim proje="upgrade-lab" id="surum-15/imaj" title="İmajı yeniden derle" caption="Artık imajda üç sürüm var: eski kümeleri okumak için 15 ve 16, yeni küme için 19." />
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { readdirSync, statSync, existsSync } from "node:fs";
+import { readdirSync, statSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PROJECTS, checkProjects, levelCounts, projectHref } from "@/lib/projects";
+import { PROJECTS, checkFileIds, checkProjects, levelCounts, projectHref } from "@/lib/projects";
 import { LevelBadge } from "@/components/level-badge";
 import { ProjeIlerleme } from "@/components/project-nav";
 
@@ -23,8 +23,10 @@ function taskPagesOnDisk(): string[] {
 }
 
 export default function ProjectsPage() {
-  // Fails the build when a task has no page or a page has no task.
-  checkProjects(taskPagesOnDisk());
+  // Fails the build when a task has no page, a page has no task, or a page shows a file twice.
+  const pages = taskPagesOnDisk();
+  checkProjects(pages);
+  checkFileIds(pages.map((page) => ({ page, source: readFileSync(join(process.cwd(), "app", "projeler", page, "page.mdx"), "utf8") })));
   return (
     <div className="mx-auto max-w-5xl px-6 py-14 md:px-10 xl:px-12">
       <div className="font-mono text-[11px] tracking-[0.2em] text-signal uppercase">Projeler</div>
