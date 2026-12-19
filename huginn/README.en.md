@@ -1,29 +1,15 @@
 # Huginn
 
-A Turkish guide to system design, taught with scenarios, diagrams and step-by-step estimates.
-It moves through nine stages, from fundamentals to distributed systems and from building blocks
-to design problems; every lesson has a level (Junior, Mid, Senior). · [Türkçe](README.md)
+**EN** | [TR](README.md)
 
-Huginn is Odin's raven of thought in Norse mythology.
+Huginn is a Turkish guide that teaches system design from scratch. It moves from the fundamentals to distributed systems in nine stages and explains every topic with scenarios, diagrams and step-by-step estimates.
+
+*Huginn is Odin's raven of thought in Norse mythology.*
 
 **Site:** https://lxppyter.github.io/huginn/
 
-## Running
+![Home page](docs/screenshots/ana-sayfa.png)
 
-```
-npm install
-npm run dev
-```
+![Roadmap](docs/screenshots/yol-haritasi.png)
 
-The site opens at http://localhost:3000/huginn/.
-
-| Command | What it does |
-|---|---|
-| `npm run dev` | Development server |
-| `npm run build` | Builds the static site into `out/` |
-| `npm run lint` | ESLint |
-| `npm test` | Tests |
-
-## Stack
-
-Next.js 16 (static export), MDX, Tailwind CSS 4, TypeScript.
+![A lesson page](docs/screenshots/ders-sayfasi.png)
