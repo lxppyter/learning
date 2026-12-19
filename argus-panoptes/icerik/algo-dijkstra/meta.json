@@ -1,0 +1,49 @@
+{
+  "category": "Algoritma",
+  "level": "Senior",
+  "aliases": [
+    "en kısa yol"
+  ],
+  "complexity": {
+    "time": "O((V + E) log V)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 1971,
+      "title": "Find if Path Exists in Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-if-path-exists-in-graph/"
+    },
+    {
+      "id": 1791,
+      "title": "Find Center of Star Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-center-of-star-graph/"
+    },
+    {
+      "id": 743,
+      "title": "Network Delay Time",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/network-delay-time/"
+    },
+    {
+      "id": 1514,
+      "title": "Path with Maximum Probability",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/path-with-maximum-probability/"
+    },
+    {
+      "id": 847,
+      "title": "Shortest Path Visiting All Nodes",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/shortest-path-visiting-all-nodes/"
+    },
+    {
+      "id": 2642,
+      "title": "Design Graph With Shortest Path Calculator",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/design-graph-with-shortest-path-calculator/"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "category": "Veri yapısı",
+  "level": "Mid",
+  "aliases": [
+    "çift yönlü bağlı liste",
+    "çift bağlı liste"
+  ],
+  "complexity": {
+    "time": "Uçlarda ekleme ve silme O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 234,
+      "title": "Palindrome Linked List",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/palindrome-linked-list/"
+    },
+    {
+      "id": 706,
+      "title": "Design HashMap",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/design-hashmap/"
+    },
+    {
+      "id": 146,
+      "title": "LRU Cache",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/lru-cache/"
+    },
+    {
+      "id": 430,
+      "title": "Flatten Multilevel Doubly Linked List",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/flatten-a-multilevel-doubly-linked-list/"
+    },
+    {
+      "id": 460,
+      "title": "LFU Cache",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/lfu-cache/"
+    },
+    {
+      "id": 432,
+      "title": "All O`one Data Structure",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/all-oone-data-structure/"
+    }
+  ]
+}

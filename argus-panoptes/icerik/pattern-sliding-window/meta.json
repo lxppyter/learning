@@ -1,0 +1,49 @@
+{
+  "category": "Kalıp",
+  "level": "Mid",
+  "aliases": [
+    "kayan pencere"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(1) ya da O(k)"
+  },
+  "practice": [
+    {
+      "id": 643,
+      "title": "Maximum Average Subarray I",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/maximum-average-subarray-i/"
+    },
+    {
+      "id": 1984,
+      "title": "Minimum Difference Between Highest and Lowest of K Scores",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/minimum-difference-between-highest-and-lowest-of-k-scores/"
+    },
+    {
+      "id": 3,
+      "title": "Longest Substring Without Repeating Characters",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/longest-substring-without-repeating-characters/"
+    },
+    {
+      "id": 1004,
+      "title": "Max Consecutive Ones III",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/max-consecutive-ones-iii/"
+    },
+    {
+      "id": 76,
+      "title": "Minimum Window Substring",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimum-window-substring/"
+    },
+    {
+      "id": 239,
+      "title": "Sliding Window Maximum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sliding-window-maximum/"
+    }
+  ]
+}

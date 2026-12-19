@@ -1,0 +1,52 @@
+{
+  "category": "Veri yapısı",
+  "level": "Junior",
+  "aliases": [
+    "dizi",
+    "dinamik dizi",
+    "liste",
+    "vector"
+  ],
+  "complexity": {
+    "time": "Erişim O(1) · sona ekleme ort. O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 1,
+      "title": "Two Sum",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/two-sum/"
+    },
+    {
+      "id": 121,
+      "title": "Best Time to Buy and Sell Stock",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/best-time-to-buy-and-sell-stock/"
+    },
+    {
+      "id": 11,
+      "title": "Container With Most Water",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/container-with-most-water/"
+    },
+    {
+      "id": 53,
+      "title": "Maximum Subarray",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/maximum-subarray/"
+    },
+    {
+      "id": 41,
+      "title": "First Missing Positive",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/first-missing-positive/"
+    },
+    {
+      "id": 42,
+      "title": "Trapping Rain Water",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/trapping-rain-water/"
+    }
+  ]
+}

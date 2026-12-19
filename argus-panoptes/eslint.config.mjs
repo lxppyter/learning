@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Topic solutions are standalone programs, checked by scripts/kod-dogrula.mjs.
+    "icerik/**",
   ]),
 ]);
 

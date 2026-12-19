@@ -38,4 +38,7 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+# built from icerik/ by scripts/icerik-topla.mjs before dev and build
+/lib/content/topics.generated.json
 next-env.d.ts

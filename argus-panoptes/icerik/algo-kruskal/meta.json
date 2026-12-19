@@ -1,0 +1,51 @@
+{
+  "category": "Algoritma",
+  "level": "Senior",
+  "aliases": [
+    "en küçük kapsayan ağaç",
+    "minimum spanning tree",
+    "MST"
+  ],
+  "complexity": {
+    "time": "O(E log E)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 1971,
+      "title": "Find if Path Exists in Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-if-path-exists-in-graph/"
+    },
+    {
+      "id": 1791,
+      "title": "Find Center of Star Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-center-of-star-graph/"
+    },
+    {
+      "id": 1584,
+      "title": "Min Cost to Connect All Points",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/min-cost-to-connect-all-points/"
+    },
+    {
+      "id": 684,
+      "title": "Redundant Connection",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/redundant-connection/"
+    },
+    {
+      "id": 1697,
+      "title": "Checking Existence of Edge Length Limited Paths",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/checking-existence-of-edge-length-limited-paths/"
+    },
+    {
+      "id": 924,
+      "title": "Minimize Malware Spread",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimize-malware-spread/"
+    }
+  ]
+}

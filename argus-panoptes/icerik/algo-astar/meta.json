@@ -1,0 +1,51 @@
+{
+  "category": "Algoritma",
+  "level": "Senior",
+  "aliases": [
+    "A yıldız",
+    "en kısa yol",
+    "yol bulma"
+  ],
+  "complexity": {
+    "time": "En kötü O(E log V)",
+    "space": "O(V)"
+  },
+  "practice": [
+    {
+      "id": 821,
+      "title": "Shortest Distance to a Character",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/shortest-distance-to-a-character/"
+    },
+    {
+      "id": 994,
+      "title": "Rotting Oranges",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/rotting-oranges/"
+    },
+    {
+      "id": 1091,
+      "title": "Shortest Path in Binary Matrix",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/shortest-path-in-binary-matrix/"
+    },
+    {
+      "id": 752,
+      "title": "Open the Lock",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/open-the-lock/"
+    },
+    {
+      "id": 773,
+      "title": "Sliding Puzzle",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sliding-puzzle/"
+    },
+    {
+      "id": 1263,
+      "title": "Minimum Moves to Move a Box to Their Target Location",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimum-moves-to-move-a-box-to-their-target-location/"
+    }
+  ]
+}

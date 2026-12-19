@@ -1,16 +1,6 @@
-"use client";
-
-import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useExplanation } from "@/context/explanation-context";
-import { Switch } from "@/components/ui/switch";
-import { Button } from "@/components/ui/button";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card";
+import { BookMarked, Github, Menu } from "lucide-react";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,219 +8,85 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu";
-import { BookMarked, Menu, Github, Languages } from "lucide-react";
+
+const PLANS = [
+  { href: "https://leetcode.com/studyplan/leetcode-75/", label: "LeetCode 75" },
+  { href: "https://leetcode.com/studyplan/top-interview-150/", label: "Top Interview 150" },
+  { href: "https://leetcode.com/studyplan/top-100-liked/", label: "Top 100 Liked" },
+];
+
+function Eye() {
+  return (
+    <svg viewBox="0 0 64 64" className="h-7 w-7" aria-hidden>
+      <path d="M6 32C14 19 22 13 32 13s18 6 26 19C50 45 42 51 32 51S14 45 6 32Z" fill="none" stroke="#d8a37b" strokeWidth="4.5" />
+      <circle cx="32" cy="32" r="9" fill="#d8a37b" />
+      <circle cx="32" cy="32" r="3.5" fill="#160a13" />
+    </svg>
+  );
+}
 
 export function Navbar() {
-  const { mode, toggleMode, domain, setDomain, language, setLanguage } =
-    useExplanation();
-  const pathname = usePathname();
-  const router = useRouter();
-
-  const handleDomainChange = (newDomain: "DSA") => {
-    setDomain(newDomain);
-    if (pathname !== "/") {
-      router.push("/");
-    }
-  };
-
   return (
-    <nav className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50">
-      <div className="container mx-auto px-4 flex h-16 items-center justify-between relative">
-        {/* Left: Logo & Toggle */}
-        <div className="flex items-center gap-2 sm:gap-6">
-          <Link href="/" className="flex items-center space-x-2">
-            <span className="text-xl sm:text-2xl font-bold font-heading bg-gradient-to-r from-indigo-500 to-purple-600 bg-clip-text text-transparent truncate max-w-[100px] sm:max-w-none">
-              Argus Panoptes
-            </span>
-          </Link>
-        </div>
+    <nav className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur">
+      <div className="mx-auto max-w-6xl px-5 flex h-16 items-center justify-between">
+        <Link href="/" className="flex items-center gap-2.5">
+          <Eye />
+          <span className="font-heading text-lg sm:text-xl font-semibold tracking-tight">Argus Panoptes</span>
+        </Link>
 
-        {/* Center: Navigation Links - Desktop Only */}
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden lg:flex items-center gap-6">
-          <HoverCard openDelay={200}>
+        <div className="hidden md:flex items-center gap-6 text-sm">
+          <Link href="/#konular" className="text-muted-foreground hover:text-foreground">
+            Konular
+          </Link>
+          <HoverCard openDelay={150}>
             <HoverCardTrigger asChild>
-              <Button
-                variant="link"
-                className="text-foreground/80 hover:text-foreground"
-              >
-                {language === "tr" ? "Çalışma Planları" : "Study Plans"}
-              </Button>
+              <button className="text-muted-foreground hover:text-foreground">Çalışma planları</button>
             </HoverCardTrigger>
-            <HoverCardContent className="w-80">
-              <div className="flex justify-between space-x-4">
-                <div className="space-y-1">
-                  <h4 className="text-sm font-semibold">LeetCode Plans</h4>
-                  <div className="flex flex-col gap-2 pt-4">
-                    <Link
-                      href="https://leetcode.com/studyplan/leetcode-75/"
-                      target="_blank"
-                      className="flex items-center gap-2 text-sm hover:underline hover:text-primary"
-                    >
-                      <BookMarked className="w-4 h-4 text-indigo-500" />{" "}
-                      LeetCode 75
-                    </Link>
-                    <Link
-                      href="https://leetcode.com/studyplan/top-interview-150/"
-                      target="_blank"
-                      className="flex items-center gap-2 text-sm hover:underline hover:text-primary"
-                    >
-                      <BookMarked className="w-4 h-4 text-emerald-500" /> Top
-                      Interview 150
-                    </Link>
-                    <Link
-                      href="https://leetcode.com/studyplan/top-100-liked/"
-                      target="_blank"
-                      className="flex items-center gap-2 text-sm hover:underline hover:text-primary"
-                    >
-                      <BookMarked className="w-4 h-4 text-blue-500" /> Top 100
-                      Liked
-                    </Link>
-                    <Link
-                      href="https://leetcode.com/studyplan/top-sql-50/"
-                      target="_blank"
-                      className="flex items-center gap-2 text-sm hover:underline hover:text-primary"
-                    >
-                      <BookMarked className="w-4 h-4 text-orange-500" /> SQL 50
-                    </Link>
-                  </div>
-                </div>
+            <HoverCardContent className="w-64">
+              <p className="text-xs text-muted-foreground mb-3">Konuları bitirince LeetCode&apos;un planlarıyla pekiştir.</p>
+              <div className="flex flex-col gap-2">
+                {PLANS.map((p) => (
+                  <a key={p.href} href={p.href} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm hover:text-salmon">
+                    <BookMarked className="w-4 h-4 text-salmon" /> {p.label}
+                  </a>
+                ))}
               </div>
             </HoverCardContent>
           </HoverCard>
+          <a href="https://github.com/lxppyter/argus-panoptes" target="_blank" rel="noreferrer" aria-label="GitHub" className="text-muted-foreground hover:text-foreground">
+            <Github className="w-5 h-5" />
+          </a>
         </div>
 
-        {/* Right: Controls & Mobile Menu */}
-        <div className="flex items-center gap-2 sm:gap-4">
-          {/* Language - Desktop Only */}
-          <button
-            onClick={() => setLanguage(language === "tr" ? "en" : "tr")}
-            className="hidden lg:block text-sm font-semibold text-muted-foreground hover:text-primary transition-colors w-8 uppercase"
-            title="Switch Language"
-          >
-            {language}
-          </button>
-
-          {/* Mode Switch - Always Visible & Scaled */}
-          <div className="flex items-center gap-1.5 border rounded-full px-2 py-1 sm:px-3 sm:py-1.5 bg-secondary/50">
-            <span
-              className={`text-[10px] sm:text-xs font-medium transition-colors ${
-                mode === "standard"
-                  ? "text-foreground"
-                  : "text-muted-foreground"
-              }`}
-            >
-              Std
-            </span>
-            <Switch
-              checked={mode === "eli5"}
-              onCheckedChange={toggleMode}
-              className="h-3.5 w-7 sm:h-4 sm:w-8 data-[state=checked]:bg-emerald-500"
-            />
-            <span
-              className={`text-[10px] sm:text-xs font-medium transition-colors flex items-center gap-0.5 ${
-                mode === "eli5"
-                  ? "text-emerald-600 font-bold"
-                  : "text-muted-foreground"
-              }`}
-            >
-              ELI5 <span className="text-[10px] sm:text-xs">👶</span>
-            </span>
-          </div>
-
-          <Link href="https://github.com/lxppyter" target="_blank">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden lg:flex w-9 h-9"
-            >
-              <Github className="w-5 h-5" />
-            </Button>
-          </Link>
-
-          {/* Mobile Menu Trigger (Dropdown) */}
-          <div className="lg:hidden">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="w-9 h-9">
-                  <Menu className="w-5 h-5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel>
-                  {language === "tr" ? "Çalışma Planları" : "Study Plans"}
-                </DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href="https://leetcode.com/studyplan/leetcode-75/"
-                      target="_blank"
-                      className="flex items-center gap-2 w-full cursor-pointer"
-                    >
-                      <BookMarked className="w-4 h-4 text-indigo-500" />{" "}
-                      LeetCode 75
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href="https://leetcode.com/studyplan/top-interview-150/"
-                      target="_blank"
-                      className="flex items-center gap-2 w-full cursor-pointer"
-                    >
-                      <BookMarked className="w-4 h-4 text-emerald-500" /> Top
-                      Interview 150
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href="https://leetcode.com/studyplan/top-100-liked/"
-                      target="_blank"
-                      className="flex items-center gap-2 w-full cursor-pointer"
-                    >
-                      <BookMarked className="w-4 h-4 text-blue-500" /> Top 100
-                      Liked
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href="https://leetcode.com/studyplan/top-sql-50/"
-                      target="_blank"
-                      className="flex items-center gap-2 w-full cursor-pointer"
-                    >
-                      <BookMarked className="w-4 h-4 text-orange-500" /> SQL 50
-                    </Link>
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-
-                <DropdownMenuSeparator />
-
-                <DropdownMenuLabel>
-                  {language === "tr" ? "Ayarlar" : "Settings"}
-                </DropdownMenuLabel>
-                <DropdownMenuItem
-                  onClick={() => setLanguage(language === "tr" ? "en" : "tr")}
-                  className="gap-2 cursor-pointer"
-                >
-                  <Languages className="w-4 h-4" />
-                  {language === "tr" ? "Switch to English" : "Türkçe'ye Geç"}
+        <div className="md:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button aria-label="Menü" className="p-2 rounded-md hover:bg-secondary">
+                <Menu className="w-5 h-5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem asChild>
+                <Link href="/#konular">Konular</Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Çalışma planları</DropdownMenuLabel>
+              {PLANS.map((p) => (
+                <DropdownMenuItem key={p.href} asChild>
+                  <a href={p.href} target="_blank" rel="noreferrer" className="flex items-center gap-2">
+                    <BookMarked className="w-4 h-4 text-salmon" /> {p.label}
+                  </a>
                 </DropdownMenuItem>
-
-                <DropdownMenuSeparator />
-
-                <DropdownMenuItem asChild>
-                  <Link
-                    href="https://github.com/lxppyter"
-                    target="_blank"
-                    className="flex items-center gap-2 w-full cursor-pointer"
-                  >
-                    <Github className="w-5 h-5" /> GitHub
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild></DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <a href="https://github.com/lxppyter/argus-panoptes" target="_blank" rel="noreferrer" className="flex items-center gap-2">
+                  <Github className="w-4 h-4" /> GitHub
+                </a>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </nav>

@@ -1,0 +1,51 @@
+{
+  "category": "Veri yapısı",
+  "level": "Mid",
+  "aliases": [
+    "graf",
+    "çizge",
+    "ağ"
+  ],
+  "complexity": {
+    "time": "Liste ile komşu gezmek O(derece)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 1791,
+      "title": "Find Center of Star Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-center-of-star-graph/"
+    },
+    {
+      "id": 1971,
+      "title": "Find if Path Exists in Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-if-path-exists-in-graph/"
+    },
+    {
+      "id": 200,
+      "title": "Number of Islands",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/number-of-islands/"
+    },
+    {
+      "id": 133,
+      "title": "Clone Graph",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/clone-graph/"
+    },
+    {
+      "id": 127,
+      "title": "Word Ladder",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/word-ladder/"
+    },
+    {
+      "id": 329,
+      "title": "Longest Increasing Path in a Matrix",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/longest-increasing-path-in-a-matrix/"
+    }
+  ]
+}

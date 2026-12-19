@@ -1,32 +1,18 @@
-"use client";
-
-import Link from "next/link";
-
 export function Footer() {
   return (
-    <footer className="border-t py-6 md:py-0">
-      <div className="container flex flex-col items-center justify-between gap-4 md:h-16 md:flex-row px-4 mx-auto">
-        <p className="text-center text-sm leading-loose text-muted-foreground md:text-left">
-          Built by{" "}
-          <Link
-            href="https://github.com/lxppyter"
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium underline underline-offset-4"
-          >
+    <footer className="border-t border-border mt-24">
+      <div className="mx-auto max-w-6xl px-5 py-8 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between text-sm text-muted-foreground">
+        <p>
+          <a href="https://lxppyter.github.io/" className="text-foreground hover:text-salmon underline-offset-4 hover:underline">
             lxppyter
-          </Link>
-          . The source code is available on{" "}
-          <Link
-            href="https://github.com/lxppyter/argus-panoptes"
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium underline underline-offset-4"
-          >
-            GitHub
-          </Link>
+          </a>{" "}
+          tarafından yazıldı. Kaynak kodu{" "}
+          <a href="https://github.com/lxppyter/argus-panoptes" className="text-foreground hover:text-salmon underline-offset-4 hover:underline">
+            GitHub&apos;da
+          </a>
           .
         </p>
+        <p className="font-mono text-xs">Renkler: Sanzo Wada, No. 238</p>
       </div>
     </footer>
   );

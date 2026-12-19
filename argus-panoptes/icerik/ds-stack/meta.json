@@ -1,0 +1,51 @@
+{
+  "category": "Veri yapısı",
+  "level": "Junior",
+  "aliases": [
+    "yığın",
+    "yığıt",
+    "LIFO"
+  ],
+  "complexity": {
+    "time": "push, pop, peek O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 20,
+      "title": "Valid Parentheses",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/valid-parentheses/"
+    },
+    {
+      "id": 155,
+      "title": "Min Stack",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/min-stack/"
+    },
+    {
+      "id": 739,
+      "title": "Daily Temperatures",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/daily-temperatures/"
+    },
+    {
+      "id": 150,
+      "title": "Evaluate Reverse Polish Notation",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/evaluate-reverse-polish-notation/"
+    },
+    {
+      "id": 84,
+      "title": "Largest Rectangle in Histogram",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/largest-rectangle-in-histogram/"
+    },
+    {
+      "id": 224,
+      "title": "Basic Calculator",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/basic-calculator/"
+    }
+  ]
+}

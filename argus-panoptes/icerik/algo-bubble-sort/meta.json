@@ -1,0 +1,50 @@
+{
+  "category": "Algoritma",
+  "level": "Junior",
+  "aliases": [
+    "kabarcık sıralama",
+    "sıralama"
+  ],
+  "complexity": {
+    "time": "O(n²) · sıralıysa O(n)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 1051,
+      "title": "Height Checker",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/height-checker/"
+    },
+    {
+      "id": 1122,
+      "title": "Relative Sort Array",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/relative-sort-array/"
+    },
+    {
+      "id": 75,
+      "title": "Sort Colors",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/sort-colors/"
+    },
+    {
+      "id": 148,
+      "title": "Sort List",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/sort-list/"
+    },
+    {
+      "id": 164,
+      "title": "Maximum Gap",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/maximum-gap/"
+    },
+    {
+      "id": 321,
+      "title": "Create Maximum Number",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/create-maximum-number/"
+    }
+  ]
+}

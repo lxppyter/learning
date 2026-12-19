@@ -1,0 +1,52 @@
+{
+  "category": "Algoritma",
+  "level": "Mid",
+  "aliases": [
+    "ağaç gezinme",
+    "preorder",
+    "inorder",
+    "postorder"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(h) ya da O(w)"
+  },
+  "practice": [
+    {
+      "id": 144,
+      "title": "Binary Tree Preorder Traversal",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/binary-tree-preorder-traversal/"
+    },
+    {
+      "id": 145,
+      "title": "Binary Tree Postorder Traversal",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/binary-tree-postorder-traversal/"
+    },
+    {
+      "id": 102,
+      "title": "Binary Tree Level Order Traversal",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/binary-tree-level-order-traversal/"
+    },
+    {
+      "id": 103,
+      "title": "Binary Tree Zigzag Level Order Traversal",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/binary-tree-zigzag-level-order-traversal/"
+    },
+    {
+      "id": 987,
+      "title": "Vertical Order Traversal of a Binary Tree",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/vertical-order-traversal-of-a-binary-tree/"
+    },
+    {
+      "id": 297,
+      "title": "Serialize and Deserialize Binary Tree",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/serialize-and-deserialize-binary-tree/"
+    }
+  ]
+}

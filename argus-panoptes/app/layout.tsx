@@ -1,45 +1,29 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Inconsolata } from "next/font/google";
+import { Bricolage_Grotesque, Source_Serif_4, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
-import { ExplanationProvider } from "@/context/explanation-context";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
 
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-});
-
-const inconsolata = Inconsolata({
-  variable: "--font-inconsolata",
-  subsets: ["latin"],
-});
+const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin", "latin-ext"] });
+const body = Source_Serif_4({ variable: "--font-body", subsets: ["latin", "latin-ext"] });
+const code = IBM_Plex_Mono({ variable: "--font-code", subsets: ["latin", "latin-ext"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
-  title: "Argus Panoptes - DSA & Interview Prep",
-  description: "Algoritmalar ve Veri Yapıları - ELI5 Modu ile Öğrenin",
+  title: {
+    default: "Argus Panoptes · Veri Yapıları ve Algoritmalar",
+    template: "%s · Argus Panoptes",
+  },
+  description:
+    "Veri yapılarını, algoritmaları ve mülakat kalıplarını Türkçe, senaryolarla ve dört dilde (TypeScript, Python, Go, Rust) çalışan kodla anlatan rehber.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="tr">
-      <body
-        className={`${inter.variable} ${jetbrainsMono.variable} ${inconsolata.variable} antialiased min-h-screen bg-background font-sans`}
-      >
-        <ExplanationProvider>
-          <Navbar />
-          <main className="min-h-[calc(100vh-4rem)]">{children}</main>
-          <Footer />
-        </ExplanationProvider>
+      <body className={`${display.variable} ${body.variable} ${code.variable} antialiased min-h-screen bg-background font-sans`}>
+        <Navbar />
+        <main className="min-h-[calc(100vh-4rem)]">{children}</main>
+        <Footer />
       </body>
     </html>
   );

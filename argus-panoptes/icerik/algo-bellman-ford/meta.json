@@ -1,0 +1,50 @@
+{
+  "category": "Algoritma",
+  "level": "Senior",
+  "aliases": [
+    "en kısa yol",
+    "negatif ağırlık"
+  ],
+  "complexity": {
+    "time": "O(V · E)",
+    "space": "O(V)"
+  },
+  "practice": [
+    {
+      "id": 1971,
+      "title": "Find if Path Exists in Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-if-path-exists-in-graph/"
+    },
+    {
+      "id": 1791,
+      "title": "Find Center of Star Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-center-of-star-graph/"
+    },
+    {
+      "id": 787,
+      "title": "Cheapest Flights Within K Stops",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/cheapest-flights-within-k-stops/"
+    },
+    {
+      "id": 743,
+      "title": "Network Delay Time",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/network-delay-time/"
+    },
+    {
+      "id": 882,
+      "title": "Reachable Nodes In Subdivided Graph",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/reachable-nodes-in-subdivided-graph/"
+    },
+    {
+      "id": 2045,
+      "title": "Second Minimum Time to Reach Destination",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/second-minimum-time-to-reach-destination/"
+    }
+  ]
+}

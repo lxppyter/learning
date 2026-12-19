@@ -1,0 +1,51 @@
+{
+  "category": "Kalıp",
+  "level": "Senior",
+  "aliases": [
+    "iki heap",
+    "ortanca",
+    "medyan"
+  ],
+  "complexity": {
+    "time": "Ekleme O(log n), ortanca O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 1046,
+      "title": "Last Stone Weight",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/last-stone-weight/"
+    },
+    {
+      "id": 506,
+      "title": "Relative Ranks",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/relative-ranks/"
+    },
+    {
+      "id": 436,
+      "title": "Find Right Interval",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/find-right-interval/"
+    },
+    {
+      "id": 373,
+      "title": "Find K Pairs with Smallest Sums",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/find-k-pairs-with-smallest-sums/"
+    },
+    {
+      "id": 295,
+      "title": "Find Median from Data Stream",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/find-median-from-data-stream/"
+    },
+    {
+      "id": 480,
+      "title": "Sliding Window Median",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sliding-window-median/"
+    }
+  ]
+}

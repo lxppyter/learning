@@ -1,35 +1,38 @@
-export type Category = "Algorithm" | "Data Structure" | "Pattern";
-export type Domain = "DSA";
+export type Category = "Veri yapısı" | "Algoritma" | "Kalıp";
+export type Level = "Junior" | "Mid" | "Senior";
+export type CodeLang = "ts" | "python" | "go" | "rust";
 
-export interface LocalizedText {
-  en: string;
-  tr: string;
-}
-
-export interface LeetCodeQuestion {
+export interface Practice {
   id: number;
   title: string;
   difficulty: "Easy" | "Medium" | "Hard";
   url: string;
 }
 
-export interface ContentItem {
+/** One topic, built from icerik/<id>/ by scripts/icerik-topla.mjs. */
+export interface Topic {
   id: string;
-  title: LocalizedText;
+  title: string;
+  /** One paragraph shown under the title and on the topic card. */
+  summary: string;
+  /** A short story that shows the problem the topic solves (Markdown). */
+  scenario: string;
+  /** The explanation itself (Markdown, "## " sections). */
+  body: string;
+  uses: string[];
+  pros: string[];
+  cons: string[];
+  pitfalls: string[];
+  selfCheck: { q: string; a: string }[];
   category: Category;
-  domain: Domain;
-  summary: LocalizedText;
-  descriptionStandard: LocalizedText;
-  descriptionELI5: LocalizedText;
-  contentMarkdown?: LocalizedText;
-  realWorldUses?: LocalizedText[];
-  pros?: LocalizedText[];
-  cons?: LocalizedText[];
-  complexity: {
-    time: string;
-    space: string;
-  };
-  codeSnippet: string;
-  questions: LeetCodeQuestion[];
-  level?: "Junior" | "Mid" | "Senior"; // Added level field
+  level: Level;
+  /** Other names the topic is searched by, mostly Turkish. */
+  aliases: string[];
+  complexity: { time: string; space: string };
+  practice: Practice[];
+  /** The same solution in four languages. */
+  code: Record<CodeLang, string>;
 }
+
+/** What the home page needs for a card; keeps the full text out of its bundle. */
+export type TopicCard = Pick<Topic, "id" | "title" | "summary" | "category" | "level" | "aliases" | "complexity">;

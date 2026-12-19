@@ -1,102 +1,42 @@
-"use client";
-
-import { contentData } from "@/lib/content";
-import { TopicCard } from "@/components/topic-card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useExplanation } from "@/context/explanation-context";
-import { useState } from "react";
-import { Search } from "lucide-react";
+import { cards, topics } from "@/lib/content";
+import { TopicBrowser } from "@/components/topic-browser";
 
 export default function Home() {
-  const { domain, language } = useExplanation();
-  const [searchQuery, setSearchQuery] = useState("");
-
-  // Filter content based on selected domain and search query
-  const filteredContent = contentData.filter((item) => {
-    const matchesDomain = item.domain === domain;
-    const matchesSearch = item.title[language]
-      .toLowerCase()
-      .includes(searchQuery.toLowerCase());
-    return matchesDomain && matchesSearch;
-  });
-
+  const langs = ["TypeScript", "Python", "Go", "Rust"];
   return (
-    <div className="container mx-auto px-4 py-16">
-      <div className="mb-12 text-center space-y-6 max-w-3xl mx-auto">
-        <div className="inline-block px-3 py-1 rounded-full bg-secondary/50 text-xs font-medium text-muted-foreground mb-4">
-          🚀{" "}
-          {language === "tr"
-            ? "Mülakat Hazırlık Platformu"
-            : "Interview Prep Platform"}
-        </div>
-        <h1 className="text-4xl md:text-7xl font-bold font-heading tracking-tight text-foreground">
-          {
-            <>
-              {language === "tr" ? "Algoritma &" : "Algorithms &"} <br />
-              <span className="bg-gradient-to-r from-blue-600 via-violet-600 to-indigo-600 bg-clip-text text-transparent">
-                {language === "tr" ? "Veri Yapıları" : "Data Structures"}
-              </span>
-            </>
-          }
-        </h1>
-        <p className="text-xl text-muted-foreground">
-          {language === "tr"
-            ? `Karmaşık algoritmaları en basite indirgeyin.`
-            : `Simplify complex algorithms.`}
-          <br className="hidden md:block" />
-          {language === "tr" ? (
-            <>
-              Tek bir tıkla profesyonel açıklamadan{" "}
-              <span className="text-emerald-500 font-bold">
-                5 yaş anlatımına
-              </span>{" "}
-              geçiş yapın.
-            </>
-          ) : (
-            <>
-              Switch from professional to{" "}
-              <span className="text-emerald-500 font-bold">
-                ELI5 explanation
-              </span>{" "}
-              with one click.
-            </>
-          )}
-        </p>
-
-        {/* Search Bar */}
-        <div className="relative max-w-lg mx-auto mt-8">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="h-5 w-5 text-muted-foreground" />
-          </div>
-          <Input
-            className="pl-10 h-12 text-lg rounded-full bg-background border-muted-foreground/20 focus-visible:ring-primary/50 shadow-sm"
-            placeholder={
-              language === "tr"
-                ? "Konu ara... (örn: Stack, QuickSort)"
-                : "Search topics... (e.g. Stack, QuickSort)"
-            }
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {filteredContent.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filteredContent.map((item) => (
-            <TopicCard key={item.id} item={item} />
-          ))}
-        </div>
-      ) : (
-        <div className="text-center py-20 text-muted-foreground">
-          <p className="text-lg">
-            {language === "tr"
-              ? "Sonuç bulunamadı. Başka bir terim deneyin."
-              : "No results found. Try a different term."}
+    <div className="mx-auto max-w-6xl px-5">
+      <header className="pt-16 pb-14 sm:pt-24 sm:pb-20 grid gap-10 lg:grid-cols-[1fr_auto] lg:items-end border-b border-border mb-12">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-[0.18em] text-salmon mb-5">Türkçe veri yapıları ve algoritmalar</p>
+          <h1 className="text-balance font-heading text-4xl sm:text-6xl font-semibold tracking-tight leading-[1.05] max-w-3xl">
+            Ezberleme. <span className="text-salmon">Gör, anla,</span> kendin yaz.
+          </h1>
+          <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground font-serif">
+            Her konu bir senaryoyla başlar, adım adım ilerler, tuzaklarını gösterir ve seni sorularla sınar. Kodu dört dilde
+            okursun; hepsi aynı işi yapar ve hepsi çalıştırılarak doğrulanmıştır.
           </p>
         </div>
-      )}
+        <dl className="grid grid-cols-2 gap-x-10 gap-y-4 font-mono text-sm">
+          <div>
+            <dt className="text-muted-foreground text-xs">Konu</dt>
+            <dd className="text-2xl text-foreground">{topics.length}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Dil</dt>
+            <dd className="text-2xl text-foreground">{langs.length}</dd>
+          </div>
+          <div className="col-span-2 flex flex-wrap gap-1.5">
+            {langs.map((l) => (
+              <span key={l} className="rounded border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                {l}
+              </span>
+            ))}
+          </div>
+        </dl>
+      </header>
+      <div id="konular" className="scroll-mt-24">
+        <TopicBrowser cards={cards()} />
+      </div>
     </div>
   );
 }
