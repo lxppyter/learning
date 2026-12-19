@@ -1,6 +1,6 @@
 # Docker Notları
 
-[EN](README.en.md) | **TR**
+**TR** | [EN](README.en.md)
 
 Docker'ı sıfırdan anlatan Türkçe not sayfası. Her komutun ne yaptığını, nasıl yazıldığını ve ekranda ne görüleceğini, gerçek komut çıktılarıyla ve PostgreSQL örnekleriyle adım adım gösterir.
 
