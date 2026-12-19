@@ -1,6 +1,6 @@
 # Huginn
 
-[EN](README.en.md) | **TR**
+**TR** | [EN](README.en.md)
 
 Huginn, sistem tasarımını sıfırdan anlatan Türkçe bir rehberdir. Temellerden dağıtık sistemlere dokuz aşamada ilerler; her konuyu senaryolar, diyagramlar ve adım adım hesaplarla anlatır.
 

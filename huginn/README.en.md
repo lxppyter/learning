@@ -1,6 +1,6 @@
 # Huginn
 
-**EN** | [TR](README.md)
+[TR](README.md) | **EN**
 
 Huginn is a Turkish guide that teaches system design from scratch. It moves from the fundamentals to distributed systems in nine stages and explains every topic with scenarios, diagrams and step-by-step estimates.
 
