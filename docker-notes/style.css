@@ -139,6 +139,8 @@ details:target summary, .flash { background: var(--shu-soft); border-radius: 6px
 
 footer { margin-top: 90px; padding-top: 22px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--muted); display: flex; gap: 14px; align-items: center; }
 footer .hanko { flex: none; }
+footer .report { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: inherit; text-decoration: none; }
+footer .report:hover { color: var(--shu); }
 
 @media (max-width: 900px) {
   header.top { padding: 10px 16px; gap: 10px; }
