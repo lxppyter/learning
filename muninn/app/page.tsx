@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReportError } from "@/components/report-error";
 import { PARTS, sectionHref } from "@/lib/toc";
 import { PG_VERSION } from "@/components/sql-example";
 import { PROJECTS, levelCounts, projectHref } from "@/lib/projects";
@@ -279,6 +280,7 @@ export default function Home() {
             </a>
           </span>
         </div>
+        <ReportError />
       </footer>
     </div>
   );
