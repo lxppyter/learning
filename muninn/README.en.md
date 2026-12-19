@@ -1,6 +1,6 @@
 # Muninn
 
-**EN** | [TR](README.md)
+[TR](README.md) | **EN**
 
 Muninn is a Turkish walkthrough of the official PostgreSQL 19 documentation. It follows the docs chapter by chapter, in the same order, and explains every topic with a real scenario, interactive visuals and output taken from a real PostgreSQL 19 server.
 

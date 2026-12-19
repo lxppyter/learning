@@ -1,6 +1,6 @@
 # Muninn
 
-[EN](README.en.md) | **TR**
+**TR** | [EN](README.en.md)
 
 Muninn, resmi PostgreSQL 19 dokümanının Türkçe anlatımıdır. Dokümanı bölüm bölüm, aynı sırayla izler; her konuyu gerçek bir senaryo, etkileşimli görseller ve gerçek bir PostgreSQL 19 sunucusundan alınmış çıktılarla anlatır.
 
