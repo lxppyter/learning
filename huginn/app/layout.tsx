@@ -5,6 +5,7 @@ import "./globals.css";
 import { Sidebar } from "@/components/sidebar";
 import { MobileNav } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { ReportErrorLine } from "@/components/report-error";
 import { Arama } from "@/components/arama";
 import { dersSayfalari } from "@/lib/sayfalar";
 
@@ -61,7 +62,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <aside className="site-sidebar fixed top-16 bottom-0 left-0 z-30 hidden w-72 overflow-y-auto border-r border-rule bg-ground px-5 pb-8 lg:block">
           <Sidebar written={written} />
         </aside>
-        <main className="site-main min-w-0 lg:pl-72">{children}</main>
+        <main className="site-main min-w-0 lg:pl-72">
+          {children}
+          <ReportErrorLine />
+        </main>
       </body>
     </html>
   );

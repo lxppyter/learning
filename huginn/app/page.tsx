@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReportError } from "@/components/report-error";
 import { En } from "@/components/en";
 import { ASAMALAR, dersAdresi, kontrolEt, seviyeSayilari, tumDersler } from "@/lib/mufredat";
 import { dersSayfalari } from "@/lib/sayfalar";
@@ -181,6 +182,7 @@ export default function Home() {
             </a>
           </span>
         </div>
+        <ReportError />
       </footer>
     </div>
   );
