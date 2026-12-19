@@ -39,7 +39,7 @@ func DFS(g Graph, start string) []string {
 	return order
 }
 
-// Kenar sayısı en az olan yol; yoksa nil.
+// Edge sayısı en az olan yol; yoksa nil.
 func ShortestPath(g Graph, from, to string) []string {
 	parent := map[string]string{from: ""}
 	queue := []string{from}

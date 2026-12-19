@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Bütün farklı alt kümeler. O(n · 2ⁿ)
+// Bütün farklı subset'ler. O(n · 2ⁿ)
 function subsets(nums: number[]): number[][] {
   const a = [...nums].sort((x, y) => x - y); // eşitler yan yana gelsin
   const out: number[][] = [];
@@ -41,7 +41,7 @@ function permutations(nums: number[]): number[][] {
   return out;
 }
 
-// Toplamı target olan kombinasyonlar; her sayı istenildiği kadar kullanılabilir.
+// Toplamı target olan combination'lar; her sayı istenildiği kadar kullanılabilir.
 function combinationSum(nums: number[], target: number): number[][] {
   const a = [...nums].sort((x, y) => x - y);
   const out: number[][] = [];
@@ -92,5 +92,5 @@ assert.deepEqual(queens(4).solutions, [[1, 3, 0, 2], [2, 0, 3, 1]]);
 assert.equal(queens(3).solutions.length, 0);
 const eight = queens(8);
 assert.equal(eight.solutions.length, 92);
-assert.equal(eight.placed, 2056); // budama sayesinde 16,8 milyon yerine
+assert.equal(eight.placed, 2056); // pruning sayesinde 16,8 milyon yerine
 console.log("tamam");

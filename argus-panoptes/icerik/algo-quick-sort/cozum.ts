@@ -38,7 +38,7 @@ function quickSort(a: number[], lo = 0, hi = a.length - 1): void {
 
 // k'ıncı en küçük eleman (k = 0 en küçük). Ortalama O(n).
 function quickSelect(items: number[], k: number): number {
-  if (k < 0 || k >= items.length) throw new RangeError("k dizinin dışında");
+  if (k < 0 || k >= items.length) throw new RangeError("k array'in dışında");
   const a = [...items];
   let lo = 0;
   let hi = a.length - 1;
@@ -68,7 +68,7 @@ quickSort(same);
 assert.ok(same.every((x) => x === 7));
 
 assert.equal(quickSelect([7, 2, 9, 4, 5], 0), 2);
-assert.equal(quickSelect([7, 2, 9, 4, 5], 2), 5); // ortanca
+assert.equal(quickSelect([7, 2, 9, 4, 5], 2), 5); // median
 assert.equal(quickSelect([3, 3, 3, 1], 1), 3);
 assert.throws(() => quickSelect([1], 1), RangeError);
 console.log("tamam");

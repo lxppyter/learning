@@ -51,7 +51,7 @@ Sonda stack boş: metin geçerli. `([)]` örneğinde `)` geldiğinde üstte `[` 
 
 ## Stack her yerde
 
-Bilgisayarın kendisi de stack kullanır. Bir fonksiyon başka bir fonksiyonu çağırdığında, dönüş adresi ve yerel değişkenler **call stack**'e (çağrı yığınına) konur. Çağrılan fonksiyon bitince en üstteki kayıt çıkar ve çalışma kaldığı yerden devam eder. Recursion (özyineleme) çok derine inerse bu yığın dolar: "stack overflow" hatası buradan gelir.
+Bilgisayarın kendisi de stack kullanır. Bir fonksiyon başka bir fonksiyonu çağırdığında, dönüş adresi ve yerel değişkenler **call stack**'e (çağrı yığınına) konur. Çağrılan fonksiyon bitince en üstteki kayıt çıkar ve çalışma kaldığı yerden devam eder. Recursion (özyineleme) çok derine inerse bu stack dolar: "stack overflow" hatası buradan gelir.
 
 Bu yüzden her recursive algoritma, açık bir stack kullanarak döngüye çevrilebilir. [DFS](/topics/algo-graph-traversal/) bunun en bilinen örneğidir.
 
@@ -59,7 +59,7 @@ Bu yüzden her recursive algoritma, açık bir stack kullanarak döngüye çevri
 
 - Parantez ve etiket (HTML, XML) eşleştirme.
 - Geri al (undo) geçmişi; tarayıcının geri tuşu.
-- İfade değerlendirme: `3 + 4 * 2` gibi ifadeleri derleyiciler stack ile çözer.
+- İfade değerlendirme: `3 + 4 * 2` gibi ifadeleri compiler'lar stack ile çözer.
 - [DFS](/topics/algo-graph-traversal/) ve [backtracking](/topics/pattern-backtracking/).
 - Monotonic stack: "sağımdaki ilk büyük eleman" türü sorular.
 
@@ -78,7 +78,7 @@ Bu yüzden her recursive algoritma, açık bir stack kullanarak döngüye çevri
 
 - Boş stack'te `pop` ya da `peek` çağırmak. Parantez sorusunda `)` ile başlayan bir metin tam olarak bunu yapar: önce boş mu diye bak.
 - Parantez denetiminde sondaki kontrolü unutmak. `((` metninde hiçbir eşleşme hatası olmaz, ama stack boş kalmadığı için metin geçersizdir.
-- Go'da `s = s[:len(s)-1]` ile çıkarılan eleman alttaki array'de durmaya devam eder. Büyük nesneler tutuyorsan çöp toplayıcının bırakabilmesi için yuvayı sıfırla.
+- Go'da `s = s[:len(s)-1]` ile çıkarılan eleman alttaki array'de durmaya devam eder. Büyük nesneler tutuyorsan garbage collector'ın bırakabilmesi için yuvayı sıfırla.
 
 ## Kendini sına
 
@@ -88,7 +88,7 @@ Adım adım: [1] → [1,2] → [1] → [1,3] → [1,3,4] → [1,3] → [1]. Geri
 
 ### Recursive yazılmış bir fonksiyon neden çok büyük girdilerde çöker, aynı işi yapan döngü neden çökmez?
 
-Her recursive çağrı call stack'e bir kayıt ekler ve call stack'in boyutu sınırlıdır (çoğu zaman birkaç MB). Derinlik çok artınca yığın taşar. Döngü ise kendi stack'ini heap bellekte tutar (örneğin bir array), orada sınır çok daha geniştir.
+Her recursive çağrı call stack'e bir kayıt ekler ve call stack'in boyutu sınırlıdır (çoğu zaman birkaç MB). Derinlik çok artınca stack taşar. Döngü ise kendi stack'ini heap bellekte tutar (örneğin bir array), orada sınır çok daha geniştir.
 
 ### İki stack ile bir queue nasıl yapılır?
 

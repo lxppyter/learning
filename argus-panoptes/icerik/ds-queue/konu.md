@@ -6,7 +6,7 @@
 
 Seda bir kargo şirketinin sipariş sisteminde çalışıyor. Siparişler geldikçe bir listeye ekleniyor, depo çalışanları da listenin başından sırayla alıyor.
 
-Liste bir array ve her alımda `shift()` çağrılıyor. Yoğun bir kampanya günü kuyrukta 200.000 sipariş birikince sistem yavaşlıyor: her `shift()`, geride kalan bütün siparişleri bir sola kaydırıyor.
+Liste bir array ve her alımda `shift()` çağrılıyor. Yoğun bir kampanya günü queue'da 200.000 sipariş birikince sistem yavaşlıyor: her `shift()`, geride kalan bütün siparişleri bir sola kaydırıyor.
 
 Seda'nın ihtiyacı, önden çıkarmanın da arkaya eklemek kadar ucuz olduğu bir yapı. Çözüm elemanları kaydırmak yerine **başın yerini** kaydırmak: ring buffer (halka tampon).
 
@@ -22,14 +22,14 @@ Queue gündelik hayattaki sıranın ta kendisidir. Yeni gelen en arkaya geçer, 
 
 ## Array ile neden olmaz?
 
-Array'in başından silmek, geri kalan her elemanı bir sola kaydırır: O(n). 200.000 siparişlik bir kuyrukta her alım 200.000 kaydırma demektir. JavaScript'te `shift()`, Python'da `list.pop(0)` bu tuzağa düşer.
+Array'in başından silmek, geri kalan her elemanı bir sola kaydırır: O(n). 200.000 siparişlik bir queue'da her alım 200.000 kaydırma demektir. JavaScript'te `shift()`, Python'da `list.pop(0)` bu tuzağa düşer.
 
 ## Ring buffer: baş ilerler, elemanlar yerinde kalır
 
 Sabit kapasiteli bir array ve iki sayı tutarız:
 
 - **head**: öndeki elemanın index'i.
-- **size**: kuyrukta kaç eleman var.
+- **size**: queue'da kaç eleman var.
 
 Arkaya ekleme `(head + size) % kapasite` yuvasına yazar. Önden çıkarma `head`'deki elemanı alır ve `head`'i bir ilerletir. Sona gelen index `%` sayesinde başa döner, array bir halka gibi kullanılır.
 
@@ -52,12 +52,12 @@ Halka dolunca [dinamik array](/topics/ds-array/) gibi iki katına büyütülür.
 - Python: `collections.deque` (iki uçtan O(1)).
 - Go: standart kütüphanede yok; slice ya da ring buffer yazılır, `container/list` de kullanılabilir.
 - Rust: `std::collections::VecDeque` tam olarak bir ring buffer'dır.
-- TypeScript: hazır yok; `shift()` O(n) olduğu için büyük kuyruklarda kendi yapını yazarsın.
+- TypeScript: hazır yok; `shift()` O(n) olduğu için büyük queue'larda kendi yapını yazarsın.
 
 ## Nerede kullanılır
 
-- [BFS](/topics/algo-graph-traversal/): bir graf ya da ağacı seviye seviye gezmek.
-- İş kuyrukları: gönderilecek e-postalar, işlenecek siparişler, yazıcı kuyruğu.
+- [BFS](/topics/algo-graph-traversal/): bir graph ya da tree'yi seviye seviye gezmek.
+- İş queue'ları: gönderilecek e-postalar, işlenecek siparişler, yazıcı queue'su.
 - İşletim sisteminde çalışmayı bekleyen süreçler; ağ cihazlarında bekleyen paketler.
 - Akış verisinde tampon: ses ve video oynatıcılar ring buffer kullanır.
 
@@ -75,9 +75,9 @@ Halka dolunca [dinamik array](/topics/ds-array/) gibi iki katına büyütülür.
 
 ## Tuzaklar
 
-- Array'in `shift()` ya da `pop(0)` işlemini kuyruk sanmak. Küçük girdide fark edilmez, büyük girdide algoritmayı O(n²)'ye çevirir. BFS'te sık görülür.
+- Array'in `shift()` ya da `pop(0)` işlemini queue sanmak. Küçük girdide fark edilmez, büyük girdide algoritmayı O(n²)'ye çevirir. BFS'te sık görülür.
 - Ring buffer'ı büyütürken elemanları index 0'dan kopyalamak. Doğru sıra head'den başlar ve halka boyunca döner.
-- Boş kuyruktan çıkarmayı kontrol etmemek.
+- Boş queue'dan çıkarmayı kontrol etmemek.
 
 ## Kendini sına
 
@@ -85,10 +85,10 @@ Halka dolunca [dinamik array](/topics/ds-array/) gibi iki katına büyütülür.
 
 `(3 + 4) % 5 = 2`. Elemanlar 3, 4, 0 ve 1 numaralı yuvalarda; sıradaki eleman 2 numaralı yuvaya yazılır ve halka dolar.
 
-### BFS'te kuyruk yerine stack kullansaydık ne olurdu?
+### BFS'te queue yerine stack kullansaydık ne olurdu?
 
-Gezinti seviye seviye değil, bir yola girip en derine inerek ilerlerdi: bu DFS'tir. BFS'in "en kısa yolu ilk bulur" özelliği, düğümleri keşfedildikleri sırayla işlemesinden gelir ve bu sırayı ancak queue korur.
+Gezinti seviye seviye değil, bir yola girip en derine inerek ilerlerdi: bu DFS'tir. BFS'in "en kısa yolu ilk bulur" özelliği, node'ları keşfedildikleri sırayla işlemesinden gelir ve bu sırayı ancak queue korur.
 
-### Neden `shift()` ile yazılmış bir BFS 1 milyon düğümlü grafta yavaşlar?
+### Neden `shift()` ile yazılmış bir BFS 1 milyon node'lu graph'ta yavaşlar?
 
-Her `shift()` kuyruktaki bütün elemanları bir sola kaydırır. Kuyruk büyüdükçe her çıkarma O(n) olur ve toplam iş O(n²)'ye yaklaşır. Head index'i tutan bir kuyruk ya da ring buffer bunu O(n)'e indirir.
+Her `shift()` queue'daki bütün elemanları bir sola kaydırır. Queue büyüdükçe her çıkarma O(n) olur ve toplam iş O(n²)'ye yaklaşır. Head index'i tutan bir queue ya da ring buffer bunu O(n)'e indirir.

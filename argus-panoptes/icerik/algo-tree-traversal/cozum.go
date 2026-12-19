@@ -91,7 +91,7 @@ func main() {
 	check(slices.Equal(collect(Postorder, root), []int{1, 3, 2, 5, 7, 6, 4}), "postorder")
 	check(slices.Equal(InorderIterative(root), []int{1, 2, 3, 4, 5, 6, 7}), "stack ile inorder")
 	check(slices.EqualFunc(LevelOrder(root), [][]int{{4}, {2, 6}, {1, 3, 5, 7}}, slices.Equal[[]int]), "katlar")
-	check(len(LevelOrder(nil)) == 0 && len(InorderIterative(nil)) == 0, "boş ağaç")
+	check(len(LevelOrder(nil)) == 0 && len(InorderIterative(nil)) == 0, "boş tree")
 
 	var chain *Node
 	for i := 100_000; i > 0; i-- {

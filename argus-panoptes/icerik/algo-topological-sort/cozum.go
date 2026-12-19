@@ -8,7 +8,7 @@ import (
 // Deps[a] = a'nın beklediği işler.
 type Deps map[string][]string
 
-// Paralel yapılabilecek dalgalar; döngü varsa ok = false. O(V + E)
+// Paralel yapılabilecek dalgalar; cycle varsa ok = false. O(V + E)
 // Go'da map sırası rastgeledir; aynı sonucu almak için dalgalar sıralanıyor.
 func Waves(deps Deps) (out [][]string, ok bool) {
 	waiting, blocks := map[string]int{}, map[string][]string{}
@@ -40,7 +40,7 @@ func Waves(deps Deps) (out [][]string, ok bool) {
 		}
 		ready = next
 	}
-	return out, done == len(deps) // eksik kaldıysa döngü var
+	return out, done == len(deps) // eksik kaldıysa cycle var
 }
 
 // Aynı iş DFS ile: bekledikleri bitince listeye yaz.
@@ -53,7 +53,7 @@ func TopoSortDFS(deps Deps) ([]string, bool) {
 	var visit func(string) bool
 	visit = func(job string) bool {
 		if state[job] != 0 {
-			return state[job] == finished // hâlâ çalışılıyorsa döngü
+			return state[job] == finished // hâlâ çalışılıyorsa cycle
 		}
 		state[job] = working
 		for _, n := range deps[job] {
@@ -100,11 +100,11 @@ func main() {
 	order, ok := TopoSortDFS(deps)
 	check(ok && valid(order, deps), "DFS")
 
-	deps["veri"] = []string{"uygulama"} // senaryodaki düğüm
+	deps["veri"] = []string{"uygulama"} // senaryodaki node
 	_, ok = Waves(deps)
-	check(!ok, "Kahn döngüyü bulmalı")
+	check(!ok, "Kahn cycle'ı bulmalı")
 	_, ok = TopoSortDFS(deps)
-	check(!ok, "DFS döngüyü bulmalı")
+	check(!ok, "DFS cycle'ı bulmalı")
 	_, ok = Waves(Deps{})
 	check(ok, "boş")
 	fmt.Println("tamam")

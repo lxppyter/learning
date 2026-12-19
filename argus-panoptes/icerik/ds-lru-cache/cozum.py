@@ -7,7 +7,7 @@ class Node:
 
 
 class LRUCache:
-    """Hash map (anahtar → node) + sentinel'li doubly linked list (en yeni başta)."""
+    """Hash map (key → node) + sentinel'li doubly linked list (en yeni başta)."""
 
     def __init__(self, capacity):
         self.capacity = capacity
@@ -49,7 +49,7 @@ class LRUCache:
         if len(self.map) > self.capacity:
             oldest = self.tail.prev
             self._unlink(oldest)
-            del self.map[oldest.key]  # node anahtarını bu yüzden taşıyor
+            del self.map[oldest.key]  # node key'ini bu yüzden taşıyor
 
     def keys(self):
         out, n = [], self.head.next

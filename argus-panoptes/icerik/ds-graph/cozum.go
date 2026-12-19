@@ -7,7 +7,7 @@ import (
 
 type Edge [2]int
 
-// Adjacency list: her düğüm için komşu listesi. O(V + E) bellek.
+// Adjacency list: her node için neighbor listesi. O(V + E) bellek.
 func AdjacencyList(n int, edges []Edge, directed bool) [][]int {
 	adj := make([][]int, n)
 	for i := range adj {
@@ -17,7 +17,7 @@ func AdjacencyList(n int, edges []Edge, directed bool) [][]int {
 		u, v := e[0], e[1]
 		adj[u] = append(adj[u], v)
 		if !directed {
-			adj[v] = append(adj[v], u) // yönsüz kenar iki kez yazılır
+			adj[v] = append(adj[v], u) // undirected edge iki kez yazılır
 		}
 	}
 	return adj
@@ -46,7 +46,7 @@ func EdgeCount(adj [][]int, directed bool) int {
 	if directed {
 		return total
 	}
-	return total / 2 // derecelerin toplamı = 2E
+	return total / 2 // degree'lerin toplamı = 2E
 }
 
 // Kasabanın yargıcı: kimseye güvenmez (out 0), herkes ona güvenir (in n-1).

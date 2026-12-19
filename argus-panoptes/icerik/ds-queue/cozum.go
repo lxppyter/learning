@@ -26,7 +26,7 @@ func (q *Queue[T]) Enqueue(x T) {
 	q.count++
 }
 
-// O(1). Kuyruk boşsa ok false döner.
+// O(1). Queue boşsa ok false döner.
 func (q *Queue[T]) Dequeue() (x T, ok bool) {
 	if q.count == 0 {
 		return x, false

@@ -17,7 +17,7 @@ null ← [prev | A | next] ⇄ [prev | B | next] ⇄ [prev | C | next] → null
             head                                       tail
 ```
 
-Her node iki işaretçi taşır. Bunun bedeli eleman başına bir işaretçi daha fazla bellek ve her ekleme ve silmede dört işaretçiyi doğru güncelleme zorunluluğudur.
+Her node iki pointer taşır. Bunun bedeli eleman başına bir pointer daha fazla bellek ve her ekleme ve silmede dört pointer'ı doğru güncelleme zorunluluğudur.
 
 ## Sentinel node'larla sadeleştirmek
 
@@ -40,7 +40,7 @@ x.next.prev = x.prev
 
 İki satır. Baştan yürümek yok, çünkü `x` öncekini zaten biliyor. Tek yönlü listede bu işlem O(n)'di. Doubly linked list'in var olma sebebi tam olarak budur.
 
-## Araya ekleme: dört işaretçi
+## Araya ekleme: dört pointer
 
 `a` ile `b` arasına `x` eklemek:
 
@@ -51,7 +51,7 @@ x.next.prev = x.prev
 | 3 | `a.next = x` | a artık x'e bakar |
 | 4 | `b.prev = x` | b artık x'e bakar |
 
-Sıralama önemlidir: önce yeni node'un oklarını kur, sonra komşuları ona çevir. Tersini yaparsan `b`'ye olan bağlantıyı kaybedebilirsin.
+Sıralama önemlidir: önce yeni node'un oklarını kur, sonra neighbor'ları ona çevir. Tersini yaparsan `b`'ye olan bağlantıyı kaybedebilirsin.
 
 ## İşlemlerin maliyeti
 
@@ -78,15 +78,15 @@ Sıralama önemlidir: önce yeni node'un oklarını kur, sonra komşuları ona �
 
 ## Eksileri
 
-- Node başına iki işaretçi: tek yönlüden daha fazla bellek.
-- Her işlemde dört işaretçiyi doğru güncellemek gerekir; hata yapmak kolaydır.
+- Node başına iki pointer: tek yönlüden daha fazla bellek.
+- Her işlemde dört pointer'ı doğru güncellemek gerekir; hata yapmak kolaydır.
 - Index ile erişim yine O(n); cache dostu değil.
 
 ## Tuzaklar
 
 - Silerken yalnızca bir yönü güncellemek. `x.prev.next`'i düzeltip `x.next.prev`'i unutursan liste ileri doğru doğru, geri doğru bozuk görünür. Testte iki yönde de dolaş.
 - Sentinel kullanmadan yazarken baş ve son durumlarını ayrı ayrı ele almayı unutmak; boş listeye ilk elemanı eklemek en sık hata kaynağıdır.
-- Çıkarılan node'un `prev` ve `next`'ini temizlemeyi unutmak. Aynı node'u yanlışlıkla iki kez çıkarırsan komşuları bozarsın.
+- Çıkarılan node'un `prev` ve `next`'ini temizlemeyi unutmak. Aynı node'u yanlışlıkla iki kez çıkarırsan neighbor'ları bozarsın.
 
 ## Kendini sına
 
@@ -96,7 +96,7 @@ Sondan silerken tail'i bir öncekine taşımak gerekir. Doubly linked list'te `t
 
 ### LRU cache neden hash map'in yanında doubly linked list kullanır, tek yönlü değil?
 
-Hash map, anahtardan node'a O(1)'de ulaştırır. O node'u listenin ortasından çıkarıp öne taşımak için önceki node'u bilmek gerekir. Tek yönlü listede bu O(n) olurdu. Doubly linked list'te `prev` işaretçisi sayesinde çıkarma O(1)'dir.
+Hash map, key'den node'a O(1)'de ulaştırır. O node'u listenin ortasından çıkarıp öne taşımak için önceki node'u bilmek gerekir. Tek yönlü listede bu O(n) olurdu. Doubly linked list'te `prev` pointer'ı sayesinde çıkarma O(1)'dir.
 
 ### Sentinel node'lar hangi özel durumları ortadan kaldırır?
 

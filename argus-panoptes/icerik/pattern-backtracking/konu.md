@@ -16,7 +16,7 @@ Tek bir yanlış hamleyi erken fark etmek, onunla başlayan bütün dizilimleri 
 dene(durum):
     çözüm tamamsa: kaydet, dön
     her seçenek için:
-        kurala uymuyorsa atla        ← budama (pruning)
+        kurala uymuyorsa atla        ← pruning (budama)
         seçeneği uygula              ← seç
         dene(yeni durum)             ← ilerle
         seçeneği geri al             ← geri al
@@ -24,7 +24,7 @@ dene(durum):
 
 Bu bir [DFS](/topics/algo-graph-traversal/)'tir. Gezilen graph önceden hazır değildir; her seçim onu o an oluşturur.
 
-## Alt kümeler: {1, 2, 3}
+## Subset'ler: {1, 2, 3}
 
 Her eleman için "önce bununla devam et, sonra bunu çıkar" deriz. Yalnızca **sağdaki** elemanları ekleyerek ilerlediğimiz için {1, 2} bulunur ama {2, 1} tekrar bulunmaz.
 
@@ -39,17 +39,17 @@ Her eleman için "önce bununla devam et, sonra bunu çıkar" deriz. Yalnızca *
 └─ [3]
 ```
 
-8 node, 8 alt küme: 2³. Her eleman ya var ya yok.
+8 node, 8 subset: 2³. Her eleman ya var ya yok.
 
 ## Üç temel biçim
 
 | Soru | Sonraki seçenekler | Sayı |
 |---|---|---|
-| Alt küme, kombinasyon | yalnızca sağdakiler | 2ⁿ |
-| Permütasyon (sıra önemli) | kullanılmamış **hepsi** | n! |
+| Subset, combination | yalnızca sağdakiler | 2ⁿ |
+| Permutation (sıra önemli) | kullanılmamış **hepsi** | n! |
 | Aynı eleman tekrar kullanılabilir | kendisi ve sağdakiler | hedefe bağlı |
 
-## Budama neyi değiştirir?
+## Pruning neyi değiştirir?
 
 8 vezir için:
 
@@ -65,7 +65,7 @@ Sonuç aynı: 92 çözüm. Fark, yanlış dalın ne kadar **erken** kesildiğind
 
 ## Backtracking mi, dynamic programming mi?
 
-- **Çözümlerin kendisi** isteniyorsa (bütün alt kümeler, bütün yollar): backtracking.
+- **Çözümlerin kendisi** isteniyorsa (bütün subset'ler, bütün yollar): backtracking.
 - Yalnızca **sayısı** ya da en iyi değer isteniyorsa ve aynı durumlar tekrar ediyorsa: [dynamic programming](/topics/algo-dp-climbing-stairs/).
 
 ## Nerede kullanılır
@@ -84,26 +84,26 @@ Sonuç aynı: 92 çözüm. Fark, yanlış dalın ne kadar **erken** kesildiğind
 ## Eksileri
 
 - En kötü durumda üsteldir; n büyüdükçe hızla imkânsızlaşır.
-- Hızı tamamen budamanın kalitesine bağlıdır.
+- Hızı tamamen pruning'in kalitesine bağlıdır.
 - Kötü yazılan regex'lerde olduğu gibi, bazı girdilerde aniden kilitlenebilir.
 
 ## Tuzaklar
 
 - Geri almayı unutmak. Bir daldaki seçim diğer dala sızar ve sonuçlar karışır.
 - Sonuca yolun **kopyası** yerine kendisini eklemek. Yol sonradan değişir; en sonda bütün sonuçlar aynı ve boş görünür.
-- Aynı değerden birden çok varsa tekrarları atlamamak. Diziyi sırala ve aynı seviyede öncekiyle aynı olan elemanı atla.
-- Kuralı yalnızca çözüm tamamlanınca kontrol etmek. Doğru çalışır ama budama olmadığı için kaba kuvvetten farkı kalmaz.
+- Aynı değerden birden çok varsa tekrarları atlamamak. Array'i sırala ve aynı seviyede öncekiyle aynı olan elemanı atla.
+- Kuralı yalnızca çözüm tamamlanınca kontrol etmek. Doğru çalışır ama pruning olmadığı için brute force'tan farkı kalmaz.
 
 ## Kendini sına
 
-### {1, 2, 2} kümesinin kaç **farklı** alt kümesi vardır?
+### {1, 2, 2} kümesinin kaç **farklı** subset'i vardır?
 
 {}, {1}, {2}, {1, 2}, {2, 2}, {1, 2, 2}: **6**. Tekrarlar atlanmasaydı {2} ve {1, 2} ikişer kez gelir, 8 çıkardı.
 
-### Toplamı hedefe eşit olan kombinasyonları ararken elemanları önceden sıralamak neden işe yarar?
+### Toplamı hedefe eşit olan combination'ları ararken elemanları önceden sıralamak neden işe yarar?
 
 Küçükten büyüğe giderken eklenecek eleman kalan hedeften büyükse, sağındakiler de büyüktür. Tek tek atlamak yerine döngüyü **tamamen** bitirebilirsin.
 
-### 10 elemanın bütün permütasyonlarını üretmek mümkün mü? 15 elemanın?
+### 10 elemanın bütün permutation'larını üretmek mümkün mü? 15 elemanın?
 
 10! = 3,6 milyon: birkaç saniyede. 15! = 1,3 trilyon: saniyede 100 milyon üretsen bile 3,6 saat sürer ve saklamaya yer yetmez. Bu büyüklükte soruyu ya budamak ya da dynamic programming'e çevirmek gerekir.

@@ -76,14 +76,14 @@ func main() {
 	check(len(SelectActivities([]Interval{{9, 18}, {10, 11}, {12, 13}})) == 2, "erken başlayan kuralı yanılır")
 	check(len(SelectActivities([]Interval{{9, 12}, {11, 13}, {12, 15}})) == 2, "kısa olan kuralı yanılır")
 
-	// 300 küçük rastgele günde greedy, kaba kuvvetle aynı sonucu vermeli.
+	// 300 küçük rastgele günde greedy, brute force ile aynı sonucu vermeli.
 	for range 300 {
 		items := make([]Interval, 8)
 		for i := range items {
 			start := rand.Intn(12)
 			items[i] = Interval{start, start + 1 + rand.Intn(5)}
 		}
-		check(len(SelectActivities(items)) == bruteForce(items), "kaba kuvvetle aynı")
+		check(len(SelectActivities(items)) == bruteForce(items), "brute force ile aynı")
 	}
 
 	check(CanReachEnd([]int{2, 3, 1, 1, 4}) && CanReachEnd([]int{0}), "ulaşılır")

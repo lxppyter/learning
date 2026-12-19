@@ -1,8 +1,8 @@
 use std::cmp::Ordering;
 
-// Sıralı dizide toplamı target olan çiftin index'leri. O(n) süre, O(1) alan
+// Sıralı array'de toplamı target olan çiftin index'leri. O(n) süre, O(1) alan
 fn pair_with_sum(a: &[i32], target: i32) -> Option<(usize, usize)> {
-    let (mut lo, mut hi) = (0, a.len().checked_sub(1)?); // boş dizide None
+    let (mut lo, mut hi) = (0, a.len().checked_sub(1)?); // boş array'de None
     while lo < hi {
         match (a[lo] + a[hi]).cmp(&target) {
             Ordering::Equal => return Some((lo, hi)),

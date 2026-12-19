@@ -7,12 +7,12 @@ class UnionFind {
   count: number; // grup sayısı
 
   constructor(n: number) {
-    this.parent = Array.from({ length: n }, (_, i) => i); // herkes kendi kökü
+    this.parent = Array.from({ length: n }, (_, i) => i); // herkes kendi root'u
     this.size = new Array<number>(n).fill(1);
     this.count = n;
   }
 
-  // Kökü bulur; yoldaki her elemanı doğrudan köke bağlar. Döngüyle yazıldı.
+  // Root'u bulur; yoldaki her elemanı doğrudan root'a bağlar. Döngüyle yazıldı.
   find(x: number): number {
     let root = x;
     while (this.parent[root] !== root) root = this.parent[root];
@@ -24,12 +24,12 @@ class UnionFind {
     return root;
   }
 
-  // Zaten aynı gruptaysa false döner (yönsüz graph'ta döngü sinyali).
+  // Zaten aynı gruptaysa false döner (undirected graph'ta cycle sinyali).
   union(a: number, b: number): boolean {
     let ra = this.find(a);
     let rb = this.find(b);
     if (ra === rb) return false;
-    if (this.size[ra] < this.size[rb]) [ra, rb] = [rb, ra]; // küçük ağaç büyüğün altına
+    if (this.size[ra] < this.size[rb]) [ra, rb] = [rb, ra]; // küçük tree büyüğün altına
     this.parent[rb] = ra;
     this.size[ra] += this.size[rb];
     this.count--;
@@ -41,7 +41,7 @@ class UnionFind {
   }
 }
 
-// Ağaca eklenince döngü kapatan ilk kenar (düğümler 1..n).
+// Tree'ye eklenince cycle kapatan ilk edge (node'lar 1..n).
 function redundantConnection(edges: [number, number][]): [number, number] | null {
   const uf = new UnionFind(edges.length + 1);
   for (const [u, v] of edges) if (!uf.union(u, v)) return [u, v];

@@ -18,7 +18,7 @@ Array, aynı boyuttaki elemanları bellekte **art arda** dizer. İlk elemanın a
 adres(i) = başlangıç + i × eleman_boyutu
 ```
 
-Bu yüzden `a[0]` ile `a[49999]` aynı sürede okunur: **O(1)**. Diziyi baştan saymaya gerek yoktur. Bu özelliğe random access (rastgele erişim) denir ve array'i bu kadar değerli yapan şey budur.
+Bu yüzden `a[0]` ile `a[49999]` aynı sürede okunur: **O(1)**. Array'i baştan saymaya gerek yoktur. Bu özelliğe random access (rastgele erişim) denir ve array'i bu kadar değerli yapan şey budur.
 
 Yan yana durmanın ikinci bir faydası daha var: işlemci belleği tek tek bayt değil, 64 baytlık bloklar hâlinde okur. Bir elemanı okuduğunda yanındakiler de cache'e (önbelleğe) gelir. Array üzerinde sırayla dolaşmak bu yüzden pratikte çok hızlıdır.
 
@@ -55,7 +55,7 @@ Dinamik array (Python'da `list`, Java'da `ArrayList`, Go'da slice, Rust'ta `Vec`
 
 n eleman eklerken kopyalama sayısı en fazla 1 + 2 + 4 + … + n'dir. Bu toplam **2n'den küçüktür**. Yani n ekleme için toplam iş en fazla n (yazma) + 2n (kopyalama) = 3n olur ve eleman başına **sabit** bir maliyet düşer.
 
-Bu hesaba amortized analysis (ortalaması alınmış analiz) denir: tek bir `push` bazen O(n) sürer, ama uzun bir dizi işlemin ortalaması O(1)'dir. Elif'in 50.000 öğrencisi için yaklaşık 16 taşıma olur, 50.000 değil.
+Bu hesaba amortized analysis (ortalaması alınmış analiz) denir: tek bir `push` bazen O(n) sürer, ama uzun bir array işlemin ortalaması O(1)'dir. Elif'in 50.000 öğrencisi için yaklaşık 16 taşıma olur, 50.000 değil.
 
 > Büyüme oranı neden iki kat? Sabit miktarda büyüseydik (her seferinde +10 yer), kopyalama toplamı n²/20 civarına çıkar ve ekleme ortalamada O(n) olurdu. Oranla büyümek şarttır. Bazı diller 1,5 kat kullanır: daha az boş yer bırakır, biraz daha sık taşır.
 
@@ -79,14 +79,14 @@ Sona ekleme ve sondan silme ise kaydırma gerektirmez. Bu yüzden array, stack o
 
 - Neredeyse her programın temel listesi: dillerin `list`, `Vec`, `ArrayList`, slice tipleri.
 - Görüntüler ve ses: pikseller ve örnekler büyük, düz array'lerde tutulur.
-- Başka veri yapılarının altında: [heap](/topics/ds-heap/), hash table, stack hep array üstüne kurulur.
+- Başka data structure'ların altında: [heap](/topics/ds-heap/), hash table, stack hep array üstüne kurulur.
 - Sıralı veride [binary search](/topics/algo-binary-search/) yapmak için.
 
 ## Artıları
 
 - Index ile erişim O(1).
 - Elemanlar yan yana olduğu için cache dostu; sırayla dolaşmak çok hızlı.
-- Ek bellek yükü az: eleman başına işaretçi (pointer) tutmaz.
+- Ek bellek yükü az: eleman başına pointer (işaretçi) tutmaz.
 
 ## Eksileri
 
@@ -109,7 +109,7 @@ Kapasite 1 → 2 → 4 → 8 → 16 → 32 olur: **5 taşıma**. Kopyalanan elem
 
 ### Neden bağlı liste değil de array'de `a[i]` O(1)?
 
-Array'de elemanlar yan yana ve aynı boyutta olduğu için adres `başlangıç + i × boyut` ile hesaplanır. [Linked list](/topics/ds-linked-list/)'te elemanlar bellekte dağınıktır; i'inci elemana gitmek için baştan i tane işaretçi izlemek gerekir, bu da O(n) eder.
+Array'de elemanlar yan yana ve aynı boyutta olduğu için adres `başlangıç + i × boyut` ile hesaplanır. [Linked list](/topics/ds-linked-list/)'te elemanlar bellekte dağınıktır; i'inci elemana gitmek için baştan i tane pointer izlemek gerekir, bu da O(n) eder.
 
 ### Büyüme oranını 2 yerine sabit +100 yapsak ne olur?
 

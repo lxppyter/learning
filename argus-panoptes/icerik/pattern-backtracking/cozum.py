@@ -2,7 +2,7 @@ from itertools import permutations as ready_permutations
 
 
 def subsets(nums):
-    """Bütün farklı alt kümeler. O(n · 2ⁿ)"""
+    """Bütün farklı subset'ler. O(n · 2ⁿ)"""
     a, out, path = sorted(nums), [], []  # eşitler yan yana gelsin
 
     def go(start):
@@ -40,7 +40,7 @@ def permutations(nums):
 
 
 def combination_sum(nums, target):
-    """Toplamı target olan kombinasyonlar; her sayı istenildiği kadar kullanılabilir."""
+    """Toplamı target olan combination'lar; her sayı istenildiği kadar kullanılabilir."""
     a, out, path = sorted(nums), [], []
 
     def go(start, left):
@@ -90,5 +90,5 @@ if __name__ == "__main__":
     assert queens(3)[0] == []
     solutions, placed = queens(8)
     assert len(solutions) == 92
-    assert placed == 2056  # budama sayesinde 16,8 milyon yerine
+    assert placed == 2056  # pruning sayesinde 16,8 milyon yerine
     print("tamam")

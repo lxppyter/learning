@@ -19,9 +19,9 @@ def update(n):
 
 
 def rotate_right(y):
-    """y'nin sol çocuğu x yukarı çıkar. Yeni kökü döndürür."""
+    """y'nin sol child'ı x yukarı çıkar. Yeni root'u döndürür."""
     x = y.left
-    y.left = x.right  # arada kalan alt ağaç
+    y.left = x.right  # arada kalan subtree
     x.right = y
     update(y)  # önce aşağı inen
     update(x)  # sonra yukarı çıkan
@@ -38,7 +38,7 @@ def rotate_left(x):
 
 
 def rebalance(n):
-    """Dört durumu düzeltir ve alt ağacın yeni kökünü döndürür."""
+    """Dört durumu düzeltir ve subtree'nin yeni root'unu döndürür."""
     update(n)
     if balance(n) > 1:
         if balance(n.left) < 0:

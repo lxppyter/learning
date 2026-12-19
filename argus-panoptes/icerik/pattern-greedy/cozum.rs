@@ -53,7 +53,7 @@ fn main() {
     assert_eq!(select_activities(&[(9, 18), (10, 11), (12, 13)]).len(), 2);
     assert_eq!(select_activities(&[(9, 12), (11, 13), (12, 15)]).len(), 2);
 
-    // 300 küçük rastgele günde greedy, kaba kuvvetle aynı sonucu vermeli.
+    // 300 küçük rastgele günde greedy, brute force ile aynı sonucu vermeli.
     let mut seed: u32 = 2463534242;
     let mut below = |n: u32| {
         seed ^= seed << 13;

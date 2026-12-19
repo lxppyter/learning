@@ -1,10 +1,10 @@
-// Adjacency list: her düğüm için komşu listesi. O(V + E) bellek.
+// Adjacency list: her node için neighbor listesi. O(V + E) bellek.
 fn adjacency_list(n: usize, edges: &[(usize, usize)], directed: bool) -> Vec<Vec<usize>> {
     let mut adj = vec![Vec::new(); n];
     for &(u, v) in edges {
         adj[u].push(v);
         if !directed {
-            adj[v].push(u); // yönsüz kenar iki kez yazılır
+            adj[v].push(u); // undirected edge iki kez yazılır
         }
     }
     adj
@@ -24,7 +24,7 @@ fn adjacency_matrix(n: usize, edges: &[(usize, usize)], directed: bool) -> Vec<V
 
 fn edge_count(adj: &[Vec<usize>], directed: bool) -> usize {
     let total: usize = adj.iter().map(|l| l.len()).sum();
-    if directed { total } else { total / 2 } // derecelerin toplamı = 2E
+    if directed { total } else { total / 2 } // degree'lerin toplamı = 2E
 }
 
 // Kasabanın yargıcı: kimseye güvenmez (out 0), herkes ona güvenir (in n-1).

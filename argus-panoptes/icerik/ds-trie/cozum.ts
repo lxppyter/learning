@@ -22,7 +22,7 @@ class Trie {
     n.isWord = true;
   }
 
-  // Önekin node'unu döndürür; yol koparsa null. O(L)
+  // Prefix'in node'unu döndürür; yol koparsa null. O(L)
   private walk(prefix: string): TrieNode | null {
     let n: TrieNode | undefined = this.root;
     for (const ch of prefix) {
@@ -40,7 +40,7 @@ class Trie {
     return this.walk(prefix) !== null;
   }
 
-  // Önekin altındaki bütün kelimeleri alfabetik sırayla toplar (DFS).
+  // Prefix'in altındaki bütün kelimeleri alfabetik sırayla toplar (DFS).
   withPrefix(prefix: string): string[] {
     const start = this.walk(prefix);
     const out: string[] = [];

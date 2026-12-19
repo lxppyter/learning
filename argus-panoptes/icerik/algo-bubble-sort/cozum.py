@@ -1,5 +1,5 @@
 def bubble_sort(a, key=lambda x: x):
-    """Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı dizide O(n)."""
+    """Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı array'de O(n)."""
     swaps = 0
     for end in range(len(a) - 1, 0, -1):
         swapped = False  # her turun başında sıfırla
@@ -9,7 +9,7 @@ def bubble_sort(a, key=lambda x: x):
                 swapped = True
                 swaps += 1
         if not swapped:
-            break  # değişiklik yok: dizi sıralı
+            break  # değişiklik yok: array sıralı
     return swaps
 
 
@@ -22,7 +22,7 @@ if __name__ == "__main__":
     assert bubble_sort([1, 2, 3]) == 0
     assert bubble_sort([]) == 0
 
-    # Kararlılık: yaşı eşit olanların sırası korunur.
+    # Stability: yaşı eşit olanların sırası korunur.
     people = [("Ali", 30), ("Ece", 25), ("Can", 30), ("Su", 25)]
     bubble_sort(people, key=lambda p: p[1])
     assert [name for name, _ in people] == ["Ece", "Su", "Ali", "Can"]

@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-// g[a] = a'dan çıkan (komşu, maliyet) çiftleri.
+// g[a] = a'dan çıkan (neighbor, maliyet) çiftleri.
 type Graph = Vec<Vec<(usize, u32)>>;
 
 // Her node için uzaklık (ulaşılamıyorsa None) ve önceki node. O((V + E) log V)

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-// Çocukları BTreeMap'te tutuyoruz: harfler sıralı gelir, listeleme alfabetik olur.
+// Child'ları BTreeMap'te tutuyoruz: harfler sıralı gelir, listeleme alfabetik olur.
 #[derive(Default)]
 struct TrieNode {
     children: BTreeMap<char, TrieNode>, // harf → node
@@ -22,7 +22,7 @@ impl Trie {
         n.is_word = true;
     }
 
-    // Önekin node'unu döndürür; yol koparsa None. O(L)
+    // Prefix'in node'unu döndürür; yol koparsa None. O(L)
     fn walk(&self, prefix: &str) -> Option<&TrieNode> {
         let mut n = &self.root;
         for ch in prefix.chars() {
@@ -39,7 +39,7 @@ impl Trie {
         self.walk(prefix).is_some()
     }
 
-    // Önekin altındaki bütün kelimeleri sırayla toplar (DFS).
+    // Prefix'in altındaki bütün kelimeleri sırayla toplar (DFS).
     fn with_prefix(&self, prefix: &str) -> Vec<String> {
         fn dfs(n: &TrieNode, path: &mut String, out: &mut Vec<String>) {
             if n.is_word {

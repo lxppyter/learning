@@ -1,6 +1,6 @@
 # Merge sort
 
-Diziyi ikiye böl, yarıları ayrı ayrı sırala, iki sıralı yarıyı tek geçişte birleştir. Girdi ne olursa olsun O(n log n) sürer ve eşit elemanların sırasını korur.
+Array'i ikiye böl, yarıları ayrı ayrı sırala, iki sıralı yarıyı tek geçişte birleştir. Girdi ne olursa olsun O(n log n) sürer ve eşit elemanların sırasını korur.
 
 ## Senaryo
 
@@ -12,7 +12,7 @@ Sonra aklına bir soru takılıyor: "Sıralı iki yarım bu kadar kolay birleşi
 
 ## Böl, sırala, birleştir
 
-Tek elemanlı bir dizi zaten sıralıdır. Bölmeye oraya kadar devam eder, sonra ikişer ikişer birleştirerek yukarı çıkarız. Bu yaklaşıma divide and conquer (böl ve fethet) denir.
+Tek elemanlı bir array zaten sıralıdır. Bölmeye oraya kadar devam eder, sonra ikişer ikişer birleştirerek yukarı çıkarız. Bu yaklaşıma divide and conquer (böl ve fethet) denir.
 
 ```
         [38, 27, 43, 3]
@@ -41,20 +41,20 @@ Bir taraf bittiğinde diğer tarafın kalanı olduğu gibi eklenir; zaten sıral
 
 ## Neden O(n log n)?
 
-- Diziyi ikiye bölmeyi en fazla **log₂ n** kez yapabilirsin. Bu, kat sayısıdır.
+- Array'i ikiye bölmeyi en fazla **log₂ n** kez yapabilirsin. Bu, kat sayısıdır.
 - Her katta bütün elemanlar bir kez birleştirilir: **n** iş.
 
-1.000.000 eleman için 20 kat × 1.000.000 = 20 milyon adım. [Bubble sort](/topics/algo-bubble-sort/) aynı dizide yaklaşık 500 milyar karşılaştırma yapar.
+1.000.000 eleman için 20 kat × 1.000.000 = 20 milyon adım. [Bubble sort](/topics/algo-bubble-sort/) aynı array'de yaklaşık 500 milyar karşılaştırma yapar.
 
-Dizinin sıralı, ters ya da karışık olması kat sayısını değiştirmez. En iyi ve en kötü durum aynıdır.
+Array'in sıralı, ters ya da karışık olması kat sayısını değiştirmez. En iyi ve en kötü durum aynıdır.
 
-## Kararlılık tek bir eşittir işaretinde
+## Stability tek bir eşittir işaretinde
 
-Birleştirirken iki baş eşitse **soldakini** al. Soldaki eleman orijinal dizide önce geliyordu; böylece eşitlerin sırası korunur. `<=` yerine `<` yazarsan sıralama yine doğru olur, ama kararlılık kaybolur.
+Birleştirirken iki baş eşitse **soldakini** al. Soldaki eleman orijinal array'de önce geliyordu; böylece eşitlerin sırası korunur. `<=` yerine `<` yazarsan sıralama yine doğru olur, ama stability kaybolur.
 
 ## Nerede kullanılır
 
-- Dillerin hazır sıralamaları: Python'un ve Java'nın nesne sıralaması (Timsort ailesi) ile Rust'ın kararlı `sort`'u birleştirme fikrine dayanır.
+- Dillerin hazır sıralamaları: Python'un ve Java'nın nesne sıralaması (Timsort ailesi) ile Rust'ın stable `sort`'u birleştirme fikrine dayanır.
 - Belleğe sığmayan veriyi sıralamak (external sort): parçaları sırala, diske yaz, sonra birleştir.
 - [Linked list](/topics/ds-linked-list/) sıralamak: rastgele erişim gerektirmez.
 - Ters çift (inversion) saymak: birleştirme sırasında bedavaya gelir.
@@ -62,7 +62,7 @@ Birleştirirken iki baş eşitse **soldakini** al. Soldaki eleman orijinal dizid
 ## Artıları
 
 - En kötü durumda da O(n log n).
-- Kararlıdır (stable).
+- Stable'dır.
 - Veriyi baştan sona sırayla okur; disk ve ağ üzerinden çalışmaya uygundur.
 
 ## Eksileri
@@ -73,15 +73,15 @@ Birleştirirken iki baş eşitse **soldakini** al. Soldaki eleman orijinal dizid
 
 ## Tuzaklar
 
-- Birleştirmede `<` kullanıp kararlılığı bozmak. Sonuç sıralı göründüğü için testlerde fark edilmez.
-- Her recursive çağrıda yeni diziler kopyalamak. Doğru çalışır ama çok bellek ayırır; tek bir yardımcı dizi yeterlidir.
+- Birleştirmede `<` kullanıp stability'yi bozmak. Sonuç sıralı göründüğü için testlerde fark edilmez.
+- Her recursive çağrıda yeni diziler kopyalamak. Doğru çalışır ama çok bellek ayırır; tek bir yardımcı array yeterlidir.
 - Bir taraf bitince diğerinin kalanını eklemeyi unutmak. Sonuç eksik elemanlı çıkar.
 
 ## Kendini sına
 
-### Merge sort zaten sıralı bir dizide daha hızlı çalışır mı?
+### Merge sort zaten sıralı bir array'de daha hızlı çalışır mı?
 
-Bu dersteki sürüm çalışmaz: kat sayısı ve kat başına iş aynıdır. Küçük bir ekle hızlandırılabilir: soldaki yarının son elemanı sağdakinin ilkinden küçük ya da eşitse birleştirmeyi atla. O zaman sıralı dizi O(n)'de biter.
+Bu dersteki sürüm çalışmaz: kat sayısı ve kat başına iş aynıdır. Küçük bir ekle hızlandırılabilir: soldaki yarının son elemanı sağdakinin ilkinden küçük ya da eşitse birleştirmeyi atla. O zaman sıralı array O(n)'de biter.
 
 ### Ters çift sayısı birleştirme sırasında nasıl bulunur?
 

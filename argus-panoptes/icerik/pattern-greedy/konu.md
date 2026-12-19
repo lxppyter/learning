@@ -78,7 +78,7 @@ Böyle durumlarda bütün seçenekleri hesaba katan [dynamic programming](/topic
 
 ## Tuzaklar
 
-- İlk aklına gelen kurala güvenmek. Küçük girdilerde kaba kuvvetle karşılaştırıp karşı örnek ara.
+- İlk aklına gelen kurala güvenmek. Küçük girdilerde brute force ile karşılaştırıp karşı örnek ara.
 - Yanlış şeye göre sıralamak. Çakışmayanları seçerken **bitişe**, birleştirirken [başlangıca](/topics/pattern-merge-intervals/) göre sıralanır.
 - Uç uca değen etkinliklerin çakışıp çakışmadığına karar vermemek.
 - Kazançlı sürümde aynı kuralı kullanmak. Biri 1.000 lira, diğerleri 10 lira kazandırıyorsa "en erken biten" artık yanlıştır; dynamic programming gerekir.

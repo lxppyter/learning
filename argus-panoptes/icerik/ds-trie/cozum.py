@@ -17,7 +17,7 @@ class Trie:
         n.is_word = True
 
     def _walk(self, prefix):
-        """Önekin node'unu döndürür; yol koparsa None. O(L)"""
+        """Prefix'in node'unu döndürür; yol koparsa None. O(L)"""
         n = self.root
         for ch in prefix:
             n = n.children.get(ch)
@@ -33,7 +33,7 @@ class Trie:
         return self._walk(prefix) is not None
 
     def with_prefix(self, prefix):
-        """Önekin altındaki bütün kelimeleri sırayla toplar (DFS)."""
+        """Prefix'in altındaki bütün kelimeleri sırayla toplar (DFS)."""
         out = []
 
         def dfs(n, path):

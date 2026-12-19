@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-// Array tabanlı min-heap. i'nin çocukları 2i+1 ve 2i+2, ebeveyni (i-1)/2.
+// Array tabanlı min-heap. i'nin child'ları 2i+1 ve 2i+2, parent'ı (i-1)/2.
 struct MinHeap {
     a: Vec<i32>,
 }
@@ -20,7 +20,7 @@ impl MinHeap {
         self.a.len()
     }
 
-    // O(log n): sona koy, ebeveyninden küçük olduğu sürece yukarı kaydır.
+    // O(log n): sona koy, parent'ından küçük olduğu sürece yukarı kaydır.
     fn push(&mut self, x: i32) {
         self.a.push(x);
         let mut i = self.a.len() - 1;
@@ -34,7 +34,7 @@ impl MinHeap {
         }
     }
 
-    // O(log n): kökü al, son elemanı köke taşı, aşağı kaydır.
+    // O(log n): root'u al, son elemanı root'a taşı, aşağı kaydır.
     fn pop(&mut self) -> Option<i32> {
         if self.a.is_empty() {
             return None;
@@ -46,7 +46,7 @@ impl MinHeap {
         Some(top)
     }
 
-    // Çocuklarının küçüğünden büyük olduğu sürece onunla yer değiştir.
+    // Child'larının küçüğünden büyük olduğu sürece onunla yer değiştir.
     fn sift_down(&mut self, mut i: usize) {
         let n = self.a.len();
         loop {

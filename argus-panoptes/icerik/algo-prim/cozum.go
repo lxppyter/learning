@@ -21,7 +21,7 @@ func (h *edgeHeap) Pop() any {
 	return last
 }
 
-// n node'lu yönsüz graph. MST kenarları ve toplam; graph bağlı değilse ok = false. O(E log V)
+// n node'lu undirected graph. MST edge'leri ve toplam; graph bağlı değilse ok = false. O(E log V)
 func Prim(n int, edges []Edge) (tree []Edge, total int, ok bool) {
 	adj := make([][]Edge, n)
 	for _, e := range edges {
@@ -33,18 +33,18 @@ func Prim(n int, edges []Edge) (tree []Edge, total int, ok bool) {
 		inTree[v] = true
 		for _, e := range adj[v] {
 			if !inTree[e.b] {
-				heap.Push(h, e) // dışarı çıkan kenarlar
+				heap.Push(h, e) // dışarı çıkan edge'ler
 			}
 		}
 	}
 	add(0)
 	for len(tree) < n-1 {
 		if h.Len() == 0 {
-			return nil, 0, false // kenar bitti ama herkes bağlanmadı
+			return nil, 0, false // edge bitti ama herkes bağlanmadı
 		}
 		e := heap.Pop(h).(Edge)
 		if inTree[e.b] {
-			continue // iki ucu da ağaçta: döngü olurdu
+			continue // iki ucu da tree'de: cycle olurdu
 		}
 		tree = append(tree, e)
 		total += e.cost
@@ -75,6 +75,6 @@ func main() {
 		edges[i].cost += 10
 	}
 	_, total, _ = Prim(4, edges)
-	check(total == 6+3*10, "aynı ağaç")
+	check(total == 6+3*10, "aynı tree")
 	fmt.Println("tamam")
 }

@@ -2,12 +2,12 @@ class UnionFind:
     """Path compression + union by size: işlem başına pratikte sabit süre."""
 
     def __init__(self, n):
-        self.parent = list(range(n))  # herkes kendi kökü
+        self.parent = list(range(n))  # herkes kendi root'u
         self.size = [1] * n
         self.count = n  # grup sayısı
 
     def find(self, x):
-        """Kökü bulur; yoldaki her elemanı doğrudan köke bağlar. Döngüyle yazıldı."""
+        """Root'u bulur; yoldaki her elemanı doğrudan root'a bağlar. Döngüyle yazıldı."""
         root = x
         while self.parent[root] != root:
             root = self.parent[root]
@@ -16,12 +16,12 @@ class UnionFind:
         return root
 
     def union(self, a, b):
-        """Zaten aynı gruptaysa False döner (yönsüz graph'ta döngü sinyali)."""
+        """Zaten aynı gruptaysa False döner (undirected graph'ta cycle sinyali)."""
         ra, rb = self.find(a), self.find(b)
         if ra == rb:
             return False
         if self.size[ra] < self.size[rb]:
-            ra, rb = rb, ra  # küçük ağaç büyüğün altına
+            ra, rb = rb, ra  # küçük tree büyüğün altına
         self.parent[rb] = ra
         self.size[ra] += self.size[rb]
         self.count -= 1
@@ -32,7 +32,7 @@ class UnionFind:
 
 
 def redundant_connection(edges):
-    """Ağaca eklenince döngü kapatan ilk kenar (düğümler 1..n)."""
+    """Tree'ye eklenince cycle kapatan ilk edge (node'lar 1..n)."""
     uf = UnionFind(len(edges) + 1)
     for u, v in edges:
         if not uf.union(u, v):

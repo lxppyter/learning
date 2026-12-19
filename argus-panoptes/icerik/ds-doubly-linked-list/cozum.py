@@ -14,7 +14,7 @@ class DoublyLinkedList:
         self.head.next, self.tail.prev = self.tail, self.head
         self.size = 0
 
-    # a ile a.next arasına ekler. Önce yeni node'un okları, sonra komşular.
+    # a ile a.next arasına ekler. Önce yeni node'un okları, sonra neighbor'lar.
     def _insert_after(self, a, value):
         x, b = Node(value), a.next
         x.prev, x.next = a, b

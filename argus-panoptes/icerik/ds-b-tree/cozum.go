@@ -7,12 +7,12 @@ import (
 
 type BNode struct {
 	keys     []int
-	children []*BNode // yaprakta boş
+	children []*BNode // leaf'te boş
 }
 
 func (n *BNode) leaf() bool { return len(n.children) == 0 }
 
-// Minimum derece t: her node'da (kök hariç) t-1 ile 2t-1 arası anahtar.
+// Minimum degree t: her node'da (root hariç) t-1 ile 2t-1 arası key.
 // Ekleme ve arama var; silme, node birleştirme gerektirdiği için burada yok.
 type BTree struct {
 	t    int
@@ -21,7 +21,7 @@ type BTree struct {
 
 func NewBTree(t int) *BTree { return &BTree{t: t, root: &BNode{}} }
 
-// O(log n); okunan node sayısı ağacın yüksekliği kadar.
+// O(log n); okunan node sayısı tree'nin yüksekliği kadar.
 func (b *BTree) Has(key int) bool {
 	for n := b.root; ; {
 		i, found := slices.BinarySearch(n.keys, key) // node içinde binary search
@@ -35,7 +35,7 @@ func (b *BTree) Has(key int) bool {
 	}
 }
 
-// Dolu olan i'inci çocuğu böler: ortadaki anahtar yukarı çıkar.
+// Dolu olan i'inci child'ı böler: ortadaki key yukarı çıkar.
 func (b *BTree) splitChild(parent *BNode, i int) {
 	t, left := b.t, parent.children[i]
 	right := &BNode{keys: slices.Clone(left.keys[t:])}
@@ -55,7 +55,7 @@ func (b *BTree) Insert(key int) bool {
 	}
 	full := 2*b.t - 1
 	if len(b.root.keys) == full {
-		b.root = &BNode{children: []*BNode{b.root}} // ağaç yalnızca buradan uzar
+		b.root = &BNode{children: []*BNode{b.root}} // tree yalnızca buradan uzar
 		b.splitChild(b.root, 0)
 	}
 	n := b.root
@@ -102,7 +102,7 @@ func (b *BTree) Height() int {
 	return h
 }
 
-// Bütün yapraklar aynı derinlikte mi ve anahtar sayıları kurala uyuyor mu?
+// Bütün leaf'ler aynı derinlikte mi ve key sayıları kurala uyuyor mu?
 func valid(n *BNode, t, depth int, isRoot bool) bool {
 	if len(n.keys) > 2*t-1 || (!isRoot && len(n.keys) < t-1) {
 		return false
@@ -143,13 +143,13 @@ func main() {
 		for i, k := range big.Keys() {
 			check(i == k, "sıra")
 		}
-		check(len(big.Keys()) == 5000, "5000 anahtar")
+		check(len(big.Keys()) == 5000, "5000 key")
 	}
 
 	wide := NewBTree(50)
 	for i := 0; i < 5000; i++ {
 		wide.Insert(i)
 	}
-	check(wide.Height() <= 3, "geniş node, alçak ağaç")
+	check(wide.Height() <= 3, "geniş node, alçak tree")
 	fmt.Println("tamam")
 }

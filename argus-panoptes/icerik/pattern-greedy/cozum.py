@@ -45,7 +45,7 @@ if __name__ == "__main__":
     assert len(select_activities([(9, 18), (10, 11), (12, 13)])) == 2
     assert len(select_activities([(9, 12), (11, 13), (12, 15)])) == 2
 
-    # 300 küçük rastgele günde greedy, kaba kuvvetle aynı sonucu vermeli.
+    # 300 küçük rastgele günde greedy, brute force ile aynı sonucu vermeli.
     rng = random.Random(7)
     for _ in range(300):
         starts = [rng.randrange(12) for _ in range(8)]

@@ -2,14 +2,14 @@
 // A topic is a folder with:
 //   konu.md    the explanation (see parseTopic for its sections)
 //   meta.json  category, level, search aliases, complexity and practice questions
-//   cozum.ts, cozum.py, cozum.go, cozum.rs  the same solution in four languages;
+//   cozum.ts, .py, .go, .rs, .cpp, .java  the same solution in six languages;
 //              each is a small program that checks itself (see kod-dogrula.mjs)
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 export const ROOT = join(import.meta.dirname, "..", "icerik");
-export const LANGS = { ts: "cozum.ts", python: "cozum.py", go: "cozum.go", rust: "cozum.rs" };
-export const CATEGORIES = ["Veri yapısı", "Algoritma", "Kalıp"];
+export const LANGS = { ts: "cozum.ts", python: "cozum.py", go: "cozum.go", rust: "cozum.rs", cpp: "cozum.cpp", java: "cozum.java" };
+export const CATEGORIES = ["Data structure", "Algorithm", "Pattern"];
 export const LEVELS = ["Junior", "Mid", "Senior"];
 
 // Sections with a fixed meaning; every other "## " section is part of the body.

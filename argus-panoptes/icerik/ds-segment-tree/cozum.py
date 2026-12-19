@@ -8,12 +8,12 @@ class SegmentTree:
     def __init__(self, items, combine, identity):  # O(n)
         self.n = len(items)
         self.combine, self.identity = combine, identity
-        self.t = [identity] * self.n + list(items)  # yapraklar t[n .. 2n-1]
+        self.t = [identity] * self.n + list(items)  # leaf'ler t[n .. 2n-1]
         for i in range(self.n - 1, 0, -1):
             self.t[i] = combine(self.t[2 * i], self.t[2 * i + 1])
 
     def update(self, i, value):
-        """O(log n): yaprağı değiştir, köke kadar yeniden hesapla."""
+        """O(log n): leaf'i değiştir, root'a kadar yeniden hesapla."""
         p = i + self.n
         self.t[p] = value
         p //= 2
@@ -26,7 +26,7 @@ class SegmentTree:
         left = right = self.identity
         a, b = l + self.n, r + self.n
         while a < b:
-            if a & 1:  # sağ çocuk: tek başına al
+            if a & 1:  # sağ child: tek başına al
                 left = self.combine(left, self.t[a])
                 a += 1
             if b & 1:

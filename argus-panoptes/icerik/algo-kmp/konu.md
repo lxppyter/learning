@@ -42,7 +42,7 @@ Her konum için şu sorunun cevabını önceden hesaplarız: "buraya kadarki par
 
 Uyuşmazlık olduğunda, o ana kadar uyuşan k harf varsa k yerine **lps[k − 1]** harf uyuşmuş gibi devam ederiz. Örnekte k = 4, lps[3] = 2: iki harf cepte.
 
-## Tabloyu kurmak da aynı algoritma
+## Tabloyu kurmak da aynı algorithm
 
 LPS'i hesaplamak, kelimeyi **kendi içinde** aramaktır. O ana kadar uyuşan uzunluk `k` olsun. Yeni harf kelimenin k'ıncı harfiyle aynıysa k artar; değilse `k = lps[k − 1]` ile geri çekilip tekrar denenir.
 

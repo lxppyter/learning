@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
-// Boyu k olan pencerelerin en büyük toplamı. O(n)
+// Boyu k olan window'ların en büyük toplamı. O(n)
 fn max_sum(a: &[i32], k: usize) -> Option<i32> {
     if k == 0 || k > a.len() {
         return None;
@@ -42,7 +42,7 @@ fn shortest_at_least(a: &[u32], target: u32) -> Option<usize> {
     best
 }
 
-// Her pencerenin en büyüğü: değerleri azalan sırada tutan index kuyruğu. O(n)
+// Her window'un en büyüğü: değerleri azalan sırada tutan index queue'su. O(n)
 fn window_max(a: &[i32], k: usize) -> Vec<i32> {
     let (mut q, mut out) = (VecDeque::new(), Vec::new());
     for (i, &x) in a.iter().enumerate() {
@@ -51,7 +51,7 @@ fn window_max(a: &[i32], k: usize) -> Vec<i32> {
         }
         q.push_back(i);
         if q[0] + k <= i {
-            q.pop_front(); // pencereden çıktı
+            q.pop_front(); // window'dan çıktı
         }
         if i + 1 >= k {
             out.push(a[q[0]]);

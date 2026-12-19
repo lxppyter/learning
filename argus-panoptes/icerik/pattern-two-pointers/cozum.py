@@ -1,5 +1,5 @@
 def pair_with_sum(a, target):
-    """Sıralı dizide toplamı target olan çiftin index'leri. O(n) süre, O(1) alan"""
+    """Sıralı array'de toplamı target olan çiftin index'leri. O(n) süre, O(1) alan"""
     lo, hi = 0, len(a) - 1
     while lo < hi:
         total = a[lo] + a[hi]
@@ -13,7 +13,7 @@ def pair_with_sum(a, target):
 
 
 def dedupe(a):
-    """Sıralı diziden tekrarları yerinde siler, yeni uzunluğu döndürür."""
+    """Sıralı array'den tekrarları yerinde siler, yeni uzunluğu döndürür."""
     write = 0
     for x in a:
         if write == 0 or x != a[write - 1]:

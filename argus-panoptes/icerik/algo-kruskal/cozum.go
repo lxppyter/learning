@@ -50,14 +50,14 @@ func byCost(edges []Edge) []Edge {
 	return sorted
 }
 
-// MST kenarları ve toplam; graph bağlı değilse ok = false. O(E log E)
+// MST edge'leri ve toplam; graph bağlı değilse ok = false. O(E log E)
 func Kruskal(n int, edges []Edge) (tree []Edge, total int, ok bool) {
 	uf := NewUnionFind(n)
 	for _, e := range byCost(edges) {
 		if len(tree) == n-1 {
-			break // ağaç tamam
+			break // tree tamam
 		}
-		if uf.Union(e.a, e.b) { // aynı gruptaysa döngü olurdu, atla
+		if uf.Union(e.a, e.b) { // aynı gruptaysa cycle olurdu, atla
 			tree = append(tree, e)
 			total += e.cost
 		}
@@ -98,7 +98,7 @@ func main() {
 	edges := []Edge{{0, 2, 4}, {1, 3, 6}, {0, 1, 1}, {2, 3, 3}, {1, 2, 2}}
 	tree, total, ok := Kruskal(4, edges)
 	check(ok && total == 6, "toplam")
-	check(slices.Equal(tree, []Edge{{0, 1, 1}, {1, 2, 2}, {2, 3, 3}}), "kenarlar")
+	check(slices.Equal(tree, []Edge{{0, 1, 1}, {1, 2, 2}, {2, 3, 3}}), "edge'ler")
 	check(edges[0] == Edge{0, 2, 4}, "girdi bozulmadı")
 	_, _, ok = Kruskal(5, edges)
 	check(!ok, "bağlı değil")

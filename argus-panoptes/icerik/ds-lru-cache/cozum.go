@@ -11,7 +11,7 @@ type lruNode[V any] struct {
 	prev, next *lruNode[V]
 }
 
-// Hash map (anahtar → node) + sentinel'li doubly linked list (en yeni başta).
+// Hash map (key → node) + sentinel'li doubly linked list (en yeni başta).
 type LRUCache[V any] struct {
 	capacity   int
 	nodes      map[int]*lruNode[V]
@@ -63,7 +63,7 @@ func (c *LRUCache[V]) Put(key int, value V) {
 	if len(c.nodes) > c.capacity {
 		oldest := c.tail.prev
 		c.unlink(oldest)
-		delete(c.nodes, oldest.key) // node anahtarını bu yüzden taşıyor
+		delete(c.nodes, oldest.key) // node key'ini bu yüzden taşıyor
 	}
 }
 

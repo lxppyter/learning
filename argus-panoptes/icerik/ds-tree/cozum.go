@@ -14,7 +14,7 @@ type Node struct {
 // Tekrar eden değerleri kabul etmeyen binary search tree.
 type BST struct{ Root *Node }
 
-// O(h): her adımda bir alt ağaç elenir.
+// O(h): her adımda bir subtree elenir.
 func (t *BST) Has(v int) bool {
 	for n := t.Root; n != nil; {
 		switch {
@@ -44,7 +44,7 @@ func insert(n *Node, v int) *Node {
 	return n
 }
 
-// O(h): yaprak, tek çocuk ve iki çocuk durumları.
+// O(h): leaf, tek child ve iki child durumları.
 func (t *BST) Delete(v int) { t.Root = del(t.Root, v) }
 
 func del(n *Node, v int) *Node {
@@ -58,12 +58,12 @@ func del(n *Node, v int) *Node {
 		n.Right = del(n.Right, v)
 	default:
 		if n.Left == nil {
-			return n.Right // yaprak ya da yalnız sağ çocuk
+			return n.Right // leaf ya da yalnız sağ child
 		}
 		if n.Right == nil {
-			return n.Left // yalnız sol çocuk
+			return n.Left // yalnız sol child
 		}
-		succ := n.Right // iki çocuk: sağ alt ağacın en küçüğü
+		succ := n.Right // iki child: sağ subtree'nin en küçüğü
 		for succ.Left != nil {
 			succ = succ.Left
 		}
@@ -123,14 +123,14 @@ func main() {
 	check(t.Has(7) && !t.Has(5), "has")
 	check(IsValidBST(t.Root, math.MinInt, math.MaxInt), "geçerli")
 
-	t.Delete(3) // iki çocuk: yerine 4 geçer
+	t.Delete(3) // iki child: yerine 4 geçer
 	check(t.Root.Left.Val == 4, "successor")
-	t.Delete(14) // tek çocuk
-	t.Delete(1)  // yaprak
+	t.Delete(14) // tek child
+	t.Delete(1)  // leaf
 	check(slices.Equal(t.Inorder(), []int{4, 6, 7, 8, 10, 13}), "silme sonrası")
 	check(IsValidBST(t.Root, math.MinInt, math.MaxInt), "hâlâ geçerli")
 
-	// Yalnızca çocuklara bakan doğrulama bunu kaçırır: 4, 5'in sağ alt ağacında ama 5'ten küçük.
+	// Yalnızca child'lara bakan doğrulama bunu kaçırır: 4, 5'in sağ subtree'sinde ama 5'ten küçük.
 	bad := &Node{Val: 5, Right: &Node{Val: 6, Left: &Node{Val: 4}}}
 	check(!IsValidBST(bad, math.MinInt, math.MaxInt), "geçersiz")
 

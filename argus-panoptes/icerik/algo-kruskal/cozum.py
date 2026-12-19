@@ -28,12 +28,12 @@ def by_cost(edges):
 
 
 def kruskal(n, edges):
-    """(MST kenarları, toplam); graph bağlı değilse None. O(E log E)"""
+    """(MST edge'leri, toplam); graph bağlı değilse None. O(E log E)"""
     uf, tree = UnionFind(n), []
     for a, b, cost in by_cost(edges):
         if len(tree) == n - 1:
-            break  # ağaç tamam
-        if uf.union(a, b):  # aynı gruptaysa döngü olurdu, atla
+            break  # tree tamam
+        if uf.union(a, b):  # aynı gruptaysa cycle olurdu, atla
             tree.append((a, b, cost))
     return (tree, sum(e[2] for e in tree)) if len(tree) == n - 1 else None
 

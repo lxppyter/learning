@@ -14,11 +14,11 @@ Deniz'in iki şartı var: bir sayfayı bulmak da, "en eski" sayfayı atmak da sa
 
 | İhtiyaç | Hangi yapı sağlar? |
 |---|---|
-| Anahtarla kaydı O(1)'de bulmak | [Hash table](/topics/ds-hashmap/) |
+| Key'le kaydı O(1)'de bulmak | [Hash table](/topics/ds-hashmap/) |
 | Kullanım sırasını tutmak, en eskiyi O(1)'de atmak | [Doubly linked list](/topics/ds-doubly-linked-list/) |
 | Ortadaki bir kaydı O(1)'de en öne taşımak | Doubly linked list + elde node referansı |
 
-Hash map anahtardan **node'a** işaret eder. Liste node'ları kullanım sırasına göre dizer: en önde en son kullanılan, en arkada en eski.
+Hash map key'den **node'a** işaret eder. Liste node'ları kullanım sırasına göre dizer: en önde en son kullanılan, en arkada en eski.
 
 ```
 map: { "haber-7": ●, "haber-3": ●, "haber-9": ● }
@@ -29,17 +29,17 @@ list:   [HEAD] ⇄ haber-9 ⇄ haber-7 ⇄ haber-3 ⇄ [TAIL]
 
 ## İşlemler
 
-**get(anahtar)**
+**get(key)**
 1. Map'te yoksa "yok" döndür.
 2. Varsa node'u listeden çıkar ve en öne koy: artık en son kullanılan o.
 3. Değeri döndür.
 
-**put(anahtar, değer)**
-1. Anahtar zaten varsa değerini güncelle ve node'u öne taşı.
+**put(key, değer)**
+1. Key zaten varsa değerini güncelle ve node'u öne taşı.
 2. Yoksa yeni node oluştur, öne ekle, map'e yaz.
 3. Kapasite aşıldıysa listenin **sonundaki** node'u çıkar ve map'ten de sil.
 
-Her adım ya bir map işlemi ya da birkaç işaretçi değişikliğidir. Hiçbir yerde döngü yok: her şey O(1).
+Her adım ya bir map işlemi ya da birkaç pointer değişikliğidir. Hiçbir yerde döngü yok: her şey O(1).
 
 ## Adım adım: kapasite 2
 
@@ -55,12 +55,12 @@ Her adım ya bir map işlemi ya da birkaç işaretçi değişikliğidir. Hiçbir
 
 `get(1)` çağrısı 1'i öne taşıdığı için, yer açmak gerekince atılan 2 oldu. LRU'nun bütün fikri bu: **okumak da kullanmaktır.**
 
-> Neden node'da anahtarı da saklıyoruz? Sondaki node'u atarken onu map'ten de silmek gerekir; map'ten silmek için anahtarı bilmek lazım. Node anahtarını taşımasaydı bulmak için map'i taramak gerekirdi.
+> Neden node'da key'i de saklıyoruz? Sondaki node'u atarken onu map'ten de silmek gerekir; map'ten silmek için key'i bilmek lazım. Node key'ini taşımasaydı bulmak için map'i taramak gerekirdi.
 
 ## Dillerin kısa yolları
 
 - Python: `collections.OrderedDict` ve `move_to_end`, `popitem(last=False)`. `functools.lru_cache` fonksiyon sonuçları için hazır bir LRU'dur.
-- TypeScript: `Map` ekleme sırasını korur; bir anahtarı silip yeniden eklemek onu sona taşır. Bu, kısa bir LRU yazmayı sağlar.
+- TypeScript: `Map` ekleme sırasını korur; bir key'i silip yeniden eklemek onu sona taşır. Bu, kısa bir LRU yazmayı sağlar.
 - Go: `container/list` ile map.
 - Rust: standart kütüphanede yok; `lru` crate'i yaygındır.
 
@@ -68,7 +68,7 @@ Mülakatta çoğu zaman bu kısa yolları kullanmadan, yapıyı kendin kurman be
 
 ## Nerede kullanılır
 
-- Web ve veritabanı cache'leri; işletim sisteminin sayfa önbelleği (yaklaşık LRU algoritmalarıyla).
+- Web ve veritabanı cache'leri; işletim sisteminin page cache'i (yaklaşık LRU algoritmalarıyla).
 - CDN'lerde ve tarayıcılarda en son kullanılan kaynakları tutmak.
 - Redis'in `allkeys-lru` gibi bellek boşaltma politikaları (Redis, maliyeti düşürmek için kesin değil yaklaşık LRU uygular).
 
@@ -80,7 +80,7 @@ Mülakatta çoğu zaman bu kısa yolları kullanmadan, yapıyı kendin kurman be
 
 ## Eksileri
 
-- Her kayıt için map girdisi ve iki işaretçi: bellek yükü küçük değil.
+- Her kayıt için map girdisi ve iki pointer: bellek yükü küçük değil.
 - Tek seferlik büyük bir tarama (örneğin bütün haberleri bir kez okuyan bir rapor) cache'teki sıcak kayıtların hepsini atabilir.
 - Sık ama aralıklı kullanılan kayıtları ayırt etmez; bunun için LFU (en az sıklıkla kullanılan) gibi politikalar vardır.
 
@@ -88,7 +88,7 @@ Mülakatta çoğu zaman bu kısa yolları kullanmadan, yapıyı kendin kurman be
 
 - `get`'te node'u öne taşımayı unutmak. O zaman yapı LRU değil, FIFO olur: ekleme sırasına göre atar.
 - Atılan node'u listeden çıkarıp map'ten silmeyi unutmak. Map büyümeye devam eder ve silinmiş node'lara işaret eder.
-- Var olan bir anahtarı `put` ederken yeni node eklemek. Aynı anahtar listede iki kez durur ve boyut yanlış sayılır.
+- Var olan bir key'i `put` ederken yeni node eklemek. Aynı key listede iki kez durur ve boyut yanlış sayılır.
 - Kapasite 0 durumunu düşünmemek: hiçbir şey saklanmamalı.
 
 ## Kendini sına
@@ -99,7 +99,7 @@ put(1,2,3) sonrası sıra 3 2 1. `get(1)` bulur, sıra 1 3 2. `put(4)` en eskiyi
 
 ### Neden tek yönlü linked list yetmez?
 
-`get` ile ortadaki bir node'u öne taşırken onu listeden çıkarmak gerekir. Bunun için önceki node'u bilmek lazım. Tek yönlü listede önceki node baştan yürünerek bulunur: O(n). Doubly linked list'te `prev` işaretçisi bu işi O(1) yapar.
+`get` ile ortadaki bir node'u öne taşırken onu listeden çıkarmak gerekir. Bunun için önceki node'u bilmek lazım. Tek yönlü listede önceki node baştan yürünerek bulunur: O(n). Doubly linked list'te `prev` pointer'ı bu işi O(1) yapar.
 
 ### LRU yerine "en eski ekleneni at" (FIFO) kullansaydık haber sitesinde ne olurdu?
 

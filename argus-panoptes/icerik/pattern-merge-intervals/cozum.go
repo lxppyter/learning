@@ -15,7 +15,7 @@ func Merge(intervals []Interval) []Interval {
 	out := []Interval{}
 	for _, x := range sorted {
 		if n := len(out); n > 0 && x.start <= out[n-1].end {
-			out[n-1].end = max(out[n-1].end, x.end) // içteki aralık kısaltmasın
+			out[n-1].end = max(out[n-1].end, x.end) // içteki interval kısaltmasın
 		} else {
 			out = append(out, x)
 		}
@@ -35,7 +35,7 @@ func Insert(sorted []Interval, x Interval) []Interval {
 	return append(append(out, x), sorted[i:]...)
 }
 
-// Aynı anda en fazla kaç aralık açık? (kaç oda gerekir) O(n log n)
+// Aynı anda en fazla kaç interval açık? (kaç oda gerekir) O(n log n)
 func MaxOverlap(intervals []Interval) int {
 	starts, ends := []int{}, []int{}
 	for _, x := range intervals {

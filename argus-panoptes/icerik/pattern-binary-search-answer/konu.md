@@ -1,6 +1,6 @@
 # Binary search on answer
 
-Cevabı hesaplamak yerine **tahmin edip kontrol etmek**. "Bu değer yeter mi?" sorusu bir noktaya kadar hayır, ondan sonra hep evet ise, sınır [binary search](/topics/algo-binary-search/) ile bulunur. Ortada sıralı bir dizi olması gerekmez.
+Cevabı hesaplamak yerine **tahmin edip kontrol etmek**. "Bu değer yeter mi?" sorusu bir noktaya kadar hayır, ondan sonra hep evet ise, sınır [binary search](/topics/algo-binary-search/) ile bulunur. Ortada sıralı bir array olması gerekmez.
 
 ## Senaryo
 
@@ -19,7 +19,7 @@ Kamyon büyüdükçe gün sayısı ya aynı kalır ya azalır. Asla artmaz. Deme
 | Gün | 5 | 4 | 3 | 3 | 2 |
 | 3 günde biter mi? | hayır | hayır | **evet** | evet | evet |
 
-Aradığımız, ilk "evet". Bu, sıralı dizide lower bound aramakla **aynı** sorudur.
+Aradığımız, ilk "evet". Bu, sıralı array'de lower bound aramakla **aynı** sorudur.
 
 ## Üç parça
 
@@ -56,7 +56,7 @@ Ve şu iki şart sağlanmalı: cevabı **bulmak** zor ama **kontrol etmek** kola
 - Kapasite planlama: istek süresini 200 ms altında tutan en az sunucu sayısı.
 - `git bisect`: hatayı getiren ilk commit. Aralık commit'ler, kontrol testler.
 - Video kalitesi ve sıkıştırma: dosyayı 10 MB altında tutan en yüksek kalite.
-- Kök alma ve denklem çözme: kontrol, f(x) ile hedefi karşılaştırmaktır.
+- Root alma ve denklem çözme: kontrol, f(x) ile hedefi karşılaştırmaktır.
 
 ## Artıları
 

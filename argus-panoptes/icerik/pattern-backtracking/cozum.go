@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Bütün farklı alt kümeler. O(n · 2ⁿ)
+// Bütün farklı subset'ler. O(n · 2ⁿ)
 func Subsets(nums []int) [][]int {
 	a := slices.Sorted(slices.Values(nums)) // eşitler yan yana gelsin
 	out, path := [][]int{}, []int{}
@@ -49,7 +49,7 @@ func Permutations(nums []int) [][]int {
 	return out
 }
 
-// Toplamı target olan kombinasyonlar; her sayı istenildiği kadar kullanılabilir.
+// Toplamı target olan combination'lar; her sayı istenildiği kadar kullanılabilir.
 func CombinationSum(nums []int, target int) [][]int {
 	a := slices.Sorted(slices.Values(nums))
 	out, path := [][]int{}, []int{}
@@ -105,11 +105,11 @@ func check(ok bool, msg string) {
 func same(a, b [][]int) bool { return slices.EqualFunc(a, b, slices.Equal[[]int]) }
 
 func main() {
-	check(same(Subsets([]int{1, 2, 3}), [][]int{{}, {1}, {1, 2}, {1, 2, 3}, {1, 3}, {2}, {2, 3}, {3}}), "alt kümeler")
+	check(same(Subsets([]int{1, 2, 3}), [][]int{{}, {1}, {1, 2}, {1, 2, 3}, {1, 3}, {2}, {2, 3}, {3}}), "subset'ler")
 	check(len(Subsets([]int{1, 2, 2})) == 6, "tekrarsız")
 	check(same(Permutations([]int{1, 2, 3}), [][]int{{1, 2, 3}, {1, 3, 2}, {2, 1, 3}, {2, 3, 1}, {3, 1, 2}, {3, 2, 1}}), "sıralamalar")
 	check(len(Permutations([]int{1, 2, 3, 4, 5})) == 120, "5!")
-	check(same(CombinationSum([]int{7, 2, 3, 6}, 7), [][]int{{2, 2, 3}, {7}}), "kombinasyonlar")
+	check(same(CombinationSum([]int{7, 2, 3, 6}, 7), [][]int{{2, 2, 3}, {7}}), "combination'lar")
 	check(len(CombinationSum([]int{2}, 3)) == 0, "yok")
 
 	four, _ := Queens(4)
@@ -117,6 +117,6 @@ func main() {
 	three, _ := Queens(3)
 	check(len(three) == 0, "3 vezir")
 	eight, placed := Queens(8)
-	check(len(eight) == 92 && placed == 2056, "8 vezir") // budama sayesinde 16,8 milyon yerine
+	check(len(eight) == 92 && placed == 2056, "8 vezir") // pruning sayesinde 16,8 milyon yerine
 	fmt.Println("tamam")
 }

@@ -2,7 +2,7 @@
 
 [EN](README_EN.md) | **TR**
 
-Argus Panoptes, veri yapılarını, algoritmaları ve problem çözme kalıplarını sıfırdan anlatan Türkçe bir sitedir. Her konu bir senaryoyla başlar, adım adım ilerler ve aynı çözümü dört dilde gösterir: TypeScript, Python, Go ve Rust.
+Argus Panoptes, data structures, algorithms ve problem çözme pattern'larını sıfırdan anlatan Türkçe bir sitedir. Her konu bir senaryoyla başlar, adım adım ilerler ve aynı çözümü altı dilde gösterir: TypeScript, Python, Go, Rust, C++ ve Java.
 
 *Argus Panoptes, Yunan mitolojisinde yüz gözlü, hiçbir şeyi gözden kaçırmayan devdir.*
 

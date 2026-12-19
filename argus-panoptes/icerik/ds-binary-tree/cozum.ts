@@ -9,7 +9,7 @@ class TreeNode {
   }
 }
 
-// Seviye seviye yazılmış array'den ağaç kurar: [1, 2, 3, null, 4].
+// Seviye seviye yazılmış array'den tree kurar: [1, 2, 3, null, 4].
 function fromLevelOrder(values: (number | null)[]): TreeNode | null {
   if (values.length === 0 || values[0] === null) return null;
   const root = new TreeNode(values[0]);
@@ -31,7 +31,7 @@ function size(t: TreeNode | null): number {
   return t === null ? 0 : 1 + size(t.left) + size(t.right);
 }
 
-// Kökten en uzak yaprağa kadar node sayısı. Boş ağaç 0.
+// Root'tan en uzak leaf'e kadar node sayısı. Boş tree 0.
 function height(t: TreeNode | null): number {
   return t === null ? 0 : 1 + Math.max(height(t.left), height(t.right));
 }
@@ -42,7 +42,7 @@ function countLeaves(t: TreeNode | null): number {
   return countLeaves(t.left) + countLeaves(t.right);
 }
 
-// Ağacı yerinde aynalar: her node'da sol ve sağ yer değiştirir.
+// Tree'yi yerinde aynalar: her node'da sol ve sağ yer değiştirir.
 function mirror(t: TreeNode | null): TreeNode | null {
   if (t === null) return null;
   const left = t.left;
@@ -51,7 +51,7 @@ function mirror(t: TreeNode | null): TreeNode | null {
   return t;
 }
 
-// Test için: ağacı tekrar seviye seviye array'e çevirir, sondaki null'ları atar.
+// Test için: tree'yi tekrar seviye seviye array'e çevirir, sondaki null'ları atar.
 function toLevelOrder(root: TreeNode | null): (number | null)[] {
   const out: (number | null)[] = [];
   const queue: (TreeNode | null)[] = [root];

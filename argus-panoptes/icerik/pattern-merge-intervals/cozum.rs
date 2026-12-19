@@ -7,7 +7,7 @@ fn merge(intervals: &[Interval]) -> Vec<Interval> {
     let mut out: Vec<Interval> = Vec::new();
     for (start, end) in sorted {
         match out.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end), // içteki aralık kısaltmasın
+            Some(last) if start <= last.1 => last.1 = last.1.max(end), // içteki interval kısaltmasın
             _ => out.push((start, end)),
         }
     }
@@ -22,7 +22,7 @@ fn insert(sorted: &[Interval], new: Interval) -> Vec<Interval> {
     [&sorted[..first], &[joined], &sorted[last..]].concat()
 }
 
-// Aynı anda en fazla kaç aralık açık? (kaç oda gerekir) O(n log n)
+// Aynı anda en fazla kaç interval açık? (kaç oda gerekir) O(n log n)
 fn max_overlap(intervals: &[Interval]) -> i32 {
     // -1, +1'den küçük olduğu için aynı saatte önce bitişler işlenir.
     let mut events: Vec<(i32, i32)> = intervals.iter().flat_map(|&(s, e)| [(s, 1), (e, -1)]).collect();

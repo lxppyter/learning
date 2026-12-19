@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// less(a, b): a köke daha yakın. Aynı sınıf min ve max heap olarak kullanılır.
+// less(a, b): a root'a daha yakın. Aynı sınıf min ve max heap olarak kullanılır.
 class Heap<T> {
   readonly items: T[] = [];
   private less: (a: T, b: T) => boolean;
@@ -12,7 +12,7 @@ class Heap<T> {
     let i = a.push(x) - 1;
     for (let p = (i - 1) >> 1; i > 0 && this.less(a[i], a[p]); i = p, p = (i - 1) >> 1) [a[i], a[p]] = [a[p], a[i]];
   }
-  // Kökü x ile değiştirir ve yerine indirir.
+  // Root'u x ile değiştirir ve yerine indirir.
   replaceTop(x: T): void {
     const a = this.items;
     a[0] = x;
@@ -29,7 +29,7 @@ class Heap<T> {
 // En yüksek puanlı k eleman, büyükten küçüğe. O(n log k) süre, O(k) alan
 function topK<T>(items: Iterable<T>, k: number, score: (x: T) => number): T[] {
   if (k < 1) return [];
-  const heap = new Heap<T>((a, b) => score(a) < score(b)); // kök: en zayıf finalist
+  const heap = new Heap<T>((a, b) => score(a) < score(b)); // root: en zayıf finalist
   for (const x of items) {
     if (heap.items.length < k) heap.push(x);
     else if (score(x) > score(heap.items[0])) heap.replaceTop(x);
@@ -44,7 +44,7 @@ function topFrequent<T>(items: T[], k: number): T[] {
   return topK(counts, k, ([, n]) => n).map(([x]) => x);
 }
 
-// Aynı soru kovalarla, O(n): buckets[s] = s kez geçenler.
+// Aynı soru bucket'larla, O(n): buckets[s] = s kez geçenler.
 function topFrequentBuckets<T>(items: T[], k: number): T[] {
   const counts = new Map<T, number>();
   for (const x of items) counts.set(x, (counts.get(x) ?? 0) + 1);

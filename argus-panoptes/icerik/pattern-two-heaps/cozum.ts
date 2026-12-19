@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// less(a, b): a köke daha yakın (bkz. heap dersi).
+// less(a, b): a root'a daha yakın (bkz. heap dersi).
 class Heap {
   private a: number[] = [];
   private less: (x: number, y: number) => boolean;
@@ -37,8 +37,8 @@ class Heap {
 }
 
 class MedianStream {
-  private low = new Heap((x, y) => x > y); // küçük yarı, kökü en büyüğü
-  private high = new Heap((x, y) => x < y); // büyük yarı, kökü en küçüğü
+  private low = new Heap((x, y) => x > y); // küçük yarı, root'u en büyüğü
+  private high = new Heap((x, y) => x < y); // büyük yarı, root'u en küçüğü
 
   // O(log n)
   add(x: number): void {
@@ -63,7 +63,7 @@ const seen = [5, 15, 1, 3].map((x) => {
 });
 assert.deepEqual(seen, [5, 10, 5, 4]); // dersteki tablo
 
-// Her adımda sıralayarak bulunan ortancayla karşılaştır.
+// Her adımda sıralayarak bulunan median'la karşılaştır.
 const s = new MedianStream();
 const sorted: number[] = [];
 for (let i = 0; i < 1000; i++) {

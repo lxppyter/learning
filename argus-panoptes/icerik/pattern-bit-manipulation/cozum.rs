@@ -1,4 +1,4 @@
-// İzin bayrakları: her özelliğe bir bit.
+// İzin flag'leri: her özelliğe bir bit.
 const READ: u8 = 1 << 0;
 const WRITE: u8 = 1 << 1;
 const EXEC: u8 = 1 << 2;
@@ -40,7 +40,7 @@ fn is_power_of_two(x: i32) -> bool {
     x > 0 && x & (x - 1) == 0
 }
 
-// Alt kümeler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)
+// Subset'ler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)
 fn subsets<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
     (0..1u32 << items.len())
         .map(|mask| (0..items.len()).filter(|i| mask >> i & 1 == 1).map(|i| items[i].clone()).collect())

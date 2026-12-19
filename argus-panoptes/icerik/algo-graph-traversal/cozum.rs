@@ -1,4 +1,4 @@
-// Node'lar 0..n; g[i], i'nin komşuları.
+// Node'lar 0..n; g[i], i'nin neighbor'ları.
 type Graph = Vec<Vec<usize>>;
 
 // Ziyaret sırası. O(V + E)
@@ -34,7 +34,7 @@ fn dfs(g: &Graph, start: usize) -> Vec<usize> {
     order
 }
 
-// Kenar sayısı en az olan yol; yoksa None.
+// Edge sayısı en az olan yol; yoksa None.
 fn shortest_path(g: &Graph, from: usize, to: usize) -> Option<Vec<usize>> {
     let mut parent = vec![None; g.len()];
     parent[from] = Some(from); // başlangıç kendini gösterir

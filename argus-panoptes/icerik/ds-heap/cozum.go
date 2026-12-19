@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// Array tabanlı min-heap. i'nin çocukları 2i+1 ve 2i+2, ebeveyni (i-1)/2.
+// Array tabanlı min-heap. i'nin child'ları 2i+1 ve 2i+2, parent'ı (i-1)/2.
 type MinHeap struct{ a []int }
 
 // Verilen slice'tan O(n)'de heap kurar (heapify).
@@ -20,7 +20,7 @@ func NewMinHeap(items []int) *MinHeap {
 
 func (h *MinHeap) Len() int { return len(h.a) }
 
-// O(log n): sona koy, ebeveyninden küçük olduğu sürece yukarı kaydır.
+// O(log n): sona koy, parent'ından küçük olduğu sürece yukarı kaydır.
 func (h *MinHeap) Push(x int) {
 	h.a = append(h.a, x)
 	for i := len(h.a) - 1; i > 0; {
@@ -33,7 +33,7 @@ func (h *MinHeap) Push(x int) {
 	}
 }
 
-// O(log n): kökü al, son elemanı köke taşı, aşağı kaydır.
+// O(log n): root'u al, son elemanı root'a taşı, aşağı kaydır.
 func (h *MinHeap) Pop() (int, bool) {
 	if len(h.a) == 0 {
 		return 0, false
@@ -48,7 +48,7 @@ func (h *MinHeap) Pop() (int, bool) {
 	return top, true
 }
 
-// Çocuklarının küçüğünden büyük olduğu sürece onunla yer değiştir.
+// Child'larının küçüğünden büyük olduğu sürece onunla yer değiştir.
 func (h *MinHeap) siftDown(i int) {
 	n := len(h.a)
 	for {

@@ -2,7 +2,7 @@ import heapq
 
 
 def prim(n, edges):
-    """n node'lu yönsüz graph. (MST kenarları, toplam); graph bağlı değilse None. O(E log V)"""
+    """n node'lu undirected graph. (MST edge'leri, toplam); graph bağlı değilse None. O(E log V)"""
     adj = [[] for _ in range(n)]
     for a, b, cost in edges:
         adj[a].append((cost, a, b))
@@ -11,16 +11,16 @@ def prim(n, edges):
     heapq.heapify(heap)
     while len(tree) < n - 1:
         if not heap:
-            return None  # kenar bitti ama herkes bağlanmadı
+            return None  # edge bitti ama herkes bağlanmadı
         cost, a, b = heapq.heappop(heap)
         if b in in_tree:
-            continue  # iki ucu da ağaçta: döngü olurdu
+            continue  # iki ucu da tree'de: cycle olurdu
         in_tree.add(b)
         tree.append((a, b, cost))
         total += cost
         for e in adj[b]:
             if e[2] not in in_tree:
-                heapq.heappush(heap, e)  # dışarı çıkan kenarlar
+                heapq.heappush(heap, e)  # dışarı çıkan edge'ler
     return tree, total
 
 
@@ -32,5 +32,5 @@ if __name__ == "__main__":
     assert prim(1, []) == ([], 0)
 
     plus_ten = [(a, b, c + 10) for a, b, c in edges]
-    assert prim(4, plus_ten)[1] == 6 + 3 * 10  # aynı ağaç
+    assert prim(4, plus_ten)[1] == 6 + 3 * 10  # aynı tree
     print("tamam")

@@ -11,7 +11,7 @@ type entry[V any] struct {
 	value V
 }
 
-// Separate chaining ile hash table. Anahtarlar metin.
+// Separate chaining ile hash table. Key'ler metin.
 type HashTable[V any] struct {
 	buckets [][]entry[V]
 	Size    int
@@ -38,7 +38,7 @@ func (t *HashTable[V]) Set(key string, value V) {
 	i := t.index(key)
 	for j := range t.buckets[i] {
 		if t.buckets[i][j].key == key {
-			t.buckets[i][j].value = value // anahtar varsa değeri güncelle
+			t.buckets[i][j].value = value // key varsa değeri güncelle
 			return
 		}
 	}
@@ -72,7 +72,7 @@ func (t *HashTable[V]) Delete(key string) bool {
 	return false
 }
 
-// İki katına büyü ve her anahtarı yeni yuva sayısına göre yeniden yerleştir.
+// İki katına büyü ve her key'i yeni yuva sayısına göre yeniden yerleştir.
 func (t *HashTable[V]) rehash() {
 	old := t.buckets
 	t.buckets = make([][]entry[V], len(old)*2)

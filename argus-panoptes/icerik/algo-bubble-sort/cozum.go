@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı dizide O(n).
+// Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı array'de O(n).
 func BubbleSort[T any](a []T, less func(x, y T) bool) int {
 	swaps := 0
 	for end := len(a) - 1; end > 0; end-- {
@@ -18,7 +18,7 @@ func BubbleSort[T any](a []T, less func(x, y T) bool) int {
 			}
 		}
 		if !swapped {
-			break // değişiklik yok: dizi sıralı
+			break // değişiklik yok: array sıralı
 		}
 	}
 	return swaps
@@ -46,9 +46,9 @@ func main() {
 	check(BubbleSort([]int{1, 2, 3}, num) == 0, "zaten sıralı")
 	check(BubbleSort(nil, num) == 0, "boş")
 
-	// Kararlılık: yaşı eşit olanların sırası korunur.
+	// Stability: yaşı eşit olanların sırası korunur.
 	people := []person{{"Ali", 30}, {"Ece", 25}, {"Can", 30}, {"Su", 25}}
 	BubbleSort(people, func(x, y person) bool { return x.age < y.age })
-	check(slices.Equal(people, []person{{"Ece", 25}, {"Su", 25}, {"Ali", 30}, {"Can", 30}}), "kararlı")
+	check(slices.Equal(people, []person{{"Ece", 25}, {"Su", 25}, {"Ali", 30}, {"Can", 30}}), "stable")
 	fmt.Println("tamam")
 }

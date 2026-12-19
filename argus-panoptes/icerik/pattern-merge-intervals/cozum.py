@@ -3,7 +3,7 @@ def merge(intervals):
     out = []
     for start, end in sorted(intervals):
         if out and start <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], end))  # içteki aralık kısaltmasın
+            out[-1] = (out[-1][0], max(out[-1][1], end))  # içteki interval kısaltmasın
         else:
             out.append((start, end))
     return out
@@ -20,7 +20,7 @@ def insert(intervals, new):
 
 
 def max_overlap(intervals):
-    """Aynı anda en fazla kaç aralık açık? (kaç oda gerekir) O(n log n)"""
+    """Aynı anda en fazla kaç interval açık? (kaç oda gerekir) O(n log n)"""
     # -1, +1'den küçük olduğu için aynı saatte önce bitişler işlenir.
     events = sorted([(s, +1) for s, _ in intervals] + [(e, -1) for _, e in intervals])
     best = active = 0

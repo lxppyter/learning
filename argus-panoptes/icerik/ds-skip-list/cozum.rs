@@ -5,7 +5,7 @@ const HEAD: usize = 0;
 
 struct SkipNode {
     val: i64,
-    next: Vec<Option<usize>>, // next[k]: k'inci kattaki sağ komşu
+    next: Vec<Option<usize>>, // next[k]: k'inci kattaki sağ neighbor
 }
 
 struct SkipList {
@@ -20,7 +20,7 @@ impl SkipList {
         SkipList { nodes: vec![head], levels: 1, seed: 2463534242 }
     }
 
-    // xorshift: her çalıştırmada aynı diziyi veren basit rastgele sayı üreteci.
+    // xorshift: her çalıştırmada aynı array'i veren basit rastgele sayı üreteci.
     fn coin(&mut self) -> bool {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 17;

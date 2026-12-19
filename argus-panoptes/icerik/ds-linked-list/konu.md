@@ -23,7 +23,7 @@ Linked list'in yapı taşı node (düğüm) denen küçük bir kutudur:
 - **next**: bir sonraki node'un adresi. Son node'da `null`'dır.
 - **tail**: son node. Tutmak zorunlu değil, ama sona eklemeyi O(1) yapar.
 
-Array'in aksine node'lar bellekte yan yana durmaz. Her biri ayrı bir yerde ayrılır ve aralarındaki tek bağ `next` işaretçisidir (pointer).
+Array'in aksine node'lar bellekte yan yana durmaz. Her biri ayrı bir yerde ayrılır ve aralarındaki tek bağ `next` pointer'ıdır.
 
 ## Başa ekleme: iki satır
 
@@ -32,7 +32,7 @@ yeni.next = head
 head = yeni
 ```
 
-Liste ne kadar uzun olursa olsun iki işaretçi değişir: **O(1)**. Baştan silme de aynı şekilde tek atamadır: `head = head.next`.
+Liste ne kadar uzun olursa olsun iki pointer değişir: **O(1)**. Baştan silme de aynı şekilde tek atamadır: `head = head.next`.
 
 ## Ortadaki bir node'u silmek
 
@@ -47,7 +47,7 @@ Kopma işlemi O(1)'dir, ama 7'yi bulmak için baştan yürümek gerekir. Bu yüz
 
 ## Adım adım: listeyi ters çevirmek
 
-Mülakatların en sevdiği soru. Üç işaretçiyle yapılır: `prev`, `cur`, `next`. Her adımda `cur`'un okunu geriye çevirip ilerleriz.
+Mülakatların en sevdiği soru. Üç pointer'la yapılır: `prev`, `cur`, `next`. Her adımda `cur`'un okunu geriye çevirip ilerleriz.
 
 | Adım | prev | cur | Yapılan |
 |---|---|---|---|
@@ -75,7 +75,7 @@ Kâğıt üzerinde linked list çok işlemde array'den iyi görünür. Pratikte 
 ## Nerede kullanılır
 
 - [Stack](/topics/ds-stack/) ve [queue](/topics/ds-queue/) uygulamaları.
-- Hash table'larda aynı kovaya düşen elemanları zincirlemek (chaining).
+- Hash table'larda aynı bucket'a düşen elemanları zincirlemek (chaining).
 - İşletim sistemi çekirdeklerinde boş bellek bloklarının ve süreçlerin listeleri.
 - [LRU cache](/topics/ds-lru-cache/): hash map ile birlikte [doubly linked list](/topics/ds-doubly-linked-list/).
 
@@ -88,7 +88,7 @@ Kâğıt üzerinde linked list çok işlemde array'den iyi görünür. Pratikte 
 ## Eksileri
 
 - Index ile erişim yok; i'inci elemana gitmek O(n).
-- Her eleman için fazladan bir işaretçi tutulur.
+- Her eleman için fazladan bir pointer tutulur.
 - Node'lar dağınık durduğu için cache dostu değildir; sırayla dolaşmak bile array'den yavaştır.
 
 ## Tuzaklar
@@ -106,7 +106,7 @@ Olmaz. Son node'u silmek için tail'i bir önceki node'a taşımak gerekir, ama 
 
 ### Bir linked list'in ortasındaki node'u tek geçişte nasıl bulursun?
 
-İki işaretçiyle: biri birer, diğeri ikişer adım ilerler. Hızlı olan sona vardığında yavaş olan tam ortadadır. Bu, [fast & slow pointers](/topics/pattern-fast-slow/) kalıbıdır.
+İki pointer'la: biri birer, diğeri ikişer adım ilerler. Hızlı olan sona vardığında yavaş olan tam ortadadır. Bu, [fast & slow pointers](/topics/pattern-fast-slow/) pattern'ıdır.
 
 ### Elinde yalnızca silinecek node'un kendisi var, head yok. Onu nasıl silersin?
 

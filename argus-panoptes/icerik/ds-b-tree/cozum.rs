@@ -1,7 +1,7 @@
 #[derive(Default)]
 struct BNode {
     keys: Vec<i32>,
-    children: Vec<BNode>, // yaprakta boş
+    children: Vec<BNode>, // leaf'te boş
 }
 
 impl BNode {
@@ -10,14 +10,14 @@ impl BNode {
     }
 }
 
-// Minimum derece t: her node'da (kök hariç) t-1 ile 2t-1 arası anahtar.
+// Minimum degree t: her node'da (root hariç) t-1 ile 2t-1 arası key.
 // Ekleme ve arama var; silme, node birleştirme gerektirdiği için burada yok.
 struct BTree {
     t: usize,
     root: BNode,
 }
 
-// Dolu olan i'inci çocuğu böler: ortadaki anahtar yukarı çıkar.
+// Dolu olan i'inci child'ı böler: ortadaki key yukarı çıkar.
 fn split_child(parent: &mut BNode, i: usize, t: usize) {
     let left = &mut parent.children[i];
     let mut right = BNode { keys: left.keys.split_off(t), children: Vec::new() };
@@ -34,7 +34,7 @@ impl BTree {
         BTree { t, root: BNode::default() }
     }
 
-    // O(log n); okunan node sayısı ağacın yüksekliği kadar.
+    // O(log n); okunan node sayısı tree'nin yüksekliği kadar.
     fn has(&self, key: i32) -> bool {
         let mut n = &self.root;
         loop {
@@ -53,7 +53,7 @@ impl BTree {
         let (t, full) = (self.t, 2 * self.t - 1);
         if self.root.keys.len() == full {
             let old = std::mem::take(&mut self.root);
-            self.root.children.push(old); // ağaç yalnızca buradan uzar
+            self.root.children.push(old); // tree yalnızca buradan uzar
             split_child(&mut self.root, 0, t);
         }
         let mut n = &mut self.root;
@@ -101,7 +101,7 @@ impl BTree {
     }
 }
 
-// Bütün yapraklar aynı derinlikte mi ve anahtar sayıları kurala uyuyor mu?
+// Bütün leaf'ler aynı derinlikte mi ve key sayıları kurala uyuyor mu?
 fn is_valid(n: &BNode, t: usize, depth: usize, is_root: bool) -> bool {
     if n.keys.len() > 2 * t - 1 || (!is_root && n.keys.len() < t - 1) {
         return false;
@@ -135,6 +135,6 @@ fn main() {
     for i in 0..5000 {
         wide.insert(i);
     }
-    assert!(wide.height() <= 3); // geniş node, alçak ağaç
+    assert!(wide.height() <= 3); // geniş node, alçak tree
     println!("tamam");
 }

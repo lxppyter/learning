@@ -43,7 +43,7 @@ fn upper_bound(a: &[i32], x: i32) -> usize {
     lo
 }
 
-// Döndürülmüş sıralı dizi: iki yarıdan en az biri her zaman sıralıdır.
+// Döndürülmüş sıralı array: iki yarıdan en az biri her zaman sıralıdır.
 fn search_rotated(a: &[i32], x: i32) -> Option<usize> {
     let (mut lo, mut hi) = (0, a.len());
     while lo < hi {
@@ -78,7 +78,7 @@ fn main() {
     assert_eq!(lower_bound(&[1, 3, 3, 3, 7], 3), 1);
     assert_eq!(upper_bound(&[1, 3, 3, 3, 7], 3), 4); // 4 - 1 = 3 tane 3 var
     assert_eq!(lower_bound(&[2, 5, 5, 5, 9], 6), 4);
-    assert_eq!(lower_bound(&[1, 2], 99), 2); // hepsi küçük: dizinin sonu
+    assert_eq!(lower_bound(&[1, 2], 99), 2); // hepsi küçük: array'in sonu
     for x in 0..16 {
         assert_eq!(lower_bound(&a, x), a.partition_point(|&v| v < x)); // hazır sürüm
     }

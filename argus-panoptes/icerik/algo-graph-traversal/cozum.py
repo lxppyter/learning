@@ -28,7 +28,7 @@ def dfs(g, start):
 
 
 def shortest_path(g, source, target):
-    """Kenar sayısı en az olan yol; yoksa None."""
+    """Edge sayısı en az olan yol; yoksa None."""
     parent, queue = {source: None}, deque([source])
     while queue:
         n = queue.popleft()

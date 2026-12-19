@@ -12,7 +12,7 @@ class BST:
     def __init__(self):
         self.root = None
 
-    # O(h): her adımda bir alt ağaç elenir.
+    # O(h): her adımda bir subtree elenir.
     def has(self, val):
         n = self.root
         while n is not None:
@@ -34,7 +34,7 @@ class BST:
 
         self.root = insert_at(self.root)
 
-    # O(h): yaprak, tek çocuk ve iki çocuk durumları.
+    # O(h): leaf, tek child ve iki child durumları.
     def delete(self, val):
         def delete_at(n, v):
             if n is None:
@@ -45,10 +45,10 @@ class BST:
                 n.right = delete_at(n.right, v)
             else:
                 if n.left is None:
-                    return n.right  # yaprak ya da yalnız sağ çocuk
+                    return n.right  # leaf ya da yalnız sağ child
                 if n.right is None:
-                    return n.left  # yalnız sol çocuk
-                succ = n.right  # iki çocuk: sağ alt ağacın en küçüğü
+                    return n.left  # yalnız sol child
+                succ = n.right  # iki child: sağ subtree'nin en küçüğü
                 while succ.left is not None:
                     succ = succ.left
                 n.val = succ.val
@@ -70,8 +70,8 @@ class BST:
         walk(self.root)
         return out
 
-    def height(self, n="kök"):
-        if n == "kök":
+    def height(self, n="root"):
+        if n == "root":
             n = self.root
         return 0 if n is None else 1 + max(self.height(n.left), self.height(n.right))
 
@@ -93,14 +93,14 @@ if __name__ == "__main__":
     assert t.has(7) and not t.has(5)
     assert is_valid_bst(t.root)
 
-    t.delete(3)  # iki çocuk: yerine 4 geçer
+    t.delete(3)  # iki child: yerine 4 geçer
     assert t.root.left.val == 4
-    t.delete(14)  # tek çocuk
-    t.delete(1)  # yaprak
+    t.delete(14)  # tek child
+    t.delete(1)  # leaf
     assert t.inorder() == [4, 6, 7, 8, 10, 13]
     assert is_valid_bst(t.root)
 
-    # Yalnızca çocuklara bakan doğrulama bunu kaçırır: 4, 5'in sağ alt ağacında ama 5'ten küçük.
+    # Yalnızca child'lara bakan doğrulama bunu kaçırır: 4, 5'in sağ subtree'sinde ama 5'ten küçük.
     bad = Node(5)
     bad.right = Node(6)
     bad.right.left = Node(4)

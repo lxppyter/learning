@@ -12,7 +12,7 @@ type scored[T any] struct {
 	item  T
 }
 
-// Min-heap: kök en zayıf finalist.
+// Min-heap: root en zayıf finalist.
 type finalists[T any] []scored[T]
 
 func (h finalists[T]) Len() int           { return len(h) }
@@ -38,7 +38,7 @@ func TopK[T any](items []T, k int, score func(T) int) []T {
 			heap.Push(h, s)
 		} else if s.score > (*h)[0].score {
 			(*h)[0] = s
-			heap.Fix(h, 0) // yeni kökü yerine indir
+			heap.Fix(h, 0) // yeni root'u yerine indir
 		}
 	}
 	slices.SortFunc(*h, func(a, b scored[T]) int { return cmp.Compare(b.score, a.score) })
@@ -66,7 +66,7 @@ func TopFrequent[T comparable](items []T, k int) []T {
 	return TopK(distinct, k, func(x T) int { return counts[x] })
 }
 
-// Aynı soru kovalarla, O(n): buckets[s] = s kez geçenler.
+// Aynı soru bucket'larla, O(n): buckets[s] = s kez geçenler.
 func TopFrequentBuckets[T comparable](items []T, k int) []T {
 	counts, distinct := count(items)
 	buckets := make([][]T, len(items)+1)

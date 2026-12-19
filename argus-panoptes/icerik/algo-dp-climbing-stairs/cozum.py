@@ -30,7 +30,7 @@ if __name__ == "__main__":
     assert all(climb_memo(n) == climb(n) for n in range(41))
     assert climb(50) == 20_365_011_074
 
-    assert min_coins([1, 5, 6], 10) == 2  # açgözlü yöntem 5 derdi
+    assert min_coins([1, 5, 6], 10) == 2  # greedy yöntem 5 derdi
     assert min_coins([1, 5, 6], 0) == 0
     assert min_coins([5], 3) == -1
     assert min_coins([2, 5], 11) == 4  # 5 + 2 + 2 + 2

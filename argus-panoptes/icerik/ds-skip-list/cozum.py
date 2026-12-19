@@ -9,7 +9,7 @@ class SkipNode:
 
     def __init__(self, val, levels):
         self.val = val
-        self.next = [None] * levels  # next[k]: k'inci kattaki sağ komşu
+        self.next = [None] * levels  # next[k]: k'inci kattaki sağ neighbor
 
 
 class SkipList:

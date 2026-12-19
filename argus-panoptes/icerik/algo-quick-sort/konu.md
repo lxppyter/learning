@@ -12,9 +12,9 @@ Kerem sınavdan çıkan 300 kâğıdı nota göre dizecek. Rastgele bir kâğıt
 
 ## Partition: pivotun etrafında ayırmak
 
-Dizi `[7, 2, 9, 4, 5]`, pivot son eleman: 5. `i` küçüklerin biteceği yeri gösterir.
+Array `[7, 2, 9, 4, 5]`, pivot son eleman: 5. `i` küçüklerin biteceği yeri gösterir.
 
-| j | a[j] | a[j] < 5? | İşlem | Dizi |
+| j | a[j] | a[j] < 5? | İşlem | Array |
 |---|---|---|---|---|
 | 0 | 7 | hayır | | [7, 2, 9, 4, 5] |
 | 1 | 2 | evet | a[0] ↔ a[1], i = 1 | [2, 7, 9, 4, 5] |
@@ -31,13 +31,13 @@ Tek geçiş, O(n), ek bellek yok. 5 son yerinde.
 | Ortaya yakın | yarı yarıya | log n | O(n log n) |
 | Her seferinde en küçük ya da en büyük | 0 ve n − 1 | n | O(n²) |
 
-Pivot olarak hep ilk ya da son elemanı almak masum görünür. Oysa **zaten sıralı** bir dizi geldiğinde pivot her seferinde en büyük olur ve algoritma en kötü hâline düşer. Gerçek hayatta sıralı veri çok yaygındır.
+Pivot olarak hep ilk ya da son elemanı almak masum görünür. Oysa **zaten sıralı** bir array geldiğinde pivot her seferinde en büyük olur ve algoritma en kötü hâline düşer. Gerçek hayatta sıralı veri çok yaygındır.
 
 Çözüm: pivotu **rastgele** seç. En kötü durum hâlâ mümkündür ama artık girdiye değil şansa bağlıdır ve ihtimali yok denecek kadar azdır.
 
 ## Çok sayıda eşit eleman
 
-Bütün elemanlar aynıysa yukarıdaki partition hepsini aynı tarafa atar: yine O(n²). Çözüm diziyi **üçe** ayırmaktır: pivottan küçükler, pivota **eşitler**, büyükler. Eşitler yerindedir, bir daha bakılmaz. Bu derste kodladığımız sürüm budur.
+Bütün elemanlar aynıysa yukarıdaki partition hepsini aynı tarafa atar: yine O(n²). Çözüm array'i **üçe** ayırmaktır: pivottan küçükler, pivota **eşitler**, büyükler. Eşitler yerindedir, bir daha bakılmaz. Bu derste kodladığımız sürüm budur.
 
 ```
 [ küçükler | eşitler | bakılmadı | büyükler ]
@@ -46,15 +46,15 @@ Bütün elemanlar aynıysa yukarıdaki partition hepsini aynı tarafa atar: yine
 
 ## Quickselect: hepsini sıralamadan k'ıncıyı bulmak
 
-Yalnızca ortanca (median) ya da k'ıncı en küçük eleman gerekiyorsa iki tarafı da sıralamaya gerek yok. Partition'dan sonra k hangi taraftaysa **yalnızca oraya** git. İş her adımda yaklaşık yarıya iner: n + n/2 + n/4 + … ≈ 2n, yani ortalama **O(n)**.
+Yalnızca median (ortanca) ya da k'ıncı en küçük eleman gerekiyorsa iki tarafı da sıralamaya gerek yok. Partition'dan sonra k hangi taraftaysa **yalnızca oraya** git. İş her adımda yaklaşık yarıya iner: n + n/2 + n/4 + … ≈ 2n, yani ortalama **O(n)**.
 
 ## Merge sort mu, quick sort mu?
 
 | | Quick sort | Merge sort |
 |---|---|---|
 | En kötü süre | O(n²) | O(n log n) |
-| Ek bellek | O(log n) çağrı yığını | O(n) |
-| Kararlı mı? | hayır | evet |
+| Ek bellek | O(log n) call stack'i | O(n) |
+| Stable mı? | hayır | evet |
 | Bellekteki sayılarda | genellikle daha hızlı | biraz yavaş |
 
 Gerçek kütüphaneler ikisinin iyi yanını alır: Go'nun `slices.Sort`'u quick sort ile başlar, kötüye gittiğini anlarsa [heap sort](/topics/algo-heap-sort/)'a geçer. Böylece en kötü durum da O(n log n) olur.
@@ -62,24 +62,24 @@ Gerçek kütüphaneler ikisinin iyi yanını alır: Go'nun `slices.Sort`'u quick
 ## Nerede kullanılır
 
 - Dillerin kararsız hazır sıralamaları (Go'da ve Rust'ta `sort_unstable` ailesi).
-- Quickselect ile ortanca, yüzdelik dilim ve "en büyük k" soruları.
+- Quickselect ile median, percentile dilim ve "en büyük k" soruları.
 - Belleğin kısıtlı olduğu yerde sıralama.
 
 ## Artıları
 
-- Pratikte çok hızlı: diziyi sırayla tarar, cache dostudur.
-- Yerinde çalışır; yalnızca çağrı yığını için yer ister.
+- Pratikte çok hızlı: array'i sırayla tarar, cache dostudur.
+- Yerinde çalışır; yalnızca call stack'i için yer ister.
 - Aynı fikir quickselect ile O(n)'de seçim yapar.
 
 ## Eksileri
 
 - En kötü durumda O(n²).
-- Kararlı değildir.
+- Stable değildir.
 - Doğru pivot ve eşit eleman yönetimi dikkat ister.
 
 ## Tuzaklar
 
-- Pivotu hep ilk ya da son eleman seçmek. Sıralı girdide O(n²) ve derin recursion; büyük dizide stack overflow.
+- Pivotu hep ilk ya da son eleman seçmek. Sıralı girdide O(n²) ve derin recursion; büyük array'de stack overflow.
 - Eşit elemanları düşünmemek. Yalnızca birkaç farklı değer içeren bir milyon kayıt, iki parçalı sürümü felce uğratır.
 - Üçlü ayırmada büyükle yer değiştirdikten sonra `i`'yi ilerletmek. Sağdan gelen elemana daha bakılmamıştır; `i` yerinde kalmalı.
 - İki tarafa da recursive inmek. Küçük tarafa in, büyüğüne döngüyle devam et; çağrı derinliği en kötüde bile log n'de kalır.
@@ -90,7 +90,7 @@ Gerçek kütüphaneler ikisinin iyi yanını alır: Go'nun `slices.Sort`'u quick
 
 4 + 3 + 2 + 1 = **10**. Her adımda yalnızca pivot yerine oturur, kalan bir küçülür: n(n − 1)/2.
 
-### Partition'dan sonra pivot index 6'da. Dizinin 4. en küçük elemanını arıyorsun. Ne yaparsın?
+### Partition'dan sonra pivot index 6'da. Array'in 4. en küçük elemanını arıyorsun. Ne yaparsın?
 
 4. en küçük elemanın index'i 3'tür. 3 < 6 olduğu için yalnızca **sol** tarafta devam ederim, sağ tarafa hiç bakmam.
 

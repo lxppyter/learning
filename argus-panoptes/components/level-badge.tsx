@@ -9,7 +9,7 @@ const STYLE: Record<Level, string> = {
 
 export function LevelBadge({ level, className }: { level: Level; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] tracking-wide", STYLE[level], className)}>
+    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-xs tracking-wide", STYLE[level], className)}>
       {level}
     </span>
   );

@@ -21,15 +21,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return t ? { title: t.title, description: duzMetin(t.summary) } : {};
 }
 
-const DIFFICULTY: Record<string, string> = { Easy: "Kolay", Medium: "Orta", Hard: "Zor" };
-
 function List({ title, items, tone }: { title: string; items: string[]; tone: "plus" | "minus" | "dot" }) {
   if (!items.length) return null;
   const mark = { plus: "+", minus: "−", dot: "•" }[tone];
   return (
     <div className="rounded-xl border border-border bg-card p-5">
       <h3 className="font-heading font-semibold mb-3">{title}</h3>
-      <ul className="space-y-2 font-serif text-[15px] leading-relaxed text-foreground/85">
+      <ul className="space-y-2 font-serif text-base leading-relaxed text-foreground">
         {items.map((it, i) => (
           <li key={i} className="flex gap-2.5">
             <span className={cn("font-mono shrink-0", tone === "minus" ? "text-orchid" : "text-salmon")}>{mark}</span>
@@ -50,7 +48,7 @@ export default async function TopicPage({ params }: Props) {
   );
 
   return (
-    <article className="mx-auto max-w-6xl px-5 pt-10">
+    <article className="mx-auto max-w-6xl xl:max-w-[92rem] px-5 xl:px-8 pt-10">
       <nav className="font-mono text-xs text-muted-foreground mb-8 flex items-center gap-2">
         <Link href="/#konular" className="hover:text-foreground">
           Konular
@@ -73,9 +71,9 @@ export default async function TopicPage({ params }: Props) {
         <Prose className="prose-inline prose-lead mt-5">{t.summary}</Prose>
       </header>
 
-      <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)]">
+      <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="min-w-0 space-y-10">
-          <aside className="rounded-xl border border-cotinga bg-cotinga/25 p-6">
+          <aside className="rounded-xl border border-cotinga bg-cotinga/20 p-6">
             <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-salmon mb-3">Senaryo</p>
             <Prose>{t.scenario}</Prose>
           </aside>
@@ -123,13 +121,13 @@ export default async function TopicPage({ params }: Props) {
           )}
         </div>
 
-        <aside className="min-w-0 lg:sticky lg:top-24 lg:self-start space-y-8">
+        <aside className="min-w-0 xl:sticky xl:top-24 xl:self-start space-y-8">
           <section>
             <h2 className="font-heading text-xl font-semibold mb-1">Kod</h2>
             <p className="text-sm text-muted-foreground mb-3">
-              Aynı çözüm dört dilde. Alttaki denemeler sonucu kontrol eder; dosyayı çalıştırırsan kendini sınar.
+              Aynı çözüm altı dilde. Alttaki denemeler sonucu kontrol eder; dosyayı çalıştırırsan kendini sınar.
             </p>
-            <div className="lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto rounded-xl">
+            <div className="xl:max-h-[calc(100vh-14rem)] xl:overflow-y-auto rounded-xl">
               <CodeTabs tabs={tabs} />
             </div>
           </section>
@@ -154,7 +152,7 @@ export default async function TopicPage({ params }: Props) {
                           q.difficulty === "Easy" ? "text-warm-gray" : q.difficulty === "Medium" ? "text-salmon" : "text-orchid",
                         )}
                       >
-                        {DIFFICULTY[q.difficulty]}
+                        {q.difficulty}
                       </span>
                     </a>
                   </li>

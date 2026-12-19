@@ -2,7 +2,7 @@ import heapq
 
 
 class MinHeap:
-    """Array tabanlı min-heap. i'nin çocukları 2i+1 ve 2i+2, ebeveyni (i-1)//2."""
+    """Array tabanlı min-heap. i'nin child'ları 2i+1 ve 2i+2, parent'ı (i-1)//2."""
 
     def __init__(self, items=()):
         # Verilen listeden O(n)'de heap kurar (heapify).
@@ -16,7 +16,7 @@ class MinHeap:
     def peek(self):  # O(1)
         return self.a[0] if self.a else None
 
-    # O(log n): sona koy, ebeveyninden küçük olduğu sürece yukarı kaydır.
+    # O(log n): sona koy, parent'ından küçük olduğu sürece yukarı kaydır.
     def push(self, x):
         a = self.a
         a.append(x)
@@ -28,7 +28,7 @@ class MinHeap:
             a[p], a[i] = a[i], a[p]
             i = p
 
-    # O(log n): kökü al, son elemanı köke taşı, aşağı kaydır.
+    # O(log n): root'u al, son elemanı root'a taşı, aşağı kaydır.
     def pop(self):
         if not self.a:
             return None
@@ -38,7 +38,7 @@ class MinHeap:
             self._sift_down(0)
         return top
 
-    # Çocuklarının küçüğünden büyük olduğu sürece onunla yer değiştir.
+    # Child'larının küçüğünden büyük olduğu sürece onunla yer değiştir.
     def _sift_down(self, i):
         a, n = self.a, len(self.a)
         while True:

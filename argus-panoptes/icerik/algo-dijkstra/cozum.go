@@ -88,6 +88,6 @@ func main() {
 
 	g["B"]["D"], g["D"]["B"] = 1, 1
 	dist, _ = Dijkstra(g, "A")
-	check(dist["E"] == 7, "ucuzlayan kenar")
+	check(dist["E"] == 7, "ucuzlayan edge")
 	fmt.Println("tamam")
 }

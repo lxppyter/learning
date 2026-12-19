@@ -47,7 +47,7 @@ assert.deepEqual(selectActivities(day), [[9, 10], [10, 12], [12, 14]]);
 assert.equal(selectActivities([[9, 18], [10, 11], [12, 13]]).length, 2);
 assert.equal(selectActivities([[9, 12], [11, 13], [12, 15]]).length, 2);
 
-// 300 küçük rastgele günde greedy, kaba kuvvetle aynı sonucu vermeli.
+// 300 küçük rastgele günde greedy, brute force ile aynı sonucu vermeli.
 for (let round = 0; round < 300; round++) {
   const items = Array.from({ length: 8 }, (): Interval => {
     const start = Math.floor(Math.random() * 12);

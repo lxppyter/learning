@@ -36,7 +36,7 @@ def quick_sort(a, lo=0, hi=None):
 def quick_select(items, k):
     """k'ıncı en küçük eleman (k = 0 en küçük). Ortalama O(n)."""
     if not 0 <= k < len(items):
-        raise IndexError("k dizinin dışında")
+        raise IndexError("k array'in dışında")
     a, lo, hi = list(items), 0, len(items) - 1
     while True:
         lt, gt = partition(a, lo, hi)
@@ -63,7 +63,7 @@ if __name__ == "__main__":
         assert data == want
 
     assert quick_select([7, 2, 9, 4, 5], 0) == 2
-    assert quick_select([7, 2, 9, 4, 5], 2) == 5  # ortanca
+    assert quick_select([7, 2, 9, 4, 5], 2) == 5  # median
     assert quick_select([3, 3, 3, 1], 1) == 3
     try:
         quick_select([1], 1)

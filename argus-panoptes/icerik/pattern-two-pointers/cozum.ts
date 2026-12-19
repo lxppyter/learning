@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Sıralı dizide toplamı target olan çiftin index'leri. O(n) süre, O(1) alan
+// Sıralı array'de toplamı target olan çiftin index'leri. O(n) süre, O(1) alan
 function pairWithSum(a: number[], target: number): [number, number] | null {
   let lo = 0;
   let hi = a.length - 1;
@@ -13,7 +13,7 @@ function pairWithSum(a: number[], target: number): [number, number] | null {
   return null;
 }
 
-// Sıralı diziden tekrarları yerinde siler, yeni uzunluğu döndürür.
+// Sıralı array'den tekrarları yerinde siler, yeni uzunluğu döndürür.
 function dedupe(a: number[]): number {
   let write = 0;
   for (const x of a) {

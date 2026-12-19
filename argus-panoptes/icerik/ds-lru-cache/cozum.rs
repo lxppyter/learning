@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-// Hash map (anahtar → node index) + arena üzerinde doubly linked list.
-// Node'lar bir Vec'te durur, işaretçi yerine index kullanılır (bkz. doubly linked list).
+// Hash map (key → node index) + arena üzerinde doubly linked list.
+// Node'lar bir Vec'te durur, pointer yerine index kullanılır (bkz. doubly linked list).
 // 0 = HEAD, 1 = TAIL sentinel'leri; en yeni HEAD'in hemen arkasında.
 const HEAD: usize = 0;
 const TAIL: usize = 1;
@@ -78,7 +78,7 @@ impl<V: Clone> LRUCache<V> {
         if self.map.len() > self.capacity {
             let oldest = self.nodes[TAIL].prev;
             self.unlink(oldest);
-            self.map.remove(&self.nodes[oldest].key); // node anahtarını bu yüzden taşıyor
+            self.map.remove(&self.nodes[oldest].key); // node key'ini bu yüzden taşıyor
             self.nodes[oldest].value = None;
             self.free.push(oldest);
         }

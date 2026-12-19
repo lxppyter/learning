@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Boyu k olan pencerelerin en büyük toplamı. O(n)
+// Boyu k olan window'ların en büyük toplamı. O(n)
 function maxSum(a: number[], k: number): number | null {
   if (k < 1 || k > a.length) return null;
   let sum = 0;
@@ -41,7 +41,7 @@ function shortestAtLeast(a: number[], target: number): number {
   return best === Infinity ? 0 : best;
 }
 
-// Her pencerenin en büyüğü: değerleri azalan sırada tutan index kuyruğu. O(n)
+// Her window'un en büyüğü: değerleri azalan sırada tutan index queue'su. O(n)
 function windowMax(a: number[], k: number): number[] {
   const deque: number[] = [];
   let head = 0;
@@ -49,7 +49,7 @@ function windowMax(a: number[], k: number): number[] {
   a.forEach((x, i) => {
     while (deque.length > head && a[deque[deque.length - 1]] <= x) deque.pop(); // artık en büyük olamaz
     deque.push(i);
-    if (deque[head] <= i - k) head++; // pencereden çıktı
+    if (deque[head] <= i - k) head++; // window'dan çıktı
     if (i >= k - 1) out.push(a[deque[head]]);
   });
   return out;

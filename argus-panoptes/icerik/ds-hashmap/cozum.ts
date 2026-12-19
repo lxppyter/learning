@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Separate chaining ile hash table. Anahtarlar metin.
+// Separate chaining ile hash table. Key'ler metin.
 class HashTable<V> {
   private buckets: [string, V][][];
   size = 0;
@@ -28,7 +28,7 @@ class HashTable<V> {
     const bucket = this.bucketOf(key);
     const entry = bucket.find(([k]) => k === key);
     if (entry) {
-      entry[1] = value; // anahtar varsa değeri güncelle
+      entry[1] = value; // key varsa değeri güncelle
       return;
     }
     bucket.push([key, value]);
@@ -51,7 +51,7 @@ class HashTable<V> {
     return true;
   }
 
-  // İki katına büyü ve her anahtarı yeni yuva sayısına göre yeniden yerleştir.
+  // İki katına büyü ve her key'i yeni yuva sayısına göre yeniden yerleştir.
   private rehash(): void {
     const old = this.buckets;
     this.buckets = Array.from({ length: old.length * 2 }, () => []);

@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 
 class BNode {
   keys: number[] = [];
-  children: BNode[] = []; // yaprakta boş
+  children: BNode[] = []; // leaf'te boş
   get isLeaf(): boolean {
     return this.children.length === 0;
   }
 }
 
-// Minimum derece t: her node'da (kök hariç) t-1 ile 2t-1 arası anahtar.
+// Minimum degree t: her node'da (root hariç) t-1 ile 2t-1 arası key.
 // Ekleme ve arama var; silme, node birleştirme gerektirdiği için burada yok.
 class BTree {
   root = new BNode();
@@ -30,7 +30,7 @@ class BTree {
     return lo;
   }
 
-  // O(log n); okunan node sayısı ağacın yüksekliği kadar.
+  // O(log n); okunan node sayısı tree'nin yüksekliği kadar.
   has(key: number): boolean {
     let n = this.root;
     while (true) {
@@ -41,7 +41,7 @@ class BTree {
     }
   }
 
-  // Dolu olan i'inci çocuğu böler: ortadaki anahtar yukarı çıkar.
+  // Dolu olan i'inci child'ı böler: ortadaki key yukarı çıkar.
   private splitChild(parent: BNode, i: number): void {
     const left = parent.children[i];
     const right = new BNode();
@@ -56,7 +56,7 @@ class BTree {
     if (this.has(key)) return false;
     const full = 2 * this.t - 1;
     if (this.root.keys.length === full) {
-      const newRoot = new BNode(); // ağaç yalnızca buradan uzar
+      const newRoot = new BNode(); // tree yalnızca buradan uzar
       newRoot.children.push(this.root);
       this.root = newRoot;
       this.splitChild(newRoot, 0);
@@ -92,7 +92,7 @@ class BTree {
   }
 }
 
-// Bütün yapraklar aynı derinlikte mi ve anahtar sayıları kurala uyuyor mu?
+// Bütün leaf'ler aynı derinlikte mi ve key sayıları kurala uyuyor mu?
 function isValid(n: BNode, t: number, depth: number, isRoot = true): boolean {
   if (n.keys.length > 2 * t - 1 || (!isRoot && n.keys.length < t - 1)) return false;
   if (n.isLeaf) return depth === 1;
@@ -115,5 +115,5 @@ for (const t of [2, 3, 50]) {
 }
 const wide = new BTree(50);
 for (let i = 0; i < 5000; i++) wide.insert(i);
-assert.ok(wide.height() <= 3); // geniş node, alçak ağaç
+assert.ok(wide.height() <= 3); // geniş node, alçak tree
 console.log("tamam");

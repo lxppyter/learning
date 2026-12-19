@@ -14,13 +14,13 @@ type UnionFind struct {
 func NewUnionFind(n int) *UnionFind {
 	uf := &UnionFind{parent: make([]int, n), size: make([]int, n), Count: n}
 	for i := range uf.parent {
-		uf.parent[i] = i // herkes kendi kökü
+		uf.parent[i] = i // herkes kendi root'u
 		uf.size[i] = 1
 	}
 	return uf
 }
 
-// Kökü bulur; yoldaki her elemanı doğrudan köke bağlar. Döngüyle yazıldı.
+// Root'u bulur; yoldaki her elemanı doğrudan root'a bağlar. Döngüyle yazıldı.
 func (uf *UnionFind) Find(x int) int {
 	root := x
 	for uf.parent[root] != root {
@@ -32,14 +32,14 @@ func (uf *UnionFind) Find(x int) int {
 	return root
 }
 
-// Zaten aynı gruptaysa false döner (yönsüz graph'ta döngü sinyali).
+// Zaten aynı gruptaysa false döner (undirected graph'ta cycle sinyali).
 func (uf *UnionFind) Union(a, b int) bool {
 	ra, rb := uf.Find(a), uf.Find(b)
 	if ra == rb {
 		return false
 	}
 	if uf.size[ra] < uf.size[rb] {
-		ra, rb = rb, ra // küçük ağaç büyüğün altına
+		ra, rb = rb, ra // küçük tree büyüğün altına
 	}
 	uf.parent[rb] = ra
 	uf.size[ra] += uf.size[rb]
@@ -49,7 +49,7 @@ func (uf *UnionFind) Union(a, b int) bool {
 
 func (uf *UnionFind) Connected(a, b int) bool { return uf.Find(a) == uf.Find(b) }
 
-// Ağaca eklenince döngü kapatan ilk kenar (düğümler 1..n).
+// Tree'ye eklenince cycle kapatan ilk edge (node'lar 1..n).
 func RedundantConnection(edges [][2]int) []int {
 	uf := NewUnionFind(len(edges) + 1)
 	for _, e := range edges {

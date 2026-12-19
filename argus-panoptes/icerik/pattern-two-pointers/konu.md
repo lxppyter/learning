@@ -1,6 +1,6 @@
 # Two pointers
 
-Bir diziyi iki index ile gezip, iç içe iki döngü gerektiren soruları tek geçişte çözmek. İki index ya uçlardan birbirine yaklaşır ya da aynı yönde farklı hızlarda ilerler. O(n²) yerine O(n), ek bellek olmadan.
+Bir array'i iki index ile gezip, iç içe iki döngü gerektiren soruları tek geçişte çözmek. İki index ya uçlardan birbirine yaklaşır ya da aynı yönde farklı hızlarda ilerler. O(n²) yerine O(n), ek bellek olmadan.
 
 ## Senaryo
 
@@ -26,9 +26,9 @@ Bunun çalışmasının sebebi sıralı olmasıdır. Toplam fazlaysa sağdaki el
 
 ## Aynı yönde: okuyan ve yazan
 
-İkinci biçimde iki index de soldan başlar. Biri her elemanı **okur**, diğeri yalnızca tutulacak elemanların **yazılacağı** yeri gösterir. Sıralı diziden tekrarları yerinde silelim:
+İkinci biçimde iki index de soldan başlar. Biri her elemanı **okur**, diğeri yalnızca tutulacak elemanların **yazılacağı** yeri gösterir. Sıralı array'den tekrarları yerinde silelim:
 
-| Okunan | Tutulsun mu? | Dizinin başı | yaz |
+| Okunan | Tutulsun mu? | Array'in başı | yaz |
 |---|---|---|---|
 | 1 | evet | [1] | 1 |
 | 1 | hayır | [1] | 1 |
@@ -40,16 +40,16 @@ Yazan hiçbir zaman okuyanı geçemez, bu yüzden henüz okunmamış bir eleman�
 
 ## Üçlü toplam
 
-"Toplamı 0 olan üç sayı" sorusu, bir elemanı sabitleyip kalan ikisini two pointers ile aramaya dönüşür: n eleman × O(n) = **O(n²)**. Kaba kuvvet O(n³) olurdu. Aynı üçlüyü iki kez bulmamak için sabitlenen ve bulunan değerlerin tekrarları atlanır.
+"Toplamı 0 olan üç sayı" sorusu, bir elemanı sabitleyip kalan ikisini two pointers ile aramaya dönüşür: n eleman × O(n) = **O(n²)**. Brute force O(n³) olurdu. Aynı üçlüyü iki kez bulmamak için sabitlenen ve bulunan değerlerin tekrarları atlanır.
 
 ## Ne zaman aklına gelmeli?
 
-- Dizi **sıralı** ve bir **çift** (ya da üçlü) aranıyor.
+- Array **sıralı** ve bir **çift** (ya da üçlü) aranıyor.
 - Baştan ve sondan simetrik karşılaştırma var (palindrom).
-- Diziyi **yerinde** süzmek ya da bölmek isteniyor.
-- İki sıralı dizi birleştiriliyor ya da kesiştiriliyor.
+- Array'i **yerinde** süzmek ya da bölmek isteniyor.
+- İki sıralı array birleştiriliyor ya da kesiştiriliyor.
 
-Dizi sıralı değilse ve yalnızca değerler soruluyorsa, önce sıralamak (O(n log n)) ya da [hash table](/topics/ds-hashmap/) kullanmak (O(n) süre, O(n) bellek) arasında seçim yaparsın. Index'ler soruluyorsa sıralamak onları karıştırır; hash table daha uygundur.
+Array sıralı değilse ve yalnızca değerler soruluyorsa, önce sıralamak (O(n log n)) ya da [hash table](/topics/ds-hashmap/) kullanmak (O(n) süre, O(n) bellek) arasında seçim yaparsın. Index'ler soruluyorsa sıralamak onları karıştırır; hash table daha uygundur.
 
 ## Nerede kullanılır
 
@@ -72,10 +72,10 @@ Dizi sıralı değilse ve yalnızca değerler soruluyorsa, önce sıralamak (O(n
 
 ## Tuzaklar
 
-- Sıralı olmayan dizide uçlardan yaklaşmak. Hata vermez, cevapları kaçırır.
+- Sıralı olmayan array'de uçlardan yaklaşmak. Hata vermez, cevapları kaçırır.
 - `lo <= hi` yazmak. İki index aynı elemana gelince o eleman kendisiyle eşleşir; farklı iki eleman isteniyorsa `lo < hi`.
 - Üçlü toplamda tekrarları atlamamak: aynı üçlü defalarca döner.
-- Tekrar atlarken sınırı kontrol etmemek ve dizinin dışına çıkmak.
+- Tekrar atlarken sınırı kontrol etmemek ve array'in dışına çıkmak.
 
 ## Kendini sına
 
@@ -87,6 +87,6 @@ Dizi sıralı değilse ve yalnızca değerler soruluyorsa, önce sıralamak (O(n
 
 Alan = genişlik × **kısa** çubuk. Uzun tarafı ilerletirsen genişlik azalır, yükseklik ise hâlâ kısa çubukla sınırlıdır; alan büyüyemez. Kısa olanı ilerletmek, daha iyi bir sonuca giden tek ihtimaldir.
 
-### Bir çiftin farkının 5 olup olmadığını sıralı dizide nasıl ararsın?
+### Bir çiftin farkının 5 olup olmadığını sıralı array'de nasıl ararsın?
 
 İki index de soldan başlar. Fark 5'ten küçükse sağdakini, büyükse soldakini ilerletirim. Uçlardan başlamak burada işe yaramaz: farkı küçültmek için iki uç da hareket ettirilebilir, hangisinin güvenli olduğu belli olmaz.

@@ -75,7 +75,7 @@ func main() {
 	}
 	HeapSort(big)
 	for i, x := range big {
-		check(i == x, "büyük dizi")
+		check(i == x, "büyük array")
 	}
 
 	check(slices.Equal(LargestK([]int{4, 10, 3, 5, 1}, 2), []int{10, 5}), "en büyük 2")

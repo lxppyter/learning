@@ -83,7 +83,7 @@ func main() {
 
 	check(CountWithSum([]int{1, 2, 3, -3, 3}, 3) == 5, "dersteki tablo")
 	check(CountWithSum([]int{0, 0}, 0) == 3, "sıfırlar")
-	check(CountWithSum(nil, 0) == 0, "boş dizi")
+	check(CountWithSum(nil, 0) == 0, "boş array")
 
 	got := ApplyUpdates(5, []Update{{1, 4, 10}, {2, 5, 5}})
 	check(slices.Equal(got, []int{0, 10, 15, 15, 5}), "aralık güncellemeleri")

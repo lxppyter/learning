@@ -57,7 +57,7 @@ func main() {
 	}
 	check(Climb(50) == 20_365_011_074, "n = 50")
 
-	check(MinCoins([]int{1, 5, 6}, 10) == 2, "açgözlü yöntem 5 derdi")
+	check(MinCoins([]int{1, 5, 6}, 10) == 2, "greedy yöntem 5 derdi")
 	check(MinCoins([]int{1, 5, 6}, 0) == 0, "sıfır")
 	check(MinCoins([]int{5}, 3) == -1, "ödenemez")
 	check(MinCoins([]int{2, 5}, 11) == 4, "5 + 2 + 2 + 2")

@@ -18,7 +18,7 @@ func Place(a []int) {
 	}
 }
 
-// 1..n değerli dizide hiç geçmeyen sayılar ve yerinde olmayan tekrarlar.
+// 1..n değerli array'de hiç geçmeyen sayılar ve yerinde olmayan tekrarlar.
 func MissingAndExtra(items []int) (missing, extra []int) {
 	a := slices.Clone(items)
 	Place(a)
@@ -30,7 +30,7 @@ func MissingAndExtra(items []int) (missing, extra []int) {
 	return missing, extra
 }
 
-// Dizide olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan
+// Array'de olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan
 func FirstMissingPositive(items []int) int {
 	a := slices.Clone(items)
 	Place(a)

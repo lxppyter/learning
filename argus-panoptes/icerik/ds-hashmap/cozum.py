@@ -1,5 +1,5 @@
 class HashTable:
-    """Separate chaining ile hash table. Anahtarlar metin."""
+    """Separate chaining ile hash table. Key'ler metin."""
 
     def __init__(self, capacity=4):
         self._buckets = [[] for _ in range(capacity)]
@@ -26,7 +26,7 @@ class HashTable:
         bucket = self._bucket_of(key)
         for entry in bucket:
             if entry[0] == key:
-                entry[1] = value  # anahtar varsa değeri güncelle
+                entry[1] = value  # key varsa değeri güncelle
                 return
         bucket.append([key, value])
         self.size += 1
@@ -50,7 +50,7 @@ class HashTable:
                 return True
         return False
 
-    # İki katına büyü ve her anahtarı yeni yuva sayısına göre yeniden yerleştir.
+    # İki katına büyü ve her key'i yeni yuva sayısına göre yeniden yerleştir.
     def _rehash(self):
         old = self._buckets
         self._buckets = [[] for _ in range(len(old) * 2)]

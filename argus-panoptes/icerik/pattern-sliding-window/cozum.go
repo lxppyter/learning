@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Boyu k olan pencerelerin en büyük toplamı. O(n)
+// Boyu k olan window'ların en büyük toplamı. O(n)
 func MaxSum(a []int, k int) (int, bool) {
 	if k < 1 || k > len(a) {
 		return 0, false
@@ -51,7 +51,7 @@ func ShortestAtLeast(a []int, target int) int {
 	return best
 }
 
-// Her pencerenin en büyüğü: değerleri azalan sırada tutan index kuyruğu. O(n)
+// Her window'un en büyüğü: değerleri azalan sırada tutan index queue'su. O(n)
 func WindowMax(a []int, k int) []int {
 	q, out := []int{}, []int{}
 	for i, x := range a {
@@ -60,7 +60,7 @@ func WindowMax(a []int, k int) []int {
 		}
 		q = append(q, i)
 		if q[0] <= i-k {
-			q = q[1:] // pencereden çıktı
+			q = q[1:] // window'dan çıktı
 		}
 		if i >= k-1 {
 			out = append(out, a[q[0]])
@@ -80,7 +80,7 @@ func main() {
 	best, ok := MaxSum([]int{2, 1, 5, 1, 3, 2}, 3)
 	check(ok && best == 9, "en büyük toplam")
 	_, ok = MaxSum([]int{1, 2}, 3)
-	check(!ok, "pencere diziden büyük")
+	check(!ok, "window array'den büyük")
 
 	check(LongestUnique("abcab") == 3, "abcab")
 	check(LongestUnique("abba") == 2, "sol uç geri gitmemeli")
@@ -89,7 +89,7 @@ func main() {
 	check(ShortestAtLeast([]int{2, 3, 1, 2, 4, 3}, 7) == 2, "en kısa")
 	check(ShortestAtLeast([]int{1, 1, 1}, 10) == 0, "yok")
 
-	check(slices.Equal(WindowMax([]int{1, 3, -1, -3, 5, 3, 6, 7}, 3), []int{3, 3, 5, 5, 6, 7}), "pencere en büyüğü")
+	check(slices.Equal(WindowMax([]int{1, 3, -1, -3, 5, 3, 6, 7}, 3), []int{3, 3, 5, 5, 6, 7}), "window en büyüğü")
 	check(slices.Equal(WindowMax([]int{9, 8, 7}, 1), []int{9, 8, 7}), "k = 1")
 	fmt.Println("tamam")
 }

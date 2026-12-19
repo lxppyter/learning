@@ -22,7 +22,7 @@ func startDist(n, start int) []float64 {
 	return dist
 }
 
-// Her node'a uzaklık (ulaşılamıyorsa +Inf); negatif döngü varsa ok = false. O(V · E)
+// Her node'a uzaklık (ulaşılamıyorsa +Inf); negative cycle varsa ok = false. O(V · E)
 func BellmanFord(n int, edges []Edge, start int) (dist []float64, ok bool) {
 	dist = startDist(n, start)
 	for round := 0; round < n; round++ {
@@ -37,14 +37,14 @@ func BellmanFord(n int, edges []Edge, start int) (dist []float64, ok bool) {
 			return dist, true // iyileşme bitti
 		}
 	}
-	return nil, false // n'inci turda hâlâ iyileşiyor: negatif döngü
+	return nil, false // n'inci turda hâlâ iyileşiyor: negative cycle
 }
 
 // En fazla k aktarmayla en ucuz uçuş; yoksa -1.
 func CheapestFlight(n int, edges []Edge, from, to, k int) float64 {
 	dist := startDist(n, from)
 	for round := 0; round <= k; round++ {
-		next := slices.Clone(dist) // önceki turun kopyası: tur başına en fazla bir kenar
+		next := slices.Clone(dist) // önceki turun kopyası: tur başına en fazla bir edge
 		for _, e := range edges {
 			next[e.to] = min(next[e.to], dist[e.from]+e.cost)
 		}
@@ -56,7 +56,7 @@ func CheapestFlight(n int, edges []Edge, from, to, k int) float64 {
 	return dist[to]
 }
 
-// rates[a][b] = 1 birim a kaç b eder. Çarpımı 1'i geçen bir döngü var mı?
+// rates[a][b] = 1 birim a kaç b eder. Çarpımı 1'i geçen bir cycle var mı?
 func HasArbitrage(rates [][]float64) bool {
 	const eps = 1e-9 // kayan nokta gürültüsünü kâr sanma
 	n, edges := len(rates), []Edge{}
@@ -85,7 +85,7 @@ func main() {
 	dist, ok := BellmanFord(5, edges, 0)
 	check(ok && slices.Equal(dist, []float64{0, 4, 1, 3, inf}), "uzaklıklar")
 	_, ok = BellmanFord(5, append(edges, Edge{3, 1, -1}), 0)
-	check(!ok, "negatif döngü")
+	check(!ok, "negative cycle")
 
 	flights := []Edge{{0, 1, 100}, {1, 2, 100}, {0, 2, 500}}
 	check(CheapestFlight(3, flights, 0, 2, 0) == 500, "aktarmasız")

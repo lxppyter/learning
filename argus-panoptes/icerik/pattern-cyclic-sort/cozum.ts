@@ -10,7 +10,7 @@ function place(a: number[]): void {
   }
 }
 
-// 1..n değerli dizide hiç geçmeyen sayılar ve yerinde olmayan tekrarlar.
+// 1..n değerli array'de hiç geçmeyen sayılar ve yerinde olmayan tekrarlar.
 function missingAndExtra(items: number[]): { missing: number[]; extra: number[] } {
   const a = [...items];
   place(a);
@@ -25,7 +25,7 @@ function missingAndExtra(items: number[]): { missing: number[]; extra: number[] 
   return { missing, extra };
 }
 
-// Dizide olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan
+// Array'de olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan
 function firstMissingPositive(items: number[]): number {
   const a = [...items];
   place(a);

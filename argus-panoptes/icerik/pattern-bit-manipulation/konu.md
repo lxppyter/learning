@@ -19,7 +19,7 @@ Linux'un dosya izinlerine bakınca başka bir yol görüyor: `chmod 6`. 6, ikili
 | `a << k` | k sola kaydır, 2ᵏ ile çarp | 6 << 1 = 12 |
 | `a >> k` | k sağa kaydır, 2ᵏ'ye böl | 6 >> 1 = 3 |
 
-## Bayraklarla çalışmak
+## Flag'lerle çalışmak
 
 Her özelliğe bir bit ver: okuma `1 << 0`, yazma `1 << 1`, çalıştırma `1 << 2`. Bu sayılara mask (maske) denir.
 
@@ -36,7 +36,7 @@ Her özelliğe bir bit ver: okuma `1 << 0`, yazma `1 << 1`, çalıştırma `1 <<
 - **a ^ a = 0**: bir sayı kendisini yok eder.
 - **a ^ 0 = a**: sıfır etkisizdir.
 
-Sırası da önemsizdir. Her sayının iki kez, yalnızca birinin **tek** kez geçtiği bir dizide hepsini XOR'la: çiftler birbirini yok eder, geriye tek kalan çıkar.
+Sırası da önemsizdir. Her sayının iki kez, yalnızca birinin **tek** kez geçtiği bir array'de hepsini XOR'la: çiftler birbirini yok eder, geriye tek kalan çıkar.
 
 `[4, 1, 2, 1, 2]`:
 
@@ -62,12 +62,12 @@ Birincisinden iki sonuç çıkar:
 
 ## Bir sayı, bir kümedir
 
-3 elemanlı {A, B, C} için 0'dan 7'ye her sayı bir alt kümedir: 5 = 101 → {A, C}. Bütün alt kümeleri gezmek, 0'dan 2ⁿ − 1'e saymaktan ibarettir. İki kümenin kesişimi `&`, birleşimi `|` olur. 20 elemana kadar [backtracking](/topics/pattern-backtracking/) yerine pratik bir seçenektir.
+3 elemanlı {A, B, C} için 0'dan 7'ye her sayı bir subset'tir: 5 = 101 → {A, C}. Bütün subset'leri gezmek, 0'dan 2ⁿ − 1'e saymaktan ibarettir. İki kümenin kesişimi `&`, birleşimi `|` olur. 20 elemana kadar [backtracking](/topics/pattern-backtracking/) yerine pratik bir seçenektir.
 
 ## Nerede kullanılır
 
-- İzin ve özellik bayrakları: Linux dosya izinleri, veritabanı seçenekleri.
-- Ağ: IP adresinin hangi alt ağda olduğunu `adres & maske` söyler.
+- İzin ve özellik flag'leri: Linux dosya izinleri, veritabanı seçenekleri.
+- Ağ: IP adresinin hangi alt ağda olduğunu `adres & mask` söyler.
 - Bitmap index ve bloom filter: milyarlarca evet/hayır bilgisini küçük yerde tutmak.
 - Satranç motorları: 64 karelik tahta tek bir 64 bit sayıdır.
 
@@ -98,8 +98,8 @@ Birincisinden iki sonuç çıkar:
 
 ### 0'dan n'e kadar sayılardan biri eksik. XOR ile nasıl bulursun?
 
-0'dan n'e bütün sayıları ve dizideki bütün sayıları XOR'la. Dizide olanlar iki kez geçer ve yok olur, eksik olan tek kalır. Toplama yöntemindeki taşma riski yoktur.
+0'dan n'e bütün sayıları ve array'deki bütün sayıları XOR'la. Array'de olanlar iki kez geçer ve yok olur, eksik olan tek kalır. Toplama yöntemindeki taşma riski yoktur.
 
-### Bir dizide iki sayı tek kez, diğerleri ikişer kez geçiyor. İkisini nasıl bulursun?
+### Bir array'de iki sayı tek kez, diğerleri ikişer kez geçiyor. İkisini nasıl bulursun?
 
 Hepsinin XOR'u a ^ b'dir. Sıfır değildir; içindeki 1 olan herhangi bir bitte a ile b **farklıdır**. En sağdaki 1'i al ve sayıları o biti 1 olanlar ve olmayanlar diye ikiye ayır. a bir gruba, b diğerine düşer; çiftler aynı grupta kalır. Her grubu kendi içinde XOR'la.

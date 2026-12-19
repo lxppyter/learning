@@ -33,7 +33,7 @@ assert.deepEqual([1, 2, 3, 4, 5].map((n) => climb(n)), [1, 2, 3, 5, 8]);
 for (let n = 0; n <= 40; n++) assert.equal(climbMemo(n), climb(n));
 assert.equal(climb(50), 20_365_011_074);
 
-assert.equal(minCoins([1, 5, 6], 10), 2); // açgözlü yöntem 5 derdi
+assert.equal(minCoins([1, 5, 6], 10), 2); // greedy yöntem 5 derdi
 assert.equal(minCoins([1, 5, 6], 0), 0);
 assert.equal(minCoins([5], 3), -1);
 assert.equal(minCoins([2, 5], 11), 4); // 5 + 2 + 2 + 2

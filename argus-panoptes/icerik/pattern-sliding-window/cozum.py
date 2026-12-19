@@ -2,7 +2,7 @@ from collections import deque
 
 
 def max_sum(a, k):
-    """Boyu k olan pencerelerin en büyük toplamı. O(n)"""
+    """Boyu k olan window'ların en büyük toplamı. O(n)"""
     if not 1 <= k <= len(a):
         return None
     best = total = sum(a[:k])
@@ -35,14 +35,14 @@ def shortest_at_least(a, target):
 
 
 def window_max(a, k):
-    """Her pencerenin en büyüğü: değerleri azalan sırada tutan index kuyruğu. O(n)"""
+    """Her window'un en büyüğü: değerleri azalan sırada tutan index queue'su. O(n)"""
     q, out = deque(), []
     for i, x in enumerate(a):
         while q and a[q[-1]] <= x:
             q.pop()  # artık en büyük olamaz
         q.append(i)
         if q[0] <= i - k:
-            q.popleft()  # pencereden çıktı
+            q.popleft()  # window'dan çıktı
         if i >= k - 1:
             out.append(a[q[0]])
     return out

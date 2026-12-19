@@ -4,7 +4,7 @@ from operator import xor
 
 
 class Perm(IntFlag):
-    """İzin bayrakları: her özelliğe bir bit."""
+    """İzin flag'leri: her özelliğe bir bit."""
 
     READ = 1 << 0
     WRITE = 1 << 1
@@ -46,7 +46,7 @@ def is_power_of_two(x):
 
 
 def subsets(items):
-    """Alt kümeler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)"""
+    """Subset'ler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)"""
     return [[x for i, x in enumerate(items) if mask >> i & 1] for mask in range(1 << len(items))]
 
 

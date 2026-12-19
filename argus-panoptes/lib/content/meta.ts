@@ -5,9 +5,9 @@ import type { Category, CodeLang } from "./types";
 export * from "./types";
 
 export const CATEGORIES: { name: Category; plural: string; blurb: string }[] = [
-  { name: "Veri yapısı", plural: "Veri yapıları", blurb: "Veriyi nasıl sakladığın, onunla neyi ne kadar hızlı yapabileceğini belirler." },
-  { name: "Algoritma", plural: "Algoritmalar", blurb: "Sıralamak, aramak, gezmek, en kısa yolu bulmak: adım adım tarifler." },
-  { name: "Kalıp", plural: "Kalıplar", blurb: "Mülakat sorularının çoğu bu birkaç düşünme biçiminden birine oturur." },
+  { name: "Data structure", plural: "Data Structures", blurb: "Veriyi nasıl sakladığın, onunla neyi ne kadar hızlı yapabileceğini belirler." },
+  { name: "Algorithm", plural: "Algorithms", blurb: "Sıralamak, aramak, gezmek, en kısa yolu bulmak: adım adım tarifler." },
+  { name: "Pattern", plural: "Patterns", blurb: "Mülakat sorularının çoğu bu birkaç düşünme biçiminden birine oturur." },
 ];
 
 export const LANGS: { id: CodeLang; label: string; shiki: string }[] = [
@@ -15,4 +15,6 @@ export const LANGS: { id: CodeLang; label: string; shiki: string }[] = [
   { id: "python", label: "Python", shiki: "python" },
   { id: "go", label: "Go", shiki: "go" },
   { id: "rust", label: "Rust", shiki: "rust" },
+  { id: "cpp", label: "C++", shiki: "cpp" },
+  { id: "java", label: "Java", shiki: "java" },
 ];

@@ -1,0 +1,47 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "ızgara",
+    "ızgarada yol",
+    "yol sayma",
+    "DP",
+    "dinamik programlama"
+  ],
+  "complexity": {
+    "time": "O(satır · sütun)",
+    "space": "O(sütun)"
+  },
+  "practice": [
+    {
+      "id": 62,
+      "title": "Unique Paths",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/unique-paths/"
+    },
+    {
+      "id": 63,
+      "title": "Unique Paths II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/unique-paths-ii/"
+    },
+    {
+      "id": 64,
+      "title": "Minimum Path Sum",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/minimum-path-sum/"
+    },
+    {
+      "id": 221,
+      "title": "Maximal Square",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/maximal-square/"
+    },
+    {
+      "id": 174,
+      "title": "Dungeon Game",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/dungeon-game/"
+    }
+  ]
+}

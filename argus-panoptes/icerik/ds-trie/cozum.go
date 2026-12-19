@@ -30,7 +30,7 @@ func (t *Trie) Insert(word string) {
 	n.isWord = true
 }
 
-// Önekin node'unu döndürür; yol koparsa nil. O(L)
+// Prefix'in node'unu döndürür; yol koparsa nil. O(L)
 func (t *Trie) walk(prefix string) *TrieNode {
 	n := t.root
 	for _, ch := range prefix {
@@ -49,7 +49,7 @@ func (t *Trie) Has(word string) bool {
 
 func (t *Trie) HasPrefix(prefix string) bool { return t.walk(prefix) != nil }
 
-// Önekin altındaki bütün kelimeleri sırayla toplar (DFS).
+// Prefix'in altındaki bütün kelimeleri sırayla toplar (DFS).
 func (t *Trie) WithPrefix(prefix string) []string {
 	out := []string{}
 	var dfs func(n *TrieNode, path []rune)
@@ -86,7 +86,7 @@ func main() {
 	}
 	check(slices.Equal(t.WithPrefix("ist"), []string{"istanbul", "istasyon", "istek"}), "ist")
 	check(!t.Has("ist"), "ist kelime değil") // yol var ama işaret yok
-	check(t.HasPrefix("ist"), "ist önek")
+	check(t.HasPrefix("ist"), "ist prefix")
 	check(t.Has("kara") && !t.Has("ka") && t.HasPrefix("ka"), "kara")
 	check(slices.Equal(t.WithPrefix("kar"), []string{"kar", "kara", "karpuz"}), "kar")
 	check(slices.Equal(t.WithPrefix("şe"), []string{"şeker"}), "şe")

@@ -53,8 +53,8 @@ Güncelleme bir **fark** ekler (`add(i, delta)`). Elemanı yeni bir değere eşi
 | Bellek | n + 1 | 2n ile 4n arası |
 | Kod | çok kısa | daha uzun |
 | Toplam | evet | evet |
-| En küçük, en büyük aralık sorgusu | doğrudan hayır | evet |
-| Aralık güncellemesi | iki ağaçla mümkün | lazy propagation ile |
+| En küçük, en büyük range query | doğrudan hayır | evet |
+| Aralık güncellemesi | iki tree'yle mümkün | lazy propagation ile |
 
 Fenwick tree aralık cevabını **çıkararak** bulur. Bu yüzden tersi olan işlemler (toplam, XOR) için uygundur.
 
@@ -73,7 +73,7 @@ Fenwick tree aralık cevabını **çıkararak** bulur. Bu yüzden tersi olan iş
 
 ## Eksileri
 
-- Yalnızca tersi olan işlemlerle aralık sorgusu yapar; en küçük ve en büyük için segment tree gerekir.
+- Yalnızca tersi olan işlemlerle range query yapar; en küçük ve en büyük için segment tree gerekir.
 - Çalışma mantığı ilk bakışta anlaşılmaz.
 - Eleman sayısı baştan sabittir.
 
@@ -94,6 +94,6 @@ Fenwick tree aralık cevabını **çıkararak** bulur. Bu yüzden tersi olan iş
 
 13 = 1101 → 12 = 1100 → 8 = 1000 → 0. Yuvalar **13, 12 ve 8**; aralıkları sırasıyla 13, 9–12 ve 1–8. Üçü birlikte 1–13'ü tam olarak bir kez kaplar.
 
-### `[3, 1, 2]` dizisindeki ters çiftleri Fenwick tree ile nasıl sayarsın?
+### `[3, 1, 2]` array'indeki ters çiftleri Fenwick tree ile nasıl sayarsın?
 
 Soldan sağa gez. Her x için önce "şimdiye kadar eklenenler arasında x'ten büyük kaç tane var?" diye sor, sonra x'i ekle. 3: 0. 1: {3} içinde büyük olan 1 tane. 2: {3, 1} içinde büyük olan 1 tane. Toplam **2** (3–1 ve 3–2). Her adım O(log n), toplam O(n log n).

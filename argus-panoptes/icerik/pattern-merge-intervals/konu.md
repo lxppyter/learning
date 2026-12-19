@@ -1,6 +1,6 @@
 # Merge intervals
 
-Başlangıcı ve bitişi olan aralıklarla ilgili soruları, aralıkları **başlangıca göre sıralayıp** tek geçişte çözmek. Sıraladıktan sonra her aralığın yalnızca bir öncekiyle karşılaştırılması yeter. O(n log n).
+Başlangıcı ve bitişi olan interval'larla ilgili soruları, interval'ları **başlangıca göre sıralayıp** tek geçişte çözmek. Sıraladıktan sonra her interval'ın yalnızca bir öncekiyle karşılaştırılması yeter. O(n log n).
 
 ## Senaryo
 
@@ -10,7 +10,7 @@ Başlangıcı ve bitişi olan aralıklarla ilgili soruları, aralıkları **baş
 
 Toplantıları başlangıç saatine göre kâğıda dizince karmaşa kayboluyor. Soldan sağa giderken yeni toplantı ya elindeki **son bloğa değer** ya da değmez. Daha öncekilere dönmesi hiç gerekmiyor.
 
-## İki aralık ne zaman çakışır?
+## İki interval ne zaman çakışır?
 
 `a` ile `b`, ancak ve ancak şu olduğunda çakışır:
 
@@ -29,11 +29,11 @@ Başlangıca göre sıralı: [9–10], [9–11], [13–15], [14–16].
 | 13–15 | 9–11 | 13 ≤ 11 hayır | [9–11], [13–15] |
 | 14–16 | 13–15 | 14 ≤ 15 evet | [9–11], [13–**16**] |
 
-Birleştirirken yeni bitiş, iki bitişin **büyüğüdür**. Gelen aralık son bloğun tamamen içinde olabilir: 9–12'nin içinde 10–11 gibi.
+Birleştirirken yeni bitiş, iki bitişin **büyüğüdür**. Gelen interval son bloğun tamamen içinde olabilir: 9–12'nin içinde 10–11 gibi.
 
 ## Neden sıralama yeterli?
 
-Sıralı gezerken gelen aralığın başlangıcı, öncekilerin hepsinden büyük ya da eşittir. Son bloğa değmiyorsa, daha önce kapanmış bloklara da değemez; onlar daha da erken bitti. Bu yüzden geriye bakmaya gerek kalmaz.
+Sıralı gezerken gelen interval'ın başlangıcı, öncekilerin hepsinden büyük ya da eşittir. Son bloğa değmiyorsa, daha önce kapanmış bloklara da değemez; onlar daha da erken bitti. Bu yüzden geriye bakmaya gerek kalmaz.
 
 ## Aynı anda kaç toplantı var?
 
@@ -76,24 +76,24 @@ Bu yönteme sweep line (süpürme çizgisi) denir. Başlangıç ve bitişleri ay
 
 ## Eksileri
 
-- Aralıklar sürekli eklenip siliniyorsa her seferinde sıralamak pahalıdır; dengeli ağaç ya da interval tree gerekir.
+- Interval'lar sürekli eklenip siliniyorsa her seferinde sıralamak pahalıdır; balanced tree ya da interval tree gerekir.
 - Uçların dahil olup olmadığı her projede farklıdır ve baştan netleşmelidir.
-- Saat dilimleri ve gün aşan aralıklar ayrıca düşünülmelidir.
+- Saat dilimleri ve gün aşan interval'lar ayrıca düşünülmelidir.
 
 ## Tuzaklar
 
 - Sıralamayı unutmak. Küçük örnek zaten sıralı olduğu için testlerde fark edilmez.
-- Yeni bitişi doğrudan gelenin bitişi yapmak. İçteki aralık bloğu kısaltır; `max` kullan.
-- Uç uca değen aralıklara karar vermemek. 9–10 ile 10–11 birleşsin mi? Dolu saatlerde evet, "çakışma var mı?" sorusunda genellikle hayır.
-- Girdideki nesneleri değiştirmek. Birleştirirken ilk aralığı yerinde uzatmak çağıranın verisini bozar.
+- Yeni bitişi doğrudan gelenin bitişi yapmak. İçteki interval bloğu kısaltır; `max` kullan.
+- Uç uca değen interval'lara karar vermemek. 9–10 ile 10–11 birleşsin mi? Dolu saatlerde evet, "çakışma var mı?" sorusunda genellikle hayır.
+- Girdideki nesneleri değiştirmek. Birleştirirken ilk interval'ı yerinde uzatmak çağıranın verisini bozar.
 
 ## Kendini sına
 
-### [1–4], [2–3], [5–7], [6–8], [8–9] aralıklarını birleştir.
+### [1–4], [2–3], [5–7], [6–8], [8–9] interval'larını birleştir.
 
 1–4 içine 2–3 girer. 5–7 ile 6–8 birleşir: 5–8. 8–9 buna uç uca değer: 5–9. Sonuç **[1–4], [5–9]**.
 
-### Sıralı ve çakışmayan bir listeye yeni bir aralık eklemek için yeniden sıralamak gerekir mi?
+### Sıralı ve çakışmayan bir listeye yeni bir interval eklemek için yeniden sıralamak gerekir mi?
 
 Hayır, O(n) yeter. Yeniden önce bitenleri olduğu gibi al, yeniye değenleri onunla birleştir, sonra başlayanları olduğu gibi ekle.
 

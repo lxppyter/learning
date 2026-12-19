@@ -11,7 +11,7 @@ class LruNode<V> {
   }
 }
 
-// Hash map (anahtar → node) + sentinel'li doubly linked list (en yeni başta).
+// Hash map (key → node) + sentinel'li doubly linked list (en yeni başta).
 class LRUCache<V> {
   private map = new Map<number, LruNode<V>>();
   private head = new LruNode<V>(-1, undefined as V);
@@ -61,7 +61,7 @@ class LRUCache<V> {
     if (this.map.size > this.capacity) {
       const oldest = this.tail.prev;
       this.unlink(oldest);
-      this.map.delete(oldest.key); // node anahtarını bu yüzden taşıyor
+      this.map.delete(oldest.key); // node key'ini bu yüzden taşıyor
     }
   }
 

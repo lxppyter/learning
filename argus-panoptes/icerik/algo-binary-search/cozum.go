@@ -50,7 +50,7 @@ func UpperBound(a []int, x int) int {
 	return lo
 }
 
-// Döndürülmüş sıralı dizi: iki yarıdan en az biri her zaman sıralıdır.
+// Döndürülmüş sıralı array: iki yarıdan en az biri her zaman sıralıdır.
 func SearchRotated(a []int, x int) int {
 	lo, hi := 0, len(a)-1
 	for lo <= hi {
@@ -90,7 +90,7 @@ func main() {
 	check(LowerBound([]int{1, 3, 3, 3, 7}, 3) == 1, "lower")
 	check(UpperBound([]int{1, 3, 3, 3, 7}, 3) == 4, "upper") // 4 - 1 = 3 tane 3 var
 	check(LowerBound([]int{2, 5, 5, 5, 9}, 6) == 4, "eklenecek yer")
-	check(LowerBound([]int{1, 2}, 99) == 2, "dizinin sonu")
+	check(LowerBound([]int{1, 2}, 99) == 2, "array'in sonu")
 	for x := 0; x < 16; x++ { // hazır sürümle aynı sonuç
 		want, _ := slices.BinarySearch(a, x)
 		check(LowerBound(a, x) == want, "slices.BinarySearch")

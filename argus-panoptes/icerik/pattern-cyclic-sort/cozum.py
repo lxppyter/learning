@@ -11,7 +11,7 @@ def place(a):
 
 
 def missing_and_extra(items):
-    """1..n değerli dizide hiç geçmeyen sayılar ve yerinde olmayan tekrarlar."""
+    """1..n değerli array'de hiç geçmeyen sayılar ve yerinde olmayan tekrarlar."""
     a = list(items)
     place(a)
     wrong = [(i, v) for i, v in enumerate(a, start=1) if v != i]
@@ -19,7 +19,7 @@ def missing_and_extra(items):
 
 
 def first_missing_positive(items):
-    """Dizide olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan"""
+    """Array'de olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan"""
     a = list(items)
     place(a)
     return next((i for i, v in enumerate(a, start=1) if v != i), len(a) + 1)

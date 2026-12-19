@@ -4,11 +4,11 @@ class ListNode:
 
 
 def cycle_start(head):
-    """Döngünün başladığı node; döngü yoksa None. O(n) süre, O(1) alan"""
+    """Cycle'ın başladığı node; cycle yoksa None. O(n) süre, O(1) alan"""
     slow = fast = head
     while fast and fast.next:
         slow, fast = slow.next, fast.next.next
-        if slow is fast:  # döngü var; girişini bul
+        if slow is fast:  # cycle var; girişini bul
             p = head
             while p is not slow:
                 p, slow = p.next, slow.next
@@ -33,11 +33,11 @@ def is_happy(n):
     slow, fast = step(n), step(step(n))
     while slow != fast:
         slow, fast = step(slow), step(step(fast))
-    return slow == 1  # 1 kendine döner, o da bir döngüdür
+    return slow == 1  # 1 kendine döner, o da bir cycle'dır
 
 
 def find_duplicate(a):
-    """1..n arası değerli n + 1 eleman: tekrar eden değer, i -> a[i] yolunun döngü girişi."""
+    """1..n arası değerli n + 1 eleman: tekrar eden değer, i -> a[i] yolunun cycle girişi."""
     slow, fast = a[0], a[a[0]]
     while slow != fast:
         slow, fast = a[slow], a[a[fast]]

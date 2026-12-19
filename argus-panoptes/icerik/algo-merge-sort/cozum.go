@@ -5,10 +5,10 @@ import (
 	"slices"
 )
 
-// Kararlı sıralama. Yeni dizi ve ters çift sayısı döndürür. O(n log n), ek alan O(n)
+// Stable sıralama. Yeni array ve ters çift sayısı döndürür. O(n log n), ek alan O(n)
 func MergeSort[T any](items []T, key func(T) int) ([]T, int) {
 	a := slices.Clone(items)
-	buf := make([]T, len(a)) // tek yardımcı dizi yeter
+	buf := make([]T, len(a)) // tek yardımcı array yeter
 	inversions := 0
 
 	var sort func(lo, hi int) // [lo, hi) aralığı
@@ -21,7 +21,7 @@ func MergeSort[T any](items []T, key func(T) int) ([]T, int) {
 		sort(mid, hi)
 		i, j := lo, mid
 		for k := lo; k < hi; k++ {
-			// Eşitlikte soldakini al: kararlılık buradan gelir.
+			// Eşitlikte soldakini al: stability buradan gelir.
 			if j >= hi || (i < mid && key(a[i]) <= key(a[j])) {
 				buf[k] = a[i]
 				i++
@@ -64,7 +64,7 @@ func main() {
 	check(n == 0, "eşitler")
 
 	people, _ := MergeSort([]person{{"Ali", 30}, {"Ece", 25}, {"Can", 30}, {"Su", 25}}, func(p person) int { return p.age })
-	check(slices.Equal(people, []person{{"Ece", 25}, {"Su", 25}, {"Ali", 30}, {"Can", 30}}), "kararlı")
+	check(slices.Equal(people, []person{{"Ece", 25}, {"Su", 25}, {"Ali", 30}, {"Can", 30}}), "stable")
 
 	big := make([]int, 10_007)
 	for i := range big {
@@ -72,7 +72,7 @@ func main() {
 	}
 	sorted, _ = MergeSort(big, id)
 	for i, x := range sorted {
-		check(i == x, "büyük dizi")
+		check(i == x, "büyük array")
 	}
 	fmt.Println("tamam")
 }

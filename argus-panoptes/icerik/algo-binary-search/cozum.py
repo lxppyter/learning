@@ -40,7 +40,7 @@ def upper_bound(a, x):
 
 
 def search_rotated(a, x):
-    """Döndürülmüş sıralı dizi: iki yarıdan en az biri her zaman sıralıdır."""
+    """Döndürülmüş sıralı array: iki yarıdan en az biri her zaman sıralıdır."""
     lo, hi = 0, len(a) - 1
     while lo <= hi:
         mid = (lo + hi) // 2
@@ -67,7 +67,7 @@ if __name__ == "__main__":
     assert lower_bound([1, 3, 3, 3, 7], 3) == 1
     assert upper_bound([1, 3, 3, 3, 7], 3) == 4  # 4 - 1 = 3 tane 3 var
     assert lower_bound([2, 5, 5, 5, 9], 6) == 4
-    assert lower_bound([1, 2], 99) == 2  # hepsi küçük: dizinin sonu
+    assert lower_bound([1, 2], 99) == 2  # hepsi küçük: array'in sonu
     for x in range(16):  # hazır sürümlerle aynı sonuç
         assert lower_bound(a, x) == bisect_left(a, x)
         assert upper_bound(a, x) == bisect_right(a, x)

@@ -1,6 +1,6 @@
-export type Category = "Veri yapısı" | "Algoritma" | "Kalıp";
+export type Category = "Data structure" | "Algorithm" | "Pattern";
 export type Level = "Junior" | "Mid" | "Senior";
-export type CodeLang = "ts" | "python" | "go" | "rust";
+export type CodeLang = "ts" | "python" | "go" | "rust" | "cpp" | "java";
 
 export interface Practice {
   id: number;
@@ -30,7 +30,7 @@ export interface Topic {
   aliases: string[];
   complexity: { time: string; space: string };
   practice: Practice[];
-  /** The same solution in four languages. */
+  /** The same solution in six languages. */
   code: Record<CodeLang, string>;
 }
 

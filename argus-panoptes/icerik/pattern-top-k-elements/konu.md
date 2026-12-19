@@ -12,9 +12,9 @@ Yani sürekli bilmesi gereken tek şey, listedeki **en küçük** sayı. Bunu en
 
 ## Adım adım
 
-`[5, 1, 9, 3, 7, 6]`, k = 3. Heap'in kökü en zayıf finalist:
+`[5, 1, 9, 3, 7, 6]`, k = 3. Heap'in root'u en zayıf finalist:
 
-| Gelen | Kök ile karşılaştır | Finalistler |
+| Gelen | Root ile karşılaştır | Finalistler |
 |---|---|---|
 | 5 | yer var | {5} |
 | 1 | yer var | {1, 5} |
@@ -23,11 +23,11 @@ Yani sürekli bilmesi gereken tek şey, listedeki **en küçük** sayı. Bunu en
 | 7 | 7 > 3, 3 elenir | {5, 7, 9} |
 | 6 | 6 > 5, 5 elenir | {6, 7, 9} |
 
-Sonuç {6, 7, 9}. Kök olan **6** aynı zamanda 3. en büyük elemandır: "k'ıncı en büyük" sorusunun cevabı bedavaya gelir.
+Sonuç {6, 7, 9}. Root olan **6** aynı zamanda 3. en büyük elemandır: "k'ıncı en büyük" sorusunun cevabı bedavaya gelir.
 
 ## Neden max-heap değil?
 
-Max-heap'in kökü en **güçlü** finalisttir; kimi eleyeceğini söylemez. Bütün elemanları max-heap'e koyup k kez çekmek de doğru sonuç verir, ama o zaman bellekte k değil **n** eleman durur.
+Max-heap'in root'u en **güçlü** finalisttir; kimi eleyeceğini söylemez. Bütün elemanları max-heap'e koyup k kez çekmek de doğru sonuç verir, ama o zaman bellekte k değil **n** eleman durur.
 
 ## Yöntemleri karşılaştır
 
@@ -47,18 +47,18 @@ Max-heap'in kökü en **güçlü** finalisttir; kimi eleyeceğini söylemez. Bü
 1. [Hash table](/topics/ds-hashmap/) ile say: O(n).
 2. (sayı, eleman) çiftlerini k boyutlu heap'ten geçir.
 
-Sayılar en fazla n olabileceği için ikinci adım heap'siz de yapılabilir: `kova[s]` = s kez geçen elemanlar. Kovaları sondan başa gezip k tane topla: O(n).
+Sayılar en fazla n olabileceği için ikinci adım heap'siz de yapılabilir: `bucket[s]` = s kez geçen elemanlar. Bucket'ları sondan başa gezip k tane topla: O(n).
 
 ## En yakın k nokta
 
-"En küçük" k isteniyorsa her şey aynadaki gibi ters döner: k boyutlu **max**-heap tutulur, kök finalistlerin en **uzağıdır**. Uzaklıkları karşılaştırırken karekök almaya gerek yok; x² + y² aynı sırayı verir.
+"En küçük" k isteniyorsa her şey aynadaki gibi ters döner: k boyutlu **max**-heap tutulur, root finalistlerin en **uzağıdır**. Uzaklıkları karşılaştırırken karekök almaya gerek yok; x² + y² aynı sırayı verir.
 
 ## Nerede kullanılır
 
 - En çok satanlar, gündem başlıkları, en yavaş sorgular.
 - Arama motorlarında en ilgili ilk 10 sonucu seçmek.
 - Veritabanlarında `ORDER BY … LIMIT k`: PostgreSQL bunu "top-N heapsort" adıyla yapar.
-- Öneri sistemlerinde en yakın k komşu.
+- Öneri sistemlerinde en yakın k neighbor.
 
 ## Artıları
 
@@ -75,7 +75,7 @@ Sayılar en fazla n olabileceği için ikinci adım heap'siz de yapılabilir: `k
 ## Tuzaklar
 
 - En büyük k için max-heap kurmak: yanlış elemanı elersin.
-- Önce eklemek, sonra heap k'yı aşınca çıkarmak yerine, kökten küçük elemanı hiç kontrol etmeden eklemek. Doğru çalışır ama gereksiz iş yapar; önce kökle karşılaştır.
+- Önce eklemek, sonra heap k'yı aşınca çıkarmak yerine, root'tan küçük elemanı hiç kontrol etmeden eklemek. Doğru çalışır ama gereksiz iş yapar; önce root'la karşılaştır.
 - Eşitlikte hangisinin kalacağını belirtmemek. Aynı sayıda dinlenen iki şarkı her çalıştırmada yer değiştirebilir; ikinci bir ölçüt ekle.
 - Makinelerin "en sık 10" listelerini birleştirip genel sonuca ulaştığını sanmak. Bir eleman her makinede 11. olup toplamda 1. olabilir; aynı elemanın hep aynı makineye gitmesi gerekir.
 
@@ -83,7 +83,7 @@ Sayılar en fazla n olabileceği için ikinci adım heap'siz de yapılabilir: `k
 
 ### 1 milyar sayıdan en büyük 100'ünü bulurken bellekte kaç sayı tutarsın, en fazla kaç kez heap'e dokunursun?
 
-Bellekte **100** sayı. Her sayı önce kökle karşılaştırılır; yalnızca kökü geçenler heap'e girer. En kötüde her sayı girer (artan sıralı girdi), rastgele sırada ise bu sayı binlerle sınırlıdır.
+Bellekte **100** sayı. Her sayı önce root'la karşılaştırılır; yalnızca root'u geçenler heap'e girer. En kötüde her sayı girer (artan sıralı girdi), rastgele sırada ise bu sayı binlerle sınırlıdır.
 
 ### Aynı anda hem en büyük 3'ü hem en küçük 3'ü istiyorsun. Ne yaparsın?
 
@@ -91,4 +91,4 @@ Tek geçişte iki heap: en büyükler için 3 boyutlu min-heap, en küçükler i
 
 ### k = n/2 ise heap hâlâ iyi bir seçim mi?
 
-O(n log n) olur, yani sıralamadan bir kazancı kalmaz. Ortanca için quickselect ortalama O(n)'dir; veri akıyorsa [two heaps](/topics/pattern-two-heaps/) gerekir.
+O(n log n) olur, yani sıralamadan bir kazancı kalmaz. Median için quickselect ortalama O(n)'dir; veri akıyorsa [two heaps](/topics/pattern-two-heaps/) gerekir.

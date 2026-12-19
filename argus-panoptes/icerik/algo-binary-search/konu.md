@@ -1,6 +1,6 @@
 # Binary search
 
-Sıralı bir dizide ortaya bakıp her adımda yarısını eleyerek arama yapmak. 1 milyar elemanda aradığını en fazla 30 adımda bulur: O(log n).
+Sıralı bir array'de ortaya bakıp her adımda yarısını eleyerek arama yapmak. 1 milyar elemanda aradığını en fazla 30 adımda bulur: O(log n).
 
 ## Senaryo
 
@@ -101,19 +101,19 @@ Her turda aralığın **gerçekten küçüldüğünden** emin ol. Küçülmüyor
 
 - `mid = (lo + hi) / 2` ifadesinin taşması. 32 bit tam sayılarda çok büyük dizilerde `lo + hi` sınırı aşabilir; güvenlisi `lo + (hi - lo) / 2`.
 - `lo = mid` yazmak. Aralıkta iki eleman kaldığında mid = lo olur ve döngü bitmez.
-- Sıralı olmayan dizide çalıştırmak. Hata vermez, sessizce yanlış sonuç döndürür.
+- Sıralı olmayan array'de çalıştırmak. Hata vermez, sessizce yanlış sonuç döndürür.
 - Tekrar eden elemanlarda "ilkini" beklemek. Düz binary search herhangi birini bulur; ilki için lower bound kullan.
 
 ## Kendini sına
 
 ### `[2, 5, 5, 5, 9]` için 5'in ve 6'nın lower bound'u kaçtır?
 
-5'ten küçük olmayan ilk eleman index **1**. 6'dan küçük olmayan ilk eleman 9, index **4**. 6 dizide yok; 4 onun eklenmesi gereken yerdir.
+5'ten küçük olmayan ilk eleman index **1**. 6'dan küçük olmayan ilk eleman 9, index **4**. 6 array'de yok; 4 onun eklenmesi gereken yerdir.
 
-### 1.000 elemanlı bir dizide 3 arama yapacaksın ve dizi sıralı değil. Sıralamalı mısın?
+### 1.000 elemanlı bir array'de 3 arama yapacaksın ve array sıralı değil. Sıralamalı mısın?
 
-Hayır. Düz tarama 3 × 1.000 = 3.000 adım. Sıralama tek başına yaklaşık 1.000 × 10 = 10.000 adım. Aynı dizide onlarca arama yapılacaksa sıralamak kazandırmaya başlar.
+Hayır. Düz tarama 3 × 1.000 = 3.000 adım. Sıralama tek başına yaklaşık 1.000 × 10 = 10.000 adım. Aynı array'de onlarca arama yapılacaksa sıralamak kazandırmaya başlar.
 
-### Döndürülmüş sıralı dizide, örneğin `[6, 7, 9, 1, 3, 4]`, binary search çalışır mı?
+### Döndürülmüş sıralı array'de, örneğin `[6, 7, 9, 1, 3, 4]`, binary search çalışır mı?
 
 Küçük bir ekle çalışır. Ortadan bölünce iki yarıdan **en az biri** her zaman düzgün sıralıdır. Hangisinin sıralı olduğuna uçlarına bakarak karar ver; aranan değer o yarının sınırları içindeyse oraya, değilse diğerine git. Yine O(log n).

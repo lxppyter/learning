@@ -1,7 +1,7 @@
 // İşler 0..n; deps[a] = a'nın beklediği işler.
 type Deps = Vec<Vec<usize>>;
 
-// Paralel yapılabilecek dalgalar; döngü varsa None. O(V + E)
+// Paralel yapılabilecek dalgalar; cycle varsa None. O(V + E)
 fn waves(deps: &Deps) -> Option<Vec<Vec<usize>>> {
     let mut waiting: Vec<usize> = deps.iter().map(Vec::len).collect(); // in-degree
     let mut blocks = vec![Vec::new(); deps.len()]; // b bitince sayısı düşecek işler
@@ -26,7 +26,7 @@ fn waves(deps: &Deps) -> Option<Vec<Vec<usize>>> {
         }
         out.push(std::mem::replace(&mut ready, next));
     }
-    (done == deps.len()).then_some(out) // eksik kaldıysa döngü var
+    (done == deps.len()).then_some(out) // eksik kaldıysa cycle var
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -41,7 +41,7 @@ fn topo_sort_dfs(deps: &Deps) -> Option<Vec<usize>> {
     fn visit(job: usize, deps: &Deps, state: &mut [State], out: &mut Vec<usize>) -> bool {
         match state[job] {
             State::Done => return true,
-            State::Working => return false, // döngü
+            State::Working => return false, // cycle
             State::New => state[job] = State::Working,
         }
         if !deps[job].iter().all(|&n| visit(n, deps, state, out)) {
@@ -70,7 +70,7 @@ fn main() {
     assert!(valid(&w.concat(), &deps));
     assert!(valid(&topo_sort_dfs(&deps).unwrap(), &deps));
 
-    deps[4] = vec![0]; // senaryodaki düğüm: veri, uygulama'yı bekliyor
+    deps[4] = vec![0]; // senaryodaki node: veri, uygulama'yı bekliyor
     assert_eq!(waves(&deps), None);
     assert_eq!(topo_sort_dfs(&deps), None);
     assert_eq!(waves(&vec![]), Some(vec![]));

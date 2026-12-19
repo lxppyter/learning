@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Aşağıdan yukarı segment tree. combine birleşmeli bir işlem, identity etkisiz değeri.
 class SegmentTree {
   private n: number;
-  private t: number[]; // yapraklar t[n .. 2n-1], i'nin çocukları 2i ve 2i+1
+  private t: number[]; // leaf'ler t[n .. 2n-1], i'nin child'ları 2i ve 2i+1
   private combine: (a: number, b: number) => number;
   private identity: number;
 
@@ -16,7 +16,7 @@ class SegmentTree {
     for (let i = this.n - 1; i > 0; i--) this.t[i] = combine(this.t[2 * i], this.t[2 * i + 1]);
   }
 
-  // O(log n): yaprağı değiştir, köke kadar yeniden hesapla.
+  // O(log n): leaf'i değiştir, root'a kadar yeniden hesapla.
   update(i: number, value: number): void {
     let p = i + this.n;
     this.t[p] = value;
@@ -28,7 +28,7 @@ class SegmentTree {
     let left = this.identity;
     let right = this.identity;
     for (let a = l + this.n, b = r + this.n; a < b; a >>= 1, b >>= 1) {
-      if (a & 1) left = this.combine(left, this.t[a++]); // sağ çocuk: tek başına al
+      if (a & 1) left = this.combine(left, this.t[a++]); // sağ child: tek başına al
       if (b & 1) right = this.combine(this.t[--b], right);
     }
     return this.combine(left, right);

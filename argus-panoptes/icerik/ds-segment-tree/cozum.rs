@@ -1,7 +1,7 @@
 // Aşağıdan yukarı segment tree. combine birleşmeli bir işlem, identity etkisiz değeri.
 struct SegmentTree {
     n: usize,
-    t: Vec<i64>, // yapraklar t[n .. 2n-1], i'nin çocukları 2i ve 2i+1
+    t: Vec<i64>, // leaf'ler t[n .. 2n-1], i'nin child'ları 2i ve 2i+1
     combine: fn(i64, i64) -> i64,
     identity: i64,
 }
@@ -18,7 +18,7 @@ impl SegmentTree {
         SegmentTree { n, t, combine, identity }
     }
 
-    // O(log n): yaprağı değiştir, köke kadar yeniden hesapla.
+    // O(log n): leaf'i değiştir, root'a kadar yeniden hesapla.
     fn update(&mut self, i: usize, value: i64) {
         let mut p = i + self.n;
         self.t[p] = value;
@@ -35,7 +35,7 @@ impl SegmentTree {
         let (mut a, mut b) = (l + self.n, r + self.n);
         while a < b {
             if a & 1 == 1 {
-                left = (self.combine)(left, self.t[a]); // sağ çocuk: tek başına al
+                left = (self.combine)(left, self.t[a]); // sağ child: tek başına al
                 a += 1;
             }
             if b & 1 == 1 {

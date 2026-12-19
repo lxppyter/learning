@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-// Separate chaining ile hash table. Anahtarlar metin.
+// Separate chaining ile hash table. Key'ler metin.
 struct HashTable<V> {
     buckets: Vec<Vec<(String, V)>>,
     size: usize,
@@ -29,7 +29,7 @@ impl<V: Clone> HashTable<V> {
     fn set(&mut self, key: &str, value: V) {
         let i = self.index(key);
         if let Some(entry) = self.buckets[i].iter_mut().find(|(k, _)| k == key) {
-            entry.1 = value; // anahtar varsa değeri güncelle
+            entry.1 = value; // key varsa değeri güncelle
             return;
         }
         self.buckets[i].push((key.to_string(), value));
@@ -57,7 +57,7 @@ impl<V: Clone> HashTable<V> {
         }
     }
 
-    // İki katına büyü ve her anahtarı yeni yuva sayısına göre yeniden yerleştir.
+    // İki katına büyü ve her key'i yeni yuva sayısına göre yeniden yerleştir.
     fn rehash(&mut self) {
         let old = std::mem::take(&mut self.buckets);
         self.buckets = (0..old.len() * 2).map(|_| Vec::new()).collect();

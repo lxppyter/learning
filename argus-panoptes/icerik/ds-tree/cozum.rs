@@ -13,7 +13,7 @@ struct BST {
 }
 
 impl BST {
-    // O(h): her adımda bir alt ağaç elenir.
+    // O(h): her adımda bir subtree elenir.
     fn has(&self, v: i32) -> bool {
         let mut cur = &self.root;
         while let Some(n) = cur {
@@ -37,7 +37,7 @@ impl BST {
         *cur = Some(Box::new(Node { val: v, left: None, right: None }));
     }
 
-    // O(h): yaprak, tek çocuk ve iki çocuk durumları.
+    // O(h): leaf, tek child ve iki child durumları.
     fn delete(&mut self, v: i32) {
         self.root = delete_at(self.root.take(), v);
     }
@@ -65,10 +65,10 @@ fn delete_at(t: Tree, v: i32) -> Tree {
         n.right = delete_at(n.right.take(), v);
     } else {
         match (n.left.take(), n.right.take()) {
-            (None, right) => return right, // yaprak ya da yalnız sağ çocuk
-            (left, None) => return left,   // yalnız sol çocuk
+            (None, right) => return right, // leaf ya da yalnız sağ child
+            (left, None) => return left,   // yalnız sol child
             (left, Some(right)) => {
-                // iki çocuk: sağ alt ağacın en küçüğü
+                // iki child: sağ subtree'nin en küçüğü
                 let mut succ = &right;
                 while let Some(l) = &succ.left {
                     succ = l;
@@ -110,14 +110,14 @@ fn main() {
     assert!(t.has(7) && !t.has(5));
     assert!(is_valid_bst(&t.root, i64::MIN, i64::MAX));
 
-    t.delete(3); // iki çocuk: yerine 4 geçer
+    t.delete(3); // iki child: yerine 4 geçer
     assert_eq!(t.root.as_ref().unwrap().left.as_ref().unwrap().val, 4);
-    t.delete(14); // tek çocuk
-    t.delete(1); // yaprak
+    t.delete(14); // tek child
+    t.delete(1); // leaf
     assert_eq!(t.inorder(), vec![4, 6, 7, 8, 10, 13]);
     assert!(is_valid_bst(&t.root, i64::MIN, i64::MAX));
 
-    // Yalnızca çocuklara bakan doğrulama bunu kaçırır: 4, 5'in sağ alt ağacında ama 5'ten küçük.
+    // Yalnızca child'lara bakan doğrulama bunu kaçırır: 4, 5'in sağ subtree'sinde ama 5'ten küçük.
     let leaf = |v| Some(Box::new(Node { val: v, left: None, right: None }));
     let bad: Tree = Some(Box::new(Node {
         val: 5,

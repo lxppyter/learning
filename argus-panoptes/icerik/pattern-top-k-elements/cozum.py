@@ -7,7 +7,7 @@ def top_k(items, k, score=lambda x: x):
     Hazırı: heapq.nlargest(k, items, key=score)"""
     if k < 1:
         return []
-    heap = []  # (puan, sıra, eleman); kök: en zayıf finalist
+    heap = []  # (puan, sıra, eleman); root: en zayıf finalist
     for i, x in enumerate(items):
         # -i: eşit puanda önce gelen kalır; elemanlar da karşılaştırılmaz.
         entry = (score(x), -i, x)
@@ -25,7 +25,7 @@ def top_frequent(items, k):
 
 
 def top_frequent_buckets(items, k):
-    """Aynı soru kovalarla, O(n): buckets[s] = s kez geçenler."""
+    """Aynı soru bucket'larla, O(n): buckets[s] = s kez geçenler."""
     buckets = [[] for _ in range(len(items) + 1)]
     for x, n in Counter(items).items():
         buckets[n].append(x)

@@ -1,14 +1,18 @@
 import Link from "next/link";
-import { BookMarked, Github, Menu } from "lucide-react";
+import { BookMarked, Github } from "lucide-react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { MobileMenu, TopicMenu } from "@/components/topic-menus";
+import { CATEGORIES, topics } from "@/lib/content";
+
+const GROUPS = CATEGORIES.map((c) => ({
+  name: c.plural,
+  topics: topics.filter((t) => t.category === c.name).map(({ id, title }) => ({ id, title })),
+}));
 
 const PLANS = [
   { href: "https://leetcode.com/studyplan/leetcode-75/", label: "LeetCode 75" },
@@ -29,16 +33,14 @@ function Eye() {
 export function Navbar() {
   return (
     <nav className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur">
-      <div className="mx-auto max-w-6xl px-5 flex h-16 items-center justify-between">
+      <div className="mx-auto max-w-6xl xl:max-w-[92rem] px-5 xl:px-8 relative flex h-16 items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5">
           <Eye />
           <span className="font-heading text-lg sm:text-xl font-semibold tracking-tight">Argus Panoptes</span>
         </Link>
 
         <div className="hidden md:flex items-center gap-6 text-sm">
-          <Link href="/#konular" className="text-muted-foreground hover:text-foreground">
-            Konular
-          </Link>
+          <TopicMenu groups={GROUPS} />
           <HoverCard openDelay={150}>
             <HoverCardTrigger asChild>
               <button className="text-muted-foreground hover:text-foreground">Çalışma planları</button>
@@ -60,16 +62,7 @@ export function Navbar() {
         </div>
 
         <div className="md:hidden">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button aria-label="Menü" className="p-2 rounded-md hover:bg-secondary">
-                <Menu className="w-5 h-5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem asChild>
-                <Link href="/#konular">Konular</Link>
-              </DropdownMenuItem>
+          <MobileMenu groups={GROUPS}>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>Çalışma planları</DropdownMenuLabel>
               {PLANS.map((p) => (
@@ -85,8 +78,7 @@ export function Navbar() {
                   <Github className="w-4 h-4" /> GitHub
                 </a>
               </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          </MobileMenu>
         </div>
       </div>
     </nav>

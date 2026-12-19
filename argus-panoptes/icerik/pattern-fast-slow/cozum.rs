@@ -1,15 +1,15 @@
-// Rust'ta Box ile kurulan bir liste döngü içeremez: her node'un tek sahibi vardır.
-// Bu yüzden yol, "i'den sonra next[i]" diyen bir dizi olarak veriliyor; None yolun sonu.
+// Rust'ta Box ile kurulan bir liste cycle içeremez: her node'un tek sahibi vardır.
+// Bu yüzden yol, "i'den sonra next[i]" diyen bir array olarak veriliyor; None yolun sonu.
 type Path = [Option<usize>];
 
-// Döngünün başladığı yer; döngü yoksa None. O(n) süre, O(1) alan
+// Cycle'ın başladığı yer; cycle yoksa None. O(n) süre, O(1) alan
 fn cycle_start(next: &Path, start: usize) -> Option<usize> {
     let (mut slow, mut fast) = (start, start);
     loop {
-        slow = next[slow]?; // yol biterse ? ile None döner: döngü yok
+        slow = next[slow]?; // yol biterse ? ile None döner: cycle yok
         fast = next[next[fast]?]?;
         if slow == fast {
-            break; // döngü var; girişini bul
+            break; // cycle var; girişini bul
         }
     }
     let mut p = start;
@@ -20,7 +20,7 @@ fn cycle_start(next: &Path, start: usize) -> Option<usize> {
     Some(p)
 }
 
-// Ortadaki yer; çift uzunlukta ikinci orta. Döngüsüz yol ister.
+// Ortadaki yer; çift uzunlukta ikinci orta. acyclic yol ister.
 fn middle(next: &Path, start: usize) -> usize {
     let (mut slow, mut fast) = (start, start);
     while let Some(one) = next[fast] {
@@ -48,10 +48,10 @@ fn is_happy(n: u32) -> bool {
         slow = step(slow);
         fast = step(step(fast));
     }
-    slow == 1 // 1 kendine döner, o da bir döngüdür
+    slow == 1 // 1 kendine döner, o da bir cycle'dır
 }
 
-// 1..n arası değerli n + 1 eleman: tekrar eden değer, i -> a[i] yolunun döngü girişi.
+// 1..n arası değerli n + 1 eleman: tekrar eden değer, i -> a[i] yolunun cycle girişi.
 fn find_duplicate(a: &[usize]) -> usize {
     let (mut slow, mut fast) = (a[0], a[a[0]]);
     while slow != fast {

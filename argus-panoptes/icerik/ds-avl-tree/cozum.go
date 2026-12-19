@@ -21,10 +21,10 @@ func h(n *Node) int {
 func balance(n *Node) int { return h(n.Left) - h(n.Right) }
 func update(n *Node)      { n.Height = 1 + max(h(n.Left), h(n.Right)) }
 
-// y'nin sol çocuğu x yukarı çıkar. Yeni kökü döndürür.
+// y'nin sol child'ı x yukarı çıkar. Yeni root'u döndürür.
 func rotateRight(y *Node) *Node {
 	x := y.Left
-	y.Left = x.Right // arada kalan alt ağaç
+	y.Left = x.Right // arada kalan subtree
 	x.Right = y
 	update(y) // önce aşağı inen
 	update(x) // sonra yukarı çıkan
@@ -40,7 +40,7 @@ func rotateLeft(x *Node) *Node {
 	return y
 }
 
-// Dört durumu düzeltir ve alt ağacın yeni kökünü döndürür.
+// Dört durumu düzeltir ve subtree'nin yeni root'unu döndürür.
 func rebalance(n *Node) *Node {
 	update(n)
 	if balance(n) > 1 {
@@ -124,7 +124,7 @@ func main() {
 	for _, v := range []int{10, 20, 30, 40, 50, 25} {
 		root = Insert(root, v)
 	}
-	check(root.Val == 30 && root.Height == 3, "kök 30, yükseklik 3")
+	check(root.Val == 30 && root.Height == 3, "root 30, yükseklik 3")
 	check(slices.Equal(Inorder(root), []int{10, 20, 25, 30, 40, 50}), "inorder")
 
 	var zigzag *Node

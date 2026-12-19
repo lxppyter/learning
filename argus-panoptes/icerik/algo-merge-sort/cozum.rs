@@ -1,7 +1,7 @@
-// Kararlı sıralama. Yeni dizi ve ters çift sayısı döndürür. O(n log n), ek alan O(n)
+// Stable sıralama. Yeni array ve ters çift sayısı döndürür. O(n log n), ek alan O(n)
 fn merge_sort<T: Clone, K: Ord>(items: &[T], key: fn(&T) -> K) -> (Vec<T>, usize) {
     let mut a = items.to_vec();
-    let mut buf = items.to_vec(); // tek yardımcı dizi yeter
+    let mut buf = items.to_vec(); // tek yardımcı array yeter
     let inversions = sort(&mut a, &mut buf, key);
     (a, inversions)
 }
@@ -16,7 +16,7 @@ fn sort<T: Clone, K: Ord>(a: &mut [T], buf: &mut [T], key: fn(&T) -> K) -> usize
     inversions += sort(&mut a[mid..], &mut buf[mid..], key);
     let (mut i, mut j) = (0, mid);
     for slot in buf.iter_mut() {
-        // Eşitlikte soldakini al: kararlılık buradan gelir.
+        // Eşitlikte soldakini al: stability buradan gelir.
         if j >= n || (i < mid && key(&a[i]) <= key(&a[j])) {
             *slot = a[i].clone();
             i += 1;

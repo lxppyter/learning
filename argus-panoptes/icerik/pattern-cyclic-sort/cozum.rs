@@ -12,14 +12,14 @@ fn place(a: &mut [i32]) {
     }
 }
 
-// 1..n değerli dizide hiç geçmeyen sayılar ve yerinde olmayan tekrarlar.
+// 1..n değerli array'de hiç geçmeyen sayılar ve yerinde olmayan tekrarlar.
 fn missing_and_extra(items: &[i32]) -> (Vec<i32>, Vec<i32>) {
     let mut a = items.to_vec();
     place(&mut a);
     (1..).zip(a).filter(|(i, v)| i != v).unzip()
 }
 
-// Dizide olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan
+// Array'de olmayan en küçük pozitif sayı. O(n) süre, yerleştirme O(1) ek alan
 fn first_missing_positive(items: &[i32]) -> usize {
     let mut a = items.to_vec();
     place(&mut a);

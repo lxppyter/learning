@@ -11,7 +11,7 @@ const maxLevel = 16
 
 type skipNode struct {
 	val  int
-	next []*skipNode // next[k]: k'inci kattaki sağ komşu
+	next []*skipNode // next[k]: k'inci kattaki sağ neighbor
 }
 
 type SkipList struct {

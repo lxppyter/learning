@@ -30,7 +30,7 @@ export function TopicBrowser({ cards }: { cards: TopicCard[] }) {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Konu ara: heap, ağaç, kayan pencere…"
+            placeholder="Konu ara: heap, tree, sliding window…"
             className="w-full h-11 rounded-lg border border-input bg-card pl-9 pr-3 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring/50"
           />
         </label>

@@ -82,13 +82,13 @@ func main() {
 	}
 	for _, data := range [][]int{up, down, mixed, same} {
 		QuickSort(data) // sıralı, ters ve eşit elemanlı girdi de hızlı
-		check(slices.IsSorted(data), "büyük dizi")
+		check(slices.IsSorted(data), "büyük array")
 	}
 
 	x, _ := QuickSelect([]int{7, 2, 9, 4, 5}, 0)
 	check(x == 2, "en küçük")
 	x, _ = QuickSelect([]int{7, 2, 9, 4, 5}, 2)
-	check(x == 5, "ortanca")
+	check(x == 5, "median")
 	x, _ = QuickSelect([]int{3, 3, 3, 1}, 1)
 	check(x == 3, "eşitler")
 	_, ok := QuickSelect([]int{1}, 1)

@@ -88,7 +88,7 @@ fn main() {
     }
 
     assert_eq!(quick_select(&[7, 2, 9, 4, 5], 0, &mut rng), Some(2));
-    assert_eq!(quick_select(&[7, 2, 9, 4, 5], 2, &mut rng), Some(5)); // ortanca
+    assert_eq!(quick_select(&[7, 2, 9, 4, 5], 2, &mut rng), Some(5)); // median
     assert_eq!(quick_select(&[3, 3, 3, 1], 1, &mut rng), Some(3));
     assert_eq!(quick_select(&[1], 1, &mut rng), None);
     println!("tamam");

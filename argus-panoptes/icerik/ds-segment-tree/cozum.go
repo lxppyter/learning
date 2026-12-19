@@ -8,7 +8,7 @@ import (
 // Aşağıdan yukarı segment tree. combine birleşmeli bir işlem, identity etkisiz değeri.
 type SegmentTree struct {
 	n        int
-	t        []int // yapraklar t[n .. 2n-1], i'nin çocukları 2i ve 2i+1
+	t        []int // leaf'ler t[n .. 2n-1], i'nin child'ları 2i ve 2i+1
 	combine  func(a, b int) int
 	identity int
 }
@@ -24,7 +24,7 @@ func NewSegmentTree(items []int, combine func(a, b int) int, identity int) *Segm
 	return s
 }
 
-// O(log n): yaprağı değiştir, köke kadar yeniden hesapla.
+// O(log n): leaf'i değiştir, root'a kadar yeniden hesapla.
 func (s *SegmentTree) Update(i, value int) {
 	p := i + s.n
 	s.t[p] = value
@@ -37,7 +37,7 @@ func (s *SegmentTree) Update(i, value int) {
 func (s *SegmentTree) Query(l, r int) int {
 	left, right := s.identity, s.identity
 	for a, b := l+s.n, r+s.n; a < b; a, b = a/2, b/2 {
-		if a&1 == 1 { // sağ çocuk: tek başına al
+		if a&1 == 1 { // sağ child: tek başına al
 			left = s.combine(left, s.t[a])
 			a++
 		}

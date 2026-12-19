@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-// Her node iki çocuğunun sahibidir; boş çocuk None.
+// Her node iki child'ının sahibidir; boş child None.
 #[derive(Debug)]
 struct TreeNode {
     val: i32,
@@ -14,13 +14,13 @@ fn node(val: i32) -> Box<TreeNode> {
     Box::new(TreeNode { val, left: None, right: None })
 }
 
-// Seviye seviye yazılmış listeden ağaç kurar. Rust'ta queue'da &mut tutmak zor
-// olduğu için önce her değerin node'unu kurup, sonra çocukları sondan başa bağlıyoruz.
+// Seviye seviye yazılmış listeden tree kurar. Rust'ta queue'da &mut tutmak zor
+// olduğu için önce her değerin node'unu kurup, sonra child'ları sondan başa bağlıyoruz.
 fn from_level_order(values: &[Option<i32>]) -> Tree {
     if values.is_empty() || values[0].is_none() {
         return None;
     }
-    // Her node'un array'deki çocuk index'lerini bul (null'lar çocuk almaz).
+    // Her node'un array'deki child index'lerini bul (null'lar child almaz).
     let mut children: Vec<(Option<usize>, Option<usize>)> = vec![(None, None); values.len()];
     let mut parents = VecDeque::from([0usize]);
     let mut i = 1;
@@ -53,7 +53,7 @@ fn size(t: &Tree) -> usize {
     }
 }
 
-// Kökten en uzak yaprağa kadar node sayısı. Boş ağaç 0.
+// Root'tan en uzak leaf'e kadar node sayısı. Boş tree 0.
 fn height(t: &Tree) -> usize {
     match t {
         None => 0,
@@ -69,7 +69,7 @@ fn count_leaves(t: &Tree) -> usize {
     }
 }
 
-// Ağacı yerinde aynalar: her node'da sol ve sağ yer değiştirir.
+// Tree'yi yerinde aynalar: her node'da sol ve sağ yer değiştirir.
 fn mirror(t: &mut Tree) {
     if let Some(n) = t {
         std::mem::swap(&mut n.left, &mut n.right);
@@ -78,7 +78,7 @@ fn mirror(t: &mut Tree) {
     }
 }
 
-// Test için: ağacı tekrar seviye seviye listeye çevirir, sondaki None'ları atar.
+// Test için: tree'yi tekrar seviye seviye listeye çevirir, sondaki None'ları atar.
 fn to_level_order(root: &Tree) -> Vec<Option<i32>> {
     let mut out = Vec::new();
     let mut queue: VecDeque<&Tree> = VecDeque::from([root]);

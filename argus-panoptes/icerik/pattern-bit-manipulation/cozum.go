@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// İzin bayrakları: her özelliğe bir bit.
+// İzin flag'leri: her özelliğe bir bit.
 type Perm uint8
 
 const (
@@ -59,7 +59,7 @@ func CountOnes(x uint32) int {
 
 func IsPowerOfTwo(x int) bool { return x > 0 && x&(x-1) == 0 }
 
-// Alt kümeler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)
+// Subset'ler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)
 func Subsets[T any](items []T) [][]T {
 	out := make([][]T, 0, 1<<len(items))
 	for mask := range 1 << len(items) {
@@ -83,7 +83,7 @@ func check(ok bool, msg string) {
 
 func main() {
 	perm := Read | Write
-	check(perm == 0b011 && perm.Has(Read) && !perm.Has(Exec), "bayraklar")
+	check(perm == 0b011 && perm.Has(Read) && !perm.Has(Exec), "flag'ler")
 	check(!perm.Has(Read|Exec), "ikisi birden yok")
 	perm &^= Write // Go'nun "biti temizle" işlemi: perm & ~Write
 	check(perm == Read && perm^Exec == Read|Exec, "çıkar ve çevir")

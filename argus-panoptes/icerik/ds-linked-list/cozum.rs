@@ -1,5 +1,5 @@
 // Tek yönlü linked list. Her node bir sonrakinin sahibidir (Box).
-// Güvenli Rust'ta tail'e ikinci bir işaretçi tutmak sahiplik kurallarına takılır,
+// Güvenli Rust'ta tail'e ikinci bir pointer tutmak sahiplik kurallarına takılır,
 // bu yüzden push_back sona kadar yürür: O(n). Diğer dillerdeki tail hilesi
 // Rust'ta Rc<RefCell<..>> ya da unsafe kod gerektirir.
 struct Node<T> {

@@ -1,6 +1,6 @@
 # B-Tree
 
-Her node'unda tek değil, yüzlerce anahtar tutan dengeli arama ağacı. Ağaç çok geniş ve çok alçak olduğu için milyonlarca kayda üç dört node okuyarak ulaşılır. Veritabanlarının ve dosya sistemlerinin standart index yapısıdır.
+Her node'unda tek değil, yüzlerce key tutan balanced search tree. Tree çok geniş ve çok alçak olduğu için milyonlarca kayda üç dört node okuyarak ulaşılır. Veritabanlarının ve dosya sistemlerinin standart index yapısıdır.
 
 ## Senaryo
 
@@ -8,31 +8,31 @@ Gizem bir e-ticaret veritabanında 100 milyon siparişi diskte tutuyor. Sipariş
 
 Sonra hesabı disk için yapıyor. Her adım diskte **başka bir yere** gitmek demek. SSD'de rastgele bir okuma yaklaşık 0,1 ms, sabit diskte 10 ms. Sabit diskte 27 adım, tek bir sipariş için çeyrek saniye eder.
 
-Üstelik disk tek bir anahtar okumaz; en az bir **sayfa** (page, genellikle 4–16 KB) okur. AVL tree bu 8 KB'ın yalnızca birkaç baytını kullanır. Gizem'in fikri: madem 8 KB okuyorum, o 8 KB'ı anahtarla doldurayım.
+Üstelik disk tek bir key okumaz; en az bir **sayfa** (page, genellikle 4–16 KB) okur. AVL tree bu 8 KB'ın yalnızca birkaç baytını kullanır. Gizem'in fikri: madem 8 KB okuyorum, o 8 KB'ı key'le doldurayım.
 
-## Geniş node, alçak ağaç
+## Geniş node, alçak tree
 
-Bir node'da 500 anahtar olsun. 501 çocuğu olur:
+Bir node'da 500 key olsun. 501 child'ı olur:
 
 | Seviye | Yaklaşık kapasite |
 |---|---|
-| 1 (kök) | 500 |
+| 1 (root) | 500 |
 | 2 | 250 bin |
 | 3 | 125 milyon |
 
-100 milyon sipariş **3 seviyeye** sığar. Kök ve ikinci seviye çoğu zaman bellekte kaldığı için, arama başına disk okuması genellikle **bir**dir.
+100 milyon sipariş **3 seviyeye** sığar. Root ve ikinci seviye çoğu zaman bellekte kaldığı için, arama başına disk okuması genellikle **bir**dir.
 
-Node'un içinde anahtarlar sıralıdır; doğru çocuk [binary search](/topics/algo-binary-search/) ile bulunur. Bu iş bellekte yapılır ve disk okumasının yanında ihmal edilebilir.
+Node'un içinde key'ler sıralıdır; doğru child [binary search](/topics/algo-binary-search/) ile bulunur. Bu iş bellekte yapılır ve disk okumasının yanında ihmal edilebilir.
 
 ## Kurallar
 
-Minimum derece `t` olan bir B-Tree'de:
+Minimum degree `t` olan bir B-Tree'de:
 
-- Kök dışındaki her node'da en az `t − 1`, en fazla `2t − 1` anahtar vardır.
-- k anahtarlı bir iç node'un tam `k + 1` çocuğu vardır.
-- Bütün yapraklar **aynı derinliktedir**.
+- Root dışındaki her node'da en az `t − 1`, en fazla `2t − 1` key vardır.
+- k key'li bir iç node'un tam `k + 1` child'ı vardır.
+- Bütün leaf'ler **aynı derinliktedir**.
 
-Örnek, t = 2 (her node'da 1 ile 3 anahtar):
+Örnek, t = 2 (her node'da 1 ile 3 key):
 
 ```
             [10 | 20]
@@ -44,9 +44,9 @@ Minimum derece `t` olan bir B-Tree'de:
 
 ## Ekleme: dolan node ikiye bölünür
 
-Yeni anahtar her zaman bir **yaprağa** eklenir. Yaprak doluysa önce bölünür: ortadaki anahtar ebeveyne çıkar, kalanlar iki node olur.
+Yeni key her zaman bir **leaf'e** eklenir. Leaf doluysa önce bölünür: ortadaki key parent'a çıkar, kalanlar iki node olur.
 
-Yukarıdaki ağaca 35 ekleyelim. Sağdaki yaprak dolu:
+Yukarıdaki tree'ye 35 ekleyelim. Sağdaki leaf dolu:
 
 ```
             [10 | 20 | 30]
@@ -56,13 +56,13 @@ Yukarıdaki ağaca 35 ekleyelim. Sağdaki yaprak dolu:
 
 30 yukarı çıktı, 25 ve 40 ayrıldı, 35 yerine girdi.
 
-Kök dolduğunda kök de bölünür ve üstüne yeni bir kök gelir. B-Tree yalnızca **kökten** uzar; bütün yaprakların aynı derinlikte kalmasının sebebi budur. [AVL tree](/topics/ds-avl-tree/)'deki gibi rotation'a gerek yoktur.
+Root dolduğunda root da bölünür ve üstüne yeni bir root gelir. B-Tree yalnızca **root'tan** uzar; bütün leaf'lerin aynı derinlikte kalmasının sebebi budur. [AVL tree](/topics/ds-avl-tree/)'deki gibi rotation'a gerek yoktur.
 
-Bu dersteki kod, inerken yolda gördüğü her dolu node'u önceden böler. Böylece yaprağa vardığında yukarı geri dönmek gerekmez.
+Bu dersteki kod, inerken yolda gördüğü her dolu node'u önceden böler. Böylece leaf'e vardığında yukarı geri dönmek gerekmez.
 
 ## B-Tree ve B+Tree
 
-Veritabanlarının çoğu **B+Tree** kullanır. Farkı: asıl kayıtlar yalnızca yapraklardadır, iç node'lar sadece yol gösterir ve yapraklar birbirine bağlıdır. İki kazancı var: iç node'lara daha çok anahtar sığar ve aralık sorgusu ("1–7 Mart siparişleri") ilk yaprağı bulduktan sonra sağa yürümekten ibaret olur.
+Veritabanlarının çoğu **B+Tree** kullanır. Farkı: asıl kayıtlar yalnızca leaf'lerdedir, iç node'lar sadece yol gösterir ve leaf'ler birbirine bağlıdır. İki kazancı var: iç node'lara daha çok key sığar ve range query ("1–7 Mart siparişleri") ilk leaf'i bulduktan sonra sağa yürümekten ibaret olur.
 
 PostgreSQL'in "btree" dediği index ve MySQL InnoDB'nin tabloları bu ailedendir.
 
@@ -70,13 +70,13 @@ PostgreSQL'in "btree" dediği index ve MySQL InnoDB'nin tabloları bu ailedendir
 
 - İlişkisel veritabanlarının index'leri: PostgreSQL, MySQL, SQLite.
 - Dosya sistemleri: NTFS, APFS, Btrfs.
-- Bellekte bile: Rust'ın `BTreeMap`'i. Anahtarları yan yana tuttuğu için cache dostudur.
+- Bellekte bile: Rust'ın `BTreeMap`'i. Key'leri yan yana tuttuğu için cache dostudur.
 
 ## Artıları
 
 - Çok az disk okumasıyla arama, ekleme ve silme O(log n).
-- Her zaman dengeli; bütün yapraklar aynı derinlikte.
-- Sıralı gezinme ve aralık sorgusu desteklenir.
+- Her zaman dengeli; bütün leaf'ler aynı derinlikte.
+- Sıralı gezinme ve range query desteklenir.
 
 ## Eksileri
 
@@ -86,21 +86,21 @@ PostgreSQL'in "btree" dediği index ve MySQL InnoDB'nin tabloları bu ailedendir
 
 ## Tuzaklar
 
-- B-Tree'deki B'yi "binary" sanmak. B-Tree ikili değildir; bir node'un yüzlerce çocuğu olabilir.
+- B-Tree'deki B'yi "binary" sanmak. B-Tree ikili değildir; bir node'un yüzlerce child'ı olabilir.
 - Veritabanında her sütuna index eklemek. Her index ayrı bir B-Tree'dir; her yazma hepsini günceller.
-- `LIKE '%kelime'` aramasında index'in işe yarayacağını sanmak. Sıralı anahtarlarda baştan eşleşme aranabilir, sondan eşleşme aranamaz.
-- Bölünme sırasında ortadaki anahtarı hem ebeveynde hem yaprakta bırakmak. B-Tree'de yukarı **taşınır**; yaprakta kopyası kalan B+Tree'dir.
+- `LIKE '%kelime'` aramasında index'in işe yarayacağını sanmak. Sıralı key'lerde baştan eşleşme aranabilir, sondan eşleşme aranamaz.
+- Bölünme sırasında ortadaki key'i hem parent'ta hem leaf'te bırakmak. B-Tree'de yukarı **taşınır**; leaf'te kopyası kalan B+Tree'dir.
 
 ## Kendini sına
 
-### Her node'unda 200 anahtar olan bir B-Tree'nin 3 seviyesine yaklaşık kaç anahtar sığar?
+### Her node'unda 200 key olan bir B-Tree'nin 3 seviyesine yaklaşık kaç key sığar?
 
-Kök 200 anahtar ve 201 çocuk. İkinci seviye 201 × 200 ≈ 40 bin. Üçüncü seviye 201 × 201 × 200 ≈ 8 milyon. Toplam yaklaşık **8 milyon**.
+Root 200 key ve 201 child. İkinci seviye 201 × 200 ≈ 40 bin. Üçüncü seviye 201 × 201 × 200 ≈ 8 milyon. Toplam yaklaşık **8 milyon**.
 
-### Neden bellekte duran küçük bir sözlük için B-Tree'nin üstünlüğü azalır?
+### Neden bellekte duran küçük bir dictionary için B-Tree'nin üstünlüğü azalır?
 
-B-Tree'nin asıl kazancı pahalı disk okumalarını azaltmaktır. Bellekte bir adım 100 ns civarındadır ve fark küçülür. Yine de yan yana duran anahtarlar sayesinde cache'i iyi kullandığından bellekte de çoğu zaman ikili ağaçlardan hızlıdır; Rust'ın `BTreeMap` seçimi bu yüzdendir.
+B-Tree'nin asıl kazancı pahalı disk okumalarını azaltmaktır. Bellekte bir adım 100 ns civarındadır ve fark küçülür. Yine de yan yana duran key'ler sayesinde cache'i iyi kullandığından bellekte de çoğu zaman binary tree'lerden hızlıdır; Rust'ın `BTreeMap` seçimi bu yüzdendir.
 
 ### B-Tree'nin yüksekliği ne zaman artar?
 
-Yalnızca **kök** bölündüğünde. Yaprak bölünmeleri bir anahtarı yukarı iter; bu itiş köke kadar zincirlenir ve kök de doluysa bölünüp üstüne yeni bir kök oluşur. Bütün yapraklar aynı anda bir seviye derinleşir.
+Yalnızca **root** bölündüğünde. Leaf bölünmeleri bir key'i yukarı iter; bu itiş root'a kadar zincirlenir ve root da doluysa bölünüp üstüne yeni bir root oluşur. Bütün leaf'ler aynı anda bir seviye derinleşir.

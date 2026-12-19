@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Array tabanlı min-heap. i'nin çocukları 2i+1 ve 2i+2, ebeveyni (i-1)/2.
+// Array tabanlı min-heap. i'nin child'ları 2i+1 ve 2i+2, parent'ı (i-1)/2.
 class MinHeap {
   private a: number[];
 
@@ -19,7 +19,7 @@ class MinHeap {
     return this.a[0];
   }
 
-  // O(log n): sona koy, ebeveyninden küçük olduğu sürece yukarı kaydır.
+  // O(log n): sona koy, parent'ından küçük olduğu sürece yukarı kaydır.
   push(x: number): void {
     this.a.push(x);
     let i = this.a.length - 1;
@@ -31,7 +31,7 @@ class MinHeap {
     }
   }
 
-  // O(log n): kökü al, son elemanı köke taşı, aşağı kaydır.
+  // O(log n): root'u al, son elemanı root'a taşı, aşağı kaydır.
   pop(): number | undefined {
     if (this.a.length === 0) return undefined;
     const top = this.a[0];
@@ -43,7 +43,7 @@ class MinHeap {
     return top;
   }
 
-  // Çocuklarının küçüğünden büyük olduğu sürece onunla yer değiştir.
+  // Child'larının küçüğünden büyük olduğu sürece onunla yer değiştir.
   private siftDown(i: number): void {
     const n = this.a.length;
     while (true) {

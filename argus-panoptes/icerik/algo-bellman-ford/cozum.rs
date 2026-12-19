@@ -2,7 +2,7 @@ type Edge = (usize, usize, f64); // (nereden, nereye, maliyet)
 
 const INF: f64 = f64::INFINITY;
 
-// Her node'a uzaklık (ulaşılamıyorsa INF); negatif döngü varsa None. O(V · E)
+// Her node'a uzaklık (ulaşılamıyorsa INF); negative cycle varsa None. O(V · E)
 fn bellman_ford(n: usize, edges: &[Edge], start: usize) -> Option<Vec<f64>> {
     let mut dist = vec![INF; n];
     dist[start] = 0.0;
@@ -18,7 +18,7 @@ fn bellman_ford(n: usize, edges: &[Edge], start: usize) -> Option<Vec<f64>> {
             return Some(dist); // iyileşme bitti
         }
     }
-    None // n'inci turda hâlâ iyileşiyor: negatif döngü
+    None // n'inci turda hâlâ iyileşiyor: negative cycle
 }
 
 // En fazla k aktarmayla en ucuz uçuş.
@@ -26,7 +26,7 @@ fn cheapest_flight(n: usize, edges: &[Edge], from: usize, to: usize, k: usize) -
     let mut dist = vec![INF; n];
     dist[from] = 0.0;
     for _ in 0..=k {
-        let mut next = dist.clone(); // önceki turun kopyası: tur başına en fazla bir kenar
+        let mut next = dist.clone(); // önceki turun kopyası: tur başına en fazla bir edge
         for &(a, b, cost) in edges {
             next[b] = next[b].min(dist[a] + cost);
         }
@@ -35,7 +35,7 @@ fn cheapest_flight(n: usize, edges: &[Edge], from: usize, to: usize, k: usize) -
     (dist[to] < INF).then_some(dist[to])
 }
 
-// rates[a][b] = 1 birim a kaç b eder. Çarpımı 1'i geçen bir döngü var mı?
+// rates[a][b] = 1 birim a kaç b eder. Çarpımı 1'i geçen bir cycle var mı?
 fn has_arbitrage(rates: &[Vec<f64>]) -> bool {
     const EPS: f64 = 1e-9; // kayan nokta gürültüsünü kâr sanma
     let n = rates.len();
@@ -55,7 +55,7 @@ fn main() {
     let mut edges = vec![(2, 3, 2.0), (1, 2, -3.0), (0, 2, 2.0), (0, 1, 4.0)];
     assert_eq!(bellman_ford(5, &edges, 0), Some(vec![0.0, 4.0, 1.0, 3.0, INF]));
     edges.push((3, 1, -1.0));
-    assert_eq!(bellman_ford(5, &edges, 0), None); // negatif döngü
+    assert_eq!(bellman_ford(5, &edges, 0), None); // negative cycle
 
     let flights = [(0, 1, 100.0), (1, 2, 100.0), (0, 2, 500.0)];
     assert_eq!(cheapest_flight(3, &flights, 0, 2, 0), Some(500.0)); // aktarmasız

@@ -16,7 +16,7 @@ func (s *Stack[T]) Pop() (x T, ok bool) {
 	last := len(s.items) - 1
 	x = s.items[last]
 	var zero T
-	s.items[last] = zero // çöp toplayıcı bırakabilsin
+	s.items[last] = zero // garbage collector bırakabilsin
 	s.items = s.items[:last]
 	return x, true
 }

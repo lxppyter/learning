@@ -14,7 +14,7 @@ export interface CodeTab {
 
 const KEY = "argus-dil";
 
-/** The same solution in four languages. The chosen language is remembered across topics. */
+/** The same solution in six languages. The chosen language is remembered across topics. */
 export function CodeTabs({ tabs }: { tabs: CodeTab[] }) {
   const [active, setActive] = useState<CodeLang>("ts");
   const [copied, setCopied] = useState(false);
@@ -52,7 +52,7 @@ export function CodeTabs({ tabs }: { tabs: CodeTab[] }) {
               aria-selected={t.id === tab.id}
               onClick={() => choose(t.id)}
               className={cn(
-                "px-3.5 py-2.5 font-mono text-xs whitespace-nowrap border-b-2 -mb-px transition-colors",
+                "px-1.5 sm:px-3.5 py-2.5 font-mono text-xs whitespace-nowrap border-b-2 -mb-px transition-colors",
                 t.id === tab.id ? "border-salmon text-salmon" : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

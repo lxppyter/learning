@@ -36,7 +36,7 @@ fn largest_k(items: &[i32], k: usize) -> Vec<i32> {
     let mut out = Vec::new();
     build_max_heap(&mut a);
     while out.len() < k && !a.is_empty() {
-        out.push(a.swap_remove(0)); // kökü al, son elemanı yerine koy
+        out.push(a.swap_remove(0)); // root'u al, son elemanı yerine koy
         if !a.is_empty() {
             sift_down(&mut a, 0);
         }

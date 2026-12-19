@@ -1,6 +1,6 @@
 # Heap sort
 
-Diziyi önce bir max-[heap](/topics/ds-heap/)'e çevir, sonra en büyüğü sürekli sona taşı. En kötü durumda bile O(n log n) sürer ve ek bellek kullanmaz.
+Array'i önce bir max-[heap](/topics/ds-heap/)'e çevir, sonra en büyüğü sürekli sona taşı. En kötü durumda bile O(n log n) sürer ve ek bellek kullanmaz.
 
 ## Senaryo
 
@@ -13,9 +13,9 @@ Baran'ın aradığı algoritma ikisinin eksiğini kapatmalı: garantili süre **
 
 ## İki aşama
 
-**1. Heap kur.** Son ebeveynden başa doğru her elemanı yerine indir (sift down). Toplam O(n).
+**1. Heap kur.** Son parent'tan başa doğru her elemanı yerine indir (sift down). Toplam O(n).
 
-**2. Boşalt.** Kök en büyüktür. Kökü heap'in son elemanıyla değiştir; en büyük artık yerindedir. Heap'i bir küçült ve yeni kökü aşağı indir. n kez tekrarla.
+**2. Boşalt.** Root en büyüktür. Root'u heap'in son elemanıyla değiştir; en büyük artık yerindedir. Heap'i bir küçült ve yeni root'u aşağı indir. n kez tekrarla.
 
 Heap ile sıralı kısım **aynı array'de** yan yana durur:
 
@@ -28,7 +28,7 @@ Heap ile sıralı kısım **aynı array'de** yan yana durur:
 
 Heap kurulduktan sonra: `[10, 5, 3, 4, 1]`.
 
-| Adım | Kök sona gider | Aşağı indirmeden sonra heap | Sıralı kısım |
+| Adım | Root sona gider | Aşağı indirmeden sonra heap | Sıralı kısım |
 |---|---|---|---|
 | 1 | 10 ↔ 1 | [5, 4, 3, 1] | [10] |
 | 2 | 5 ↔ 1 | [4, 1, 3] | [5, 10] |
@@ -39,11 +39,11 @@ Sonuç: `[1, 3, 4, 5, 10]`.
 
 ## Neden max-heap?
 
-Küçükten büyüğe sıralamak için **en büyük** eleman lazım, çünkü yerini bildiğimiz boşalan yuva her zaman sondadır. Min-heap kullansaydık en küçük başa gelirdi, ama baş aynı zamanda heap'in köküdür; heap bozulurdu.
+Küçükten büyüğe sıralamak için **en büyük** eleman lazım, çünkü yerini bildiğimiz boşalan yuva her zaman sondadır. Min-heap kullansaydık en küçük başa gelirdi, ama baş aynı zamanda heap'in root'udur; heap bozulurdu.
 
 ## Garantili ama çoğu zaman daha yavaş
 
-Heap sort her girdide yaklaşık n log n adım atar. Yine de bellekteki sayılarda quick sort genellikle daha hızlıdır. Sebep adım sayısı değil **bellek erişimi**: heap'te i'den 2i'ye atlanır, yani dizinin uzak yerlerine gidilir ve cache'ten yararlanılamaz. Quick sort diziyi baştan sona tarar.
+Heap sort her girdide yaklaşık n log n adım atar. Yine de bellekteki sayılarda quick sort genellikle daha hızlıdır. Sebep adım sayısı değil **bellek erişimi**: heap'te i'den 2i'ye atlanır, yani array'in uzak yerlerine gidilir ve cache'ten yararlanılamaz. Quick sort array'i baştan sona tarar.
 
 Bu yüzden heap sort bugün en çok **sigorta** olarak kullanılır: introsort, quick sort ile başlar ve recursion fazla derinleşirse heap sort'a geçer. Ortalamada quick sort hızı, en kötüde heap sort garantisi.
 
@@ -61,15 +61,15 @@ Bu yüzden heap sort bugün en çok **sigorta** olarak kullanılır: introsort, 
 
 ## Eksileri
 
-- Kararlı değildir.
+- Stable değildir.
 - Cache dostu değildir; ortalamada quick sort'tan yavaştır.
-- Neredeyse sıralı diziden yararlanamaz.
+- Neredeyse sıralı array'den yararlanamaz.
 
 ## Tuzaklar
 
-- Aşağı indirirken heap'in **güncel** boyutu yerine dizinin boyunu kullanmak. Sıralı kısım yeniden heap'e karışır.
+- Aşağı indirirken heap'in **güncel** boyutu yerine array'in boyunu kullanmak. Sıralı kısım yeniden heap'e karışır.
 - Küçükten büyüğe sıralamak için min-heap kurmak.
-- Kurulumu baştan sona doğru yapmak. Aşağı indirme, çocukların zaten heap olmasını ister; bu yüzden son ebeveynden (`n/2 − 1`) başa gidilir.
+- Kurulumu baştan sona doğru yapmak. Aşağı indirme, child'ların zaten heap olmasını ister; bu yüzden son parent'tan (`n/2 − 1`) başa gidilir.
 
 ## Kendini sına
 
@@ -77,10 +77,10 @@ Bu yüzden heap sort bugün en çok **sigorta** olarak kullanılır: introsort, 
 
 Toplamda büyük olan terim belirleyicidir: n + n log n → O(n log n). Kurulumu O(n)'e indirmek sabiti küçültür, sınıfı değiştirmez.
 
-### [5, 5] dizisinde heap sort'un kararsızlığı görünür mü? Nasıl bir veriyle görünür?
+### [5, 5] array'inde heap sort'un kararsızlığı görünür mü? Nasıl bir veriyle görünür?
 
-Sayılar ayırt edilemediği için görünmez. Yanında başka bilgi taşıyan kayıtlarda görünür: (5, "önce gelen") ve (5, "sonra gelen"). Kök sona taşınırken önce gelen kayıt sona gider ve ikisinin sırası tersine döner.
+Sayılar ayırt edilemediği için görünmez. Yanında başka bilgi taşıyan kayıtlarda görünür: (5, "önce gelen") ve (5, "sonra gelen"). Root sona taşınırken önce gelen kayıt sona gider ve ikisinin sırası tersine döner.
 
-### 10 milyon sayıdan en büyük 100'ünü istiyorsun. Bütün diziyi heap sort ile sıralamalı mısın?
+### 10 milyon sayıdan en büyük 100'ünü istiyorsun. Bütün array'i heap sort ile sıralamalı mısın?
 
 Hayır. Heap'i kurup yalnızca 100 kez boşaltmak yeterli: O(n + 100 log n). Ya da 100 elemanlı bir min-heap ile tek geçiş yapılır; bkz. [top K elements](/topics/pattern-top-k-elements/). İkincisi veriyi bütünüyle bellekte tutmayı da gerektirmez.

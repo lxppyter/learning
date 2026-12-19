@@ -1,4 +1,4 @@
-# BFS ve DFS
+# BFS & DFS
 
 Bir graph'ı gezmenin iki yolu. BFS (breadth-first search) başlangıca yakın olandan başlayarak halka halka yayılır. DFS (depth-first search) bir yolu sonuna kadar izler, tıkanınca geri döner. İkisi de O(V + E)'dir.
 
@@ -21,7 +21,7 @@ A ── B ── D
 C ── E ── F
 ```
 
-Komşular alfabetik sırayla geziliyor, başlangıç A.
+Neighbor'lar alfabetik sırayla geziliyor, başlangıç A.
 
 | | Bekleyenler | Ziyaret sırası |
 |---|---|---|
@@ -32,7 +32,7 @@ Queue'yu stack ile değiştirmek, yayılan aramayı derine dalan aramaya çeviri
 
 ## BFS neden en kısa yolu bulur?
 
-BFS önce 1 adım uzaktakileri, sonra 2 adım uzaktakileri işler. Bir node'a **ilk** ulaştığın an, ona en az kenarla ulaştığın andır.
+BFS önce 1 adım uzaktakileri, sonra 2 adım uzaktakileri işler. Bir node'a **ilk** ulaştığın an, ona en az edge'le ulaştığın andır.
 
 | Uzaklık | Node'lar |
 |---|---|
@@ -43,22 +43,22 @@ BFS önce 1 adım uzaktakileri, sonra 2 adım uzaktakileri işler. Bir node'a **
 
 Her node'a nereden gelindiğini (`parent`) yazarsak yolu geriye doğru izleyebiliriz: F ← E ← B ← A.
 
-Bu yalnızca bütün kenarlar **eşit maliyetliyse** doğrudur. Yolların süresi farklıysa [Dijkstra](/topics/algo-dijkstra/) gerekir.
+Bu yalnızca bütün edge'ler **eşit maliyetliyse** doğrudur. Yolların süresi farklıysa [Dijkstra](/topics/algo-dijkstra/) gerekir.
 
 ## DFS ne zaman?
 
 - Bağlı parçaları (connected components) saymak: ziyaret edilmemiş her node'dan yeni bir gezi başlat.
-- Döngü bulmak.
+- Cycle bulmak.
 - [Topological sort](/topics/algo-topological-sort/).
-- Bütün yolları ya da kombinasyonları denemek: [backtracking](/topics/pattern-backtracking/).
+- Bütün yolları ya da combination'ları denemek: [backtracking](/topics/pattern-backtracking/).
 
 ## Izgara da bir graph'tır
 
-Ada sayma gibi sorularda hazır bir graph verilmez. Her hücre bir node, yan yana olan hücreler arasında bir kenar vardır. Komşu listesi kurmana gerek yok; komşular koordinattan hesaplanır: yukarı, aşağı, sol, sağ.
+Ada sayma gibi sorularda hazır bir graph verilmez. Her hücre bir node, yan yana olan hücreler arasında bir edge vardır. Neighbor listesi kurmana gerek yok; neighbor'lar koordinattan hesaplanır: yukarı, aşağı, sol, sağ.
 
 ## Maliyet
 
-Her node bir kez işlenir, her kenara en fazla iki kez bakılır: **O(V + E)**. Ziyaret işaretleri ve bekleyenler için **O(V)** alan.
+Her node bir kez işlenir, her edge'e en fazla iki kez bakılır: **O(V + E)**. Ziyaret işaretleri ve bekleyenler için **O(V)** alan.
 
 BFS'te bekleyenler en geniş halka kadar, DFS'te en uzun yol kadar yer kaplar.
 
@@ -66,20 +66,20 @@ BFS'te bekleyenler en geniş halka kadar, DFS'te en uzun yol kadar yer kaplar.
 
 - Sosyal ağda kaç kişi üzerinden tanışıldığı, labirent ve oyunlarda en az hamle (BFS).
 - Web tarayıcı botları: sayfadan sayfaya bağlantı izlemek (BFS).
-- Paket yöneticilerinde döngüsel bağımlılık bulmak (DFS).
-- Çöp toplayıcı (garbage collector): köklerden ulaşılabilen nesneleri işaretlemek.
+- Paket yöneticilerinde circular dependency bulmak (DFS).
+- Garbage collector: root'lardan ulaşılabilen nesneleri işaretlemek.
 
 ## Artıları
 
 - O(V + E): graph'ın boyuyla doğru orantılı.
-- BFS kenar sayısı olarak en kısa yolu garanti eder.
+- BFS edge sayısı olarak en kısa yolu garanti eder.
 - DFS yazması kısa, birçok graph algoritmasının temelidir.
 
 ## Eksileri
 
 - BFS geniş graph'ta çok bellek tutar.
-- Recursive DFS derin graph'ta çağrı yığınını taşırabilir.
-- İkisi de ağırlıklı kenarlarda en kısa yolu bulmaz.
+- Recursive DFS derin graph'ta call stack'ini taşırabilir.
+- İkisi de weighted edge'lerde en kısa yolu bulmaz.
 
 ## Tuzaklar
 
@@ -96,8 +96,8 @@ BFS. Katman katman ilerlediği için 3. halkadan sonra durmak yeterlidir. DFS bi
 
 ### 4 satır 5 sütunluk bir ızgarada ada saymanın maliyeti nedir?
 
-Node sayısı 20, her hücrenin en fazla 4 komşusu var. Her hücre bir kez ziyaret edilir: O(satır × sütun) = en fazla 20 hücre ve 80 komşu kontrolü.
+Node sayısı 20, her hücrenin en fazla 4 neighbor'ı var. Her hücre bir kez ziyaret edilir: O(satır × sütun) = en fazla 20 hücre ve 80 neighbor kontrolü.
 
-### Yönsüz graph'ta döngü nasıl bulunur?
+### Undirected graph'ta cycle nasıl bulunur?
 
-DFS ile gez. Ziyaret edilmiş bir komşu gördüğünde, bu komşu **geldiğin node değilse** döngü vardır. Geldiğin node'u ayırmak gerekir, çünkü yönsüz kenar iki tarafta da görünür.
+DFS ile gez. Ziyaret edilmiş bir neighbor gördüğünde, bu neighbor **geldiğin node değilse** cycle vardır. Geldiğin node'u ayırmak gerekir, çünkü undirected edge iki tarafta da görünür.

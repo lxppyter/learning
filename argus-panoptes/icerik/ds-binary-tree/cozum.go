@@ -10,7 +10,7 @@ type TreeNode struct {
 	Left, Right *TreeNode
 }
 
-// Seviye seviye yazılmış slice'tan ağaç kurar; boş yerler nil.
+// Seviye seviye yazılmış slice'tan tree kurar; boş yerler nil.
 func FromLevelOrder(values []*int) *TreeNode {
 	if len(values) == 0 || values[0] == nil {
 		return nil
@@ -42,7 +42,7 @@ func Size(t *TreeNode) int {
 	return 1 + Size(t.Left) + Size(t.Right)
 }
 
-// Kökten en uzak yaprağa kadar node sayısı. Boş ağaç 0.
+// Root'tan en uzak leaf'e kadar node sayısı. Boş tree 0.
 func Height(t *TreeNode) int {
 	if t == nil {
 		return 0
@@ -60,7 +60,7 @@ func CountLeaves(t *TreeNode) int {
 	return CountLeaves(t.Left) + CountLeaves(t.Right)
 }
 
-// Ağacı yerinde aynalar: her node'da sol ve sağ yer değiştirir.
+// Tree'yi yerinde aynalar: her node'da sol ve sağ yer değiştirir.
 func Mirror(t *TreeNode) *TreeNode {
 	if t != nil {
 		t.Left, t.Right = Mirror(t.Right), Mirror(t.Left)
@@ -68,7 +68,7 @@ func Mirror(t *TreeNode) *TreeNode {
 	return t
 }
 
-// Test için: ağacı tekrar seviye seviye slice'a çevirir; -1 boş yer demek.
+// Test için: tree'yi tekrar seviye seviye slice'a çevirir; -1 boş yer demek.
 func ToLevelOrder(root *TreeNode) []int {
 	out := []int{}
 	queue := []*TreeNode{root}

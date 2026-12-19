@@ -2,7 +2,7 @@ from collections import defaultdict
 
 
 def waves(deps):
-    """deps[a] = a'nın beklediği işler. Paralel dalgalar; döngü varsa None. O(V + E)"""
+    """deps[a] = a'nın beklediği işler. Paralel dalgalar; cycle varsa None. O(V + E)"""
     waiting = {job: len(needs) for job, needs in deps.items()}  # in-degree
     blocks = defaultdict(list)  # b bitince sayısı düşecek işler
     for job, needs in deps.items():
@@ -20,7 +20,7 @@ def waves(deps):
                     nxt.append(other)
         ready = nxt
     done = sum(len(w) for w in out)
-    return out if done == len(deps) else None  # eksik kaldıysa döngü var
+    return out if done == len(deps) else None  # eksik kaldıysa cycle var
 
 
 def topo_sort(deps):
@@ -34,7 +34,7 @@ def topo_sort_dfs(deps):
 
     def visit(job):
         if job in state:
-            return state[job] == "bitti"  # "çalışılıyor" ise döngü
+            return state[job] == "bitti"  # "çalışılıyor" ise cycle
         state[job] = "çalışılıyor"
         if not all(visit(n) for n in deps[job]):
             return False
@@ -55,7 +55,7 @@ if __name__ == "__main__":
     assert valid(topo_sort_dfs(deps))
     assert waves(deps) == [["tasarim", "veri"], ["arayuz", "api"], ["uygulama"]]
 
-    broken = {**deps, "veri": ["uygulama"]}  # senaryodaki düğüm
+    broken = {**deps, "veri": ["uygulama"]}  # senaryodaki node
     assert topo_sort(broken) is None
     assert topo_sort_dfs(broken) is None
     assert topo_sort({}) == []

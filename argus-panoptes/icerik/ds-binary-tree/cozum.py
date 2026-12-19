@@ -7,7 +7,7 @@ class TreeNode:
 
 
 def from_level_order(values):
-    """Seviye seviye yazılmış listeden ağaç kurar: [1, 2, 3, None, 4]."""
+    """Seviye seviye yazılmış listeden tree kurar: [1, 2, 3, None, 4]."""
     if not values or values[0] is None:
         return None
     root = TreeNode(values[0])
@@ -31,7 +31,7 @@ def size(t):
 
 
 def height(t):
-    """Kökten en uzak yaprağa kadar node sayısı. Boş ağaç 0."""
+    """Root'tan en uzak leaf'e kadar node sayısı. Boş tree 0."""
     return 0 if t is None else 1 + max(height(t.left), height(t.right))
 
 
@@ -44,14 +44,14 @@ def count_leaves(t):
 
 
 def mirror(t):
-    """Ağacı yerinde aynalar: her node'da sol ve sağ yer değiştirir."""
+    """Tree'yi yerinde aynalar: her node'da sol ve sağ yer değiştirir."""
     if t is not None:
         t.left, t.right = mirror(t.right), mirror(t.left)
     return t
 
 
 def to_level_order(root):
-    """Test için: ağacı tekrar seviye seviye listeye çevirir, sondaki None'ları atar."""
+    """Test için: tree'yi tekrar seviye seviye listeye çevirir, sondaki None'ları atar."""
     out, queue = [], deque([root])
     while queue:
         n = queue.popleft()

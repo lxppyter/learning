@@ -3,7 +3,7 @@ use std::collections::{BinaryHeap, HashMap};
 
 // En büyük k eleman, büyükten küçüğe. O(n log k) süre, O(k) alan
 fn top_k<T: Ord>(items: impl IntoIterator<Item = T>, k: usize) -> Vec<T> {
-    // Reverse ile min-heap: kök en zayıf finalist.
+    // Reverse ile min-heap: root en zayıf finalist.
     let mut heap = BinaryHeap::with_capacity(k);
     for x in items {
         if heap.len() < k {
@@ -30,7 +30,7 @@ fn top_frequent<'a>(items: &[&'a str], k: usize) -> Vec<&'a str> {
     top_k(count(items).into_iter().map(|(x, n)| (n, x)), k).into_iter().map(|(_, x)| x).collect()
 }
 
-// Aynı soru kovalarla, O(n): buckets[s] = s kez geçenler.
+// Aynı soru bucket'larla, O(n): buckets[s] = s kez geçenler.
 fn top_frequent_buckets<'a>(items: &[&'a str], k: usize) -> Vec<&'a str> {
     let mut buckets = vec![Vec::new(); items.len() + 1];
     for (x, n) in count(items) {

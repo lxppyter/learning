@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// İzin bayrakları: her özelliğe bir bit.
+// İzin flag'leri: her özelliğe bir bit.
 const READ = 1 << 0;
 const WRITE = 1 << 1;
 const EXEC = 1 << 2;
@@ -29,7 +29,7 @@ function countOnes(x: number): number {
 
 const isPowerOfTwo = (x: number): boolean => x > 0 && (x & (x - 1)) === 0;
 
-// Alt kümeler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)
+// Subset'ler: 0'dan 2ⁿ - 1'e her sayı bir küme. O(n · 2ⁿ)
 const subsets = <T>(items: T[]): T[][] =>
   Array.from({ length: 1 << items.length }, (_, mask) => items.filter((_x, i) => (mask >> i) & 1));
 

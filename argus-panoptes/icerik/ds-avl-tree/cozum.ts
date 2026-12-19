@@ -16,10 +16,10 @@ const update = (n: AVLNode): void => {
   n.height = 1 + Math.max(h(n.left), h(n.right));
 };
 
-// y'nin sol çocuğu x yukarı çıkar. Yeni kökü döndürür.
+// y'nin sol child'ı x yukarı çıkar. Yeni root'u döndürür.
 function rotateRight(y: AVLNode): AVLNode {
   const x = y.left!;
-  y.left = x.right; // arada kalan alt ağaç
+  y.left = x.right; // arada kalan subtree
   x.right = y;
   update(y); // önce aşağı inen
   update(x); // sonra yukarı çıkan
@@ -35,7 +35,7 @@ function rotateLeft(x: AVLNode): AVLNode {
   return y;
 }
 
-// Dört durumu düzeltir ve alt ağacın yeni kökünü döndürür.
+// Dört durumu düzeltir ve subtree'nin yeni root'unu döndürür.
 function rebalance(n: AVLNode): AVLNode {
   update(n);
   if (balance(n) > 1) {

@@ -33,7 +33,7 @@ function postorder(n: TreeNode | undefined, out: number[] = []): number[] {
   return out;
 }
 
-// Recursion yok: çok derin ağaçta da çalışır.
+// Recursion yok: çok derin tree'de de çalışır.
 function inorderIterative(root?: TreeNode): number[] {
   const out: number[] = [];
   const stack: TreeNode[] = [];

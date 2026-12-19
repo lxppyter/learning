@@ -40,7 +40,7 @@ fn main() {
     }
     assert_eq!(climb(50), 20_365_011_074);
 
-    assert_eq!(min_coins(&[1, 5, 6], 10), Some(2)); // açgözlü yöntem 5 derdi
+    assert_eq!(min_coins(&[1, 5, 6], 10), Some(2)); // greedy yöntem 5 derdi
     assert_eq!(min_coins(&[1, 5, 6], 0), Some(0));
     assert_eq!(min_coins(&[5], 3), None);
     assert_eq!(min_coins(&[2, 5], 11), Some(4)); // 5 + 2 + 2 + 2

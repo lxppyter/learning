@@ -6,7 +6,7 @@ class BNode:
 
     def __init__(self):
         self.keys = []
-        self.children = []  # yaprakta boş
+        self.children = []  # leaf'te boş
 
     @property
     def is_leaf(self):
@@ -14,7 +14,7 @@ class BNode:
 
 
 class BTree:
-    """Minimum derece t: her node'da (kök hariç) t-1 ile 2t-1 arası anahtar.
+    """Minimum degree t: her node'da (root hariç) t-1 ile 2t-1 arası key.
     Ekleme ve arama var; silme, node birleştirme gerektirdiği için burada yok."""
 
     def __init__(self, t=2):
@@ -22,7 +22,7 @@ class BTree:
         self.root = BNode()
 
     def has(self, key):
-        """O(log n); okunan node sayısı ağacın yüksekliği kadar."""
+        """O(log n); okunan node sayısı tree'nin yüksekliği kadar."""
         n = self.root
         while True:
             i = bisect_left(n.keys, key)  # node içinde binary search
@@ -33,7 +33,7 @@ class BTree:
             n = n.children[i]
 
     def _split_child(self, parent, i):
-        """Dolu olan i'inci çocuğu böler: ortadaki anahtar yukarı çıkar."""
+        """Dolu olan i'inci child'ı böler: ortadaki key yukarı çıkar."""
         t, left, right = self.t, parent.children[i], BNode()
         middle = left.keys[t - 1]
         right.keys, left.keys = left.keys[t:], left.keys[: t - 1]
@@ -47,7 +47,7 @@ class BTree:
             return False
         full = 2 * self.t - 1
         if len(self.root.keys) == full:
-            new_root = BNode()  # ağaç yalnızca buradan uzar
+            new_root = BNode()  # tree yalnızca buradan uzar
             new_root.children.append(self.root)
             self.root = new_root
             self._split_child(new_root, 0)
@@ -82,7 +82,7 @@ class BTree:
 
 
 def is_valid(n, t, depth, is_root=True):
-    """Bütün yapraklar aynı derinlikte mi ve anahtar sayıları kurala uyuyor mu?"""
+    """Bütün leaf'ler aynı derinlikte mi ve key sayıları kurala uyuyor mu?"""
     if len(n.keys) > 2 * t - 1 or (not is_root and len(n.keys) < t - 1):
         return False
     if n.is_leaf:
@@ -108,5 +108,5 @@ if __name__ == "__main__":
     wide = BTree(50)
     for i in range(5000):
         wide.insert(i)
-    assert wide.height() <= 3  # geniş node, alçak ağaç
+    assert wide.height() <= 3  # geniş node, alçak tree
     print("tamam")

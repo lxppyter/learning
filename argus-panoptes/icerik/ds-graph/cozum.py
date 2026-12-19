@@ -1,10 +1,10 @@
 def adjacency_list(n, edges, directed):
-    """Her düğüm için komşu listesi. O(V + E) bellek."""
+    """Her node için neighbor listesi. O(V + E) bellek."""
     adj = [[] for _ in range(n)]
     for u, v in edges:
         adj[u].append(v)
         if not directed:
-            adj[v].append(u)  # yönsüz kenar iki kez yazılır
+            adj[v].append(u)  # Undirected edge iki kez yazılır
     return adj
 
 
@@ -20,7 +20,7 @@ def adjacency_matrix(n, edges, directed):
 
 def edge_count(adj, directed):
     total = sum(len(lst) for lst in adj)
-    return total if directed else total // 2  # derecelerin toplamı = 2E
+    return total if directed else total // 2  # degree'lerin toplamı = 2E
 
 
 def find_judge(n, trust):

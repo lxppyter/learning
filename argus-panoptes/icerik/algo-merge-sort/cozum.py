@@ -1,7 +1,7 @@
 def merge_sort(items, key=lambda x: x):
-    """Kararlı sıralama. (sıralı liste, ters çift sayısı) döndürür. O(n log n), ek alan O(n)"""
+    """Stable sıralama. (sıralı liste, ters çift sayısı) döndürür. O(n log n), ek alan O(n)"""
     a = list(items)
-    buf = a[:]  # tek yardımcı dizi yeter
+    buf = a[:]  # tek yardımcı array yeter
 
     def sort(lo, hi):  # [lo, hi) aralığı
         if hi - lo < 2:
@@ -10,7 +10,7 @@ def merge_sort(items, key=lambda x: x):
         inversions = sort(lo, mid) + sort(mid, hi)
         i, j = lo, mid
         for k in range(lo, hi):
-            # Eşitlikte soldakini al: kararlılık buradan gelir.
+            # Eşitlikte soldakini al: stability buradan gelir.
             if j >= hi or (i < mid and key(a[i]) <= key(a[j])):
                 buf[k] = a[i]
                 i += 1

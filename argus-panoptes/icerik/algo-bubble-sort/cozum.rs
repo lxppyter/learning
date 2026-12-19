@@ -1,4 +1,4 @@
-// Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı dizide O(n).
+// Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı array'de O(n).
 fn bubble_sort<T, K: Ord>(a: &mut [T], key: impl Fn(&T) -> K) -> usize {
     let mut swaps = 0;
     for end in (1..a.len()).rev() {
@@ -11,7 +11,7 @@ fn bubble_sort<T, K: Ord>(a: &mut [T], key: impl Fn(&T) -> K) -> usize {
             }
         }
         if !swapped {
-            break; // değişiklik yok: dizi sıralı
+            break; // değişiklik yok: array sıralı
         }
     }
     swaps
@@ -28,7 +28,7 @@ fn main() {
     let mut empty: [i32; 0] = [];
     assert_eq!(bubble_sort(&mut empty, |&x| x), 0);
 
-    // Kararlılık: yaşı eşit olanların sırası korunur.
+    // Stability: yaşı eşit olanların sırası korunur.
     let mut people = [("Ali", 30), ("Ece", 25), ("Can", 30), ("Su", 25)];
     bubble_sort(&mut people, |p| p.1);
     assert_eq!(people.map(|p| p.0), ["Ece", "Su", "Ali", "Can"]);

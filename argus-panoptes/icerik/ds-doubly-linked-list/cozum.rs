@@ -1,7 +1,7 @@
 // Doubly linked list, güvenli Rust ile.
-// Her node'un iki komşusu olduğu için sahiplik bir ağaç gibi değil, döngü gibidir;
+// Her node'un iki neighbor'ı olduğu için sahiplik bir tree gibi değil, döngü gibidir;
 // Box ile kurulamaz. Yaygın çözüm node'ları bir Vec'te (arena) tutmak ve
-// işaretçi yerine index kullanmaktır. 0 ve 1 numaralı yuvalar sentinel'lerdir.
+// pointer yerine index kullanmaktır. 0 ve 1 numaralı yuvalar sentinel'lerdir.
 const HEAD: usize = 0;
 const TAIL: usize = 1;
 

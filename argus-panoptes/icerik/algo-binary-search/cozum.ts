@@ -37,7 +37,7 @@ function upperBound(a: number[], x: number): number {
   return lo;
 }
 
-// Döndürülmüş sıralı dizi: iki yarıdan en az biri her zaman sıralıdır.
+// Döndürülmüş sıralı array: iki yarıdan en az biri her zaman sıralıdır.
 function searchRotated(a: number[], x: number): number {
   let lo = 0;
   let hi = a.length - 1;
@@ -62,7 +62,7 @@ assert.equal(binarySearch([], 1), -1);
 assert.equal(lowerBound([1, 3, 3, 3, 7], 3), 1);
 assert.equal(upperBound([1, 3, 3, 3, 7], 3), 4); // 4 - 1 = 3 tane 3 var
 assert.equal(lowerBound([2, 5, 5, 5, 9], 6), 4);
-assert.equal(lowerBound([1, 2], 99), 2); // hepsi küçük: dizinin sonu
+assert.equal(lowerBound([1, 2], 99), 2); // hepsi küçük: array'in sonu
 
 const r = [6, 7, 9, 1, 3, 4];
 r.forEach((x, i) => assert.equal(searchRotated(r, x), i));

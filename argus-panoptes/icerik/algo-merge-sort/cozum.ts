@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 
-// Kararlı sıralama. Yeni dizi döndürür ve ters çiftleri sayar. O(n log n), ek alan O(n)
+// Stable sıralama. Yeni array döndürür ve ters çiftleri sayar. O(n log n), ek alan O(n)
 function mergeSort<T>(items: T[], key: (x: T) => number): { sorted: T[]; inversions: number } {
   const a = [...items];
-  const buf = new Array<T>(a.length); // tek yardımcı dizi yeter
+  const buf = new Array<T>(a.length); // tek yardımcı array yeter
   let inversions = 0;
 
   // [lo, hi) aralığını sıralar.
@@ -15,7 +15,7 @@ function mergeSort<T>(items: T[], key: (x: T) => number): { sorted: T[]; inversi
     let i = lo;
     let j = mid;
     for (let k = lo; k < hi; k++) {
-      // Eşitlikte soldakini al: kararlılık buradan gelir.
+      // Eşitlikte soldakini al: stability buradan gelir.
       if (j >= hi || (i < mid && key(a[i]) <= key(a[j]))) buf[k] = a[i++];
       else {
         inversions += mid - i; // sağdaki, soldaki kalanların hepsinden küçük

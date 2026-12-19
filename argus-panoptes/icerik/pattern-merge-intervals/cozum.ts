@@ -7,7 +7,7 @@ function merge(intervals: Interval[]): Interval[] {
   const out: Interval[] = [];
   for (const [start, end] of [...intervals].sort((a, b) => a[0] - b[0])) {
     const last = out[out.length - 1];
-    if (last && start <= last[1]) last[1] = Math.max(last[1], end); // içteki aralık kısaltmasın
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end); // içteki interval kısaltmasın
     else out.push([start, end]); // kopya: girdi bozulmaz
   }
   return out;
@@ -24,7 +24,7 @@ function insert(sorted: Interval[], [start, end]: Interval): Interval[] {
   return [...before, [start, end], ...after];
 }
 
-// Aynı anda en fazla kaç aralık açık? (kaç oda gerekir) O(n log n)
+// Aynı anda en fazla kaç interval açık? (kaç oda gerekir) O(n log n)
 function maxOverlap(intervals: Interval[]): number {
   const starts = intervals.map((x) => x[0]).sort((a, b) => a - b);
   const ends = intervals.map((x) => x[1]).sort((a, b) => a - b);

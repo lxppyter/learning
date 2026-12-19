@@ -1,6 +1,6 @@
 # Cyclic sort
 
-Değerleri 1'den n'e kadar olan bir dizide her elemanı **ait olduğu yere** koymak. Yerinin hangi index olduğu değerinden belli olduğu için karşılaştırmaya gerek kalmaz: O(n) süre, O(1) bellek. Asıl işi eksik ve tekrar eden sayıları bulmaktır.
+Değerleri 1'den n'e kadar olan bir array'de her elemanı **ait olduğu yere** koymak. Yerinin hangi index olduğu değerinden belli olduğu için karşılaştırmaya gerek kalmaz: O(n) süre, O(1) bellek. Asıl işi eksik ve tekrar eden sayıları bulmaktır.
 
 ## Senaryo
 
@@ -16,7 +16,7 @@ v değerinin yeri **v − 1** numaralı index'tir. Her index için: oradaki değ
 
 `[3, 1, 5, 4, 2]`:
 
-| i | Dizi | İşlem |
+| i | Array | İşlem |
 |---|---|---|
 | 0 | [3, 1, 5, 4, 2] | 3'ün yeri index 2: yer değiştir |
 | 0 | [5, 1, 3, 4, 2] | 5'in yeri index 4: yer değiştir |
@@ -30,7 +30,7 @@ Her yer değiştirme **en az bir** elemanı kesin yerine oturtur ve o eleman bir
 
 ## Asıl kullanım: yerinde olmayanlar
 
-Yerleştirme bittikten sonra diziyi bir kez gez. index i'de i + 1 yoksa:
+Yerleştirme bittikten sonra array'i bir kez gez. index i'de i + 1 yoksa:
 
 - **i + 1 eksiktir**,
 - oradaki değer bir **tekrardır** ya da aralığın dışındadır.
@@ -39,11 +39,11 @@ Yerleştirme bittikten sonra diziyi bir kez gez. index i'de i + 1 yoksa:
 
 ## İlk eksik pozitif sayı
 
-"Sıralı olmayan, negatif de içerebilen bir dizide eksik olan en küçük pozitif sayı?" Cevap 1 ile n + 1 arasında olmak zorunda: n eleman en fazla 1..n'i doldurabilir. 1..n dışındaki değerleri görmezden gel, kalanları yerleştir, ilk boşluk cevaptır. Hash set ile O(n) bellek isteyen soru O(1) belleğe iner.
+"Sıralı olmayan, negatif de içerebilen bir array'de eksik olan en küçük pozitif sayı?" Cevap 1 ile n + 1 arasında olmak zorunda: n eleman en fazla 1..n'i doldurabilir. 1..n dışındaki değerleri görmezden gel, kalanları yerleştir, ilk boşluk cevaptır. Hash set ile O(n) bellek isteyen soru O(1) belleğe iner.
 
 ## Başka çözümlerle karşılaştırma
 
-| Yöntem | Süre | Bellek | Diziyi bozar mı? |
+| Yöntem | Süre | Bellek | Array'i bozar mı? |
 |---|---|---|---|
 | Sırala ve bak | O(n log n) | sıralamaya bağlı | evet |
 | Hash set | O(n) | O(n) | hayır |
@@ -53,7 +53,7 @@ Yerleştirme bittikten sonra diziyi bir kez gez. index i'de i + 1 yoksa:
 ## Nerede kullanılır
 
 - Numaralı kayıtlarda eksik ve tekrar eden numarayı bulmak: fatura, bilet, sıra numarası.
-- Belleğin kısıtlı olduğu yerde permütasyon doğrulamak.
+- Belleğin kısıtlı olduğu yerde permutation doğrulamak.
 - Mülakatlarda "O(n) süre, O(1) bellek" istenen eksik sayı soruları.
 
 ## Artıları
@@ -72,7 +72,7 @@ Yerleştirme bittikten sonra diziyi bir kez gez. index i'de i + 1 yoksa:
 
 - `a[i] !== i + 1` olduğu sürece yer değiştirmek. Tekrar varsa iki aynı değer sonsuza kadar yer değiştirir. Doğru koşul: **gideceği yerde aynı değer yoksa**.
 - Yer değiştirdikten sonra i'yi ilerletmek. Gelen elemana bakılmamış olur.
-- Aralık kontrolünü unutmak. 0, negatif ya da n'den büyük değer dizinin dışına yazdırır.
+- Aralık kontrolünü unutmak. 0, negatif ya da n'den büyük değer array'in dışına yazdırır.
 - Python'da `a[i], a[a[i] - 1] = …` yazmak. Sol taraf soldan sağa işlenir; a[i] önce değişirse ikinci index yanlış hesaplanır. Hedef index'i önce bir değişkene al.
 
 ## Kendini sına
@@ -83,7 +83,7 @@ Yerleştirme bittikten sonra diziyi bir kez gez. index i'de i + 1 yoksa:
 
 ### Tek bir sayı eksikse neden toplam farkı daha basittir? Riski nedir?
 
-1..n toplamı n(n + 1)/2'dir; eldeki toplamı çıkarınca eksik sayı kalır ve dizi bozulmaz. Riski taşmadır: 32 bit tam sayılarda n yaklaşık 65 bini geçince toplam sığmaz. XOR kullanmak bunu önler; bkz. [bit manipulation](/topics/pattern-bit-manipulation/).
+1..n toplamı n(n + 1)/2'dir; eldeki toplamı çıkarınca eksik sayı kalır ve array bozulmaz. Riski taşmadır: 32 bit tam sayılarda n yaklaşık 65 bini geçince toplam sığmaz. XOR kullanmak bunu önler; bkz. [bit manipulation](/topics/pattern-bit-manipulation/).
 
 ### Değerler 0..n − 1 arasındaysa ne değişir?
 

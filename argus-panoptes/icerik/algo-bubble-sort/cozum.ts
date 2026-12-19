@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı dizide O(n).
+// Yerinde sıralar, yer değiştirme sayısını döndürür. O(n²), sıralı array'de O(n).
 function bubbleSort<T>(a: T[], less: (x: T, y: T) => boolean): number {
   let swaps = 0;
   for (let end = a.length - 1; end > 0; end--) {
@@ -12,7 +12,7 @@ function bubbleSort<T>(a: T[], less: (x: T, y: T) => boolean): number {
         swaps++;
       }
     }
-    if (!swapped) break; // değişiklik yok: dizi sıralı
+    if (!swapped) break; // değişiklik yok: array sıralı
   }
   return swaps;
 }
@@ -28,7 +28,7 @@ assert.equal(bubbleSort([3, 2, 1], num), 3); // ters çift sayısı
 assert.equal(bubbleSort([1, 2, 3], num), 0);
 assert.equal(bubbleSort([], num), 0);
 
-// Kararlılık: yaşı eşit olanların sırası korunur.
+// Stability: yaşı eşit olanların sırası korunur.
 const people = [
   { name: "Ali", age: 30 },
   { name: "Ece", age: 25 },

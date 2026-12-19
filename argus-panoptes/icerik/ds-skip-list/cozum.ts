@@ -4,7 +4,7 @@ const MAX_LEVEL = 16;
 
 class SkipNode {
   val: number;
-  next: (SkipNode | null)[]; // next[k]: k'inci kattaki sağ komşu
+  next: (SkipNode | null)[]; // next[k]: k'inci kattaki sağ neighbor
   constructor(val: number, levels: number) {
     this.val = val;
     this.next = new Array<SkipNode | null>(levels).fill(null);
@@ -16,7 +16,7 @@ class SkipList {
   private levels = 1;
   private seed = 2463534242;
 
-  // xorshift: her çalıştırmada aynı diziyi veren basit rastgele sayı üreteci.
+  // xorshift: her çalıştırmada aynı array'i veren basit rastgele sayı üreteci.
   private coin(): boolean {
     let x = this.seed;
     x ^= x << 13;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 type Edge = [a: number, b: number, cost: number];
 
-// Kenar maliyetine göre min-heap (bkz. heap dersi).
+// Edge maliyetine göre min-heap (bkz. heap dersi).
 class MinHeap {
   private a: Edge[] = [];
   push(e: Edge): void {
@@ -26,7 +26,7 @@ class MinHeap {
   }
 }
 
-// n node'lu yönsüz graph. MST'nin kenarları ve toplamı; graph bağlı değilse null. O(E log V)
+// n node'lu undirected graph. MST'nin edge'leri ve toplamı; graph bağlı değilse null. O(E log V)
 function prim(n: number, edges: Edge[]): { tree: Edge[]; total: number } | null {
   const adj: Edge[][] = Array.from({ length: n }, () => []);
   for (const [a, b, cost] of edges) {
@@ -37,15 +37,15 @@ function prim(n: number, edges: Edge[]): { tree: Edge[]; total: number } | null 
   const heap = new MinHeap();
   const add = (v: number): void => {
     inTree[v] = true;
-    for (const e of adj[v]) if (!inTree[e[1]]) heap.push(e); // dışarı çıkan kenarlar
+    for (const e of adj[v]) if (!inTree[e[1]]) heap.push(e); // dışarı çıkan edge'ler
   };
   const tree: Edge[] = [];
   let total = 0;
   add(0);
   while (tree.length < n - 1) {
     const e = heap.pop();
-    if (!e) return null; // kenar bitti ama herkes bağlanmadı
-    if (inTree[e[1]]) continue; // iki ucu da ağaçta: döngü olurdu
+    if (!e) return null; // edge bitti ama herkes bağlanmadı
+    if (inTree[e[1]]) continue; // iki ucu da tree'de: cycle olurdu
     tree.push(e);
     total += e[2];
     add(e[1]);
@@ -62,5 +62,5 @@ assert.equal(prim(5, edges), null); // 4 numaralı node'a hat yok
 assert.deepEqual(prim(1, []), { tree: [], total: 0 });
 
 const plusTen = edges.map(([a, b, c]): Edge => [a, b, c + 10]);
-assert.equal(prim(4, plusTen)!.total, 6 + 3 * 10); // aynı ağaç
+assert.equal(prim(4, plusTen)!.total, 6 + 3 * 10); // aynı tree
 console.log("tamam");

@@ -43,10 +43,10 @@ fn by_cost(edges: &[Edge]) -> Vec<Edge> {
     sorted
 }
 
-// MST kenarları ve toplam; graph bağlı değilse None. O(E log E)
+// MST edge'leri ve toplam; graph bağlı değilse None. O(E log E)
 fn kruskal(n: usize, edges: &[Edge]) -> Option<(Vec<Edge>, u32)> {
     let mut uf = UnionFind::new(n);
-    // Aynı gruptaki iki ucu bağlayan kenar döngü oluşturur; filter onu atar.
+    // Aynı gruptaki iki ucu bağlayan edge cycle oluşturur; filter onu atar.
     let tree: Vec<Edge> = by_cost(edges).into_iter().filter(|e| uf.union(e.0, e.1)).take(n - 1).collect();
     let total = tree.iter().map(|e| e.2).sum();
     (tree.len() == n - 1).then_some((tree, total))

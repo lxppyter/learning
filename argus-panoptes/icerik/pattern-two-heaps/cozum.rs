@@ -3,8 +3,8 @@ use std::collections::BinaryHeap;
 
 #[derive(Default)]
 struct MedianStream {
-    low: BinaryHeap<i32>,           // küçük yarı, kökü en büyüğü
-    high: BinaryHeap<Reverse<i32>>, // büyük yarı, kökü en küçüğü
+    low: BinaryHeap<i32>,           // küçük yarı, root'u en büyüğü
+    high: BinaryHeap<Reverse<i32>>, // büyük yarı, root'u en küçüğü
 }
 
 impl MedianStream {
@@ -41,7 +41,7 @@ fn main() {
     }
     assert_eq!(seen, vec![5.0, 10.0, 5.0, 4.0]); // dersteki tablo
 
-    // Her adımda sıralayarak bulunan ortancayla karşılaştır.
+    // Her adımda sıralayarak bulunan median'la karşılaştır.
     let (mut s, mut sorted) = (MedianStream::default(), Vec::new());
     for i in 0..1000 {
         let x = i * 7919 % 101; // tekrarlar da var

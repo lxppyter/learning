@@ -29,14 +29,14 @@ class UnionFind {
 
 const byCost = (edges: Edge[]): Edge[] => [...edges].sort((x, y) => x[2] - y[2]); // kopya
 
-// MST'nin kenarları ve toplamı; graph bağlı değilse null. O(E log E)
+// MST'nin edge'leri ve toplamı; graph bağlı değilse null. O(E log E)
 function kruskal(n: number, edges: Edge[]): { tree: Edge[]; total: number } | null {
   const uf = new UnionFind(n);
   const tree: Edge[] = [];
   let total = 0;
   for (const e of byCost(edges)) {
-    if (tree.length === n - 1) break; // ağaç tamam
-    if (!uf.union(e[0], e[1])) continue; // aynı grupta: döngü olurdu
+    if (tree.length === n - 1) break; // tree tamam
+    if (!uf.union(e[0], e[1])) continue; // aynı grupta: cycle olurdu
     tree.push(e);
     total += e[2];
   }

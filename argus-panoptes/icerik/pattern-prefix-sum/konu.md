@@ -1,6 +1,6 @@
 # Prefix sum
 
-Dizinin başından her noktaya kadarki toplamları bir kez hesaplayıp saklamak. Ondan sonra herhangi bir aralığın toplamı tek bir çıkarma işlemidir: O(1).
+Array'in başından her noktaya kadarki toplamları bir kez hesaplayıp saklamak. Ondan sonra herhangi bir aralığın toplamı tek bir çıkarma işlemidir: O(1).
 
 ## Senaryo
 
@@ -8,7 +8,7 @@ Merve bir otoparkın gelir raporlarını hazırlıyor. Yöneticiler sürekli far
 
 Arabanın kilometre sayacı geliyor aklına. "Ankara ile Konya arası kaç km?" sorusuna cevap vermek için yolu tekrar ölçmezsin. Varıştaki sayaçtan kalkıştaki sayacı **çıkarırsın**. Merve'ye gereken, gelir için bir sayaç.
 
-## Sayaç dizisi
+## Sayaç array'i
 
 `prefix[i]` = ilk i elemanın toplamı. Başına 0 koyarız; hiç eleman almamanın toplamı.
 
@@ -27,7 +27,7 @@ Hazırlık O(n), her soru O(1). 100.000 gün ve 100.000 soru, en kötü 10 milya
 
 ## Hash table ile: toplamı k olan kaç parça var?
 
-Parça l..r'nin toplamı k ise `prefix[r] − prefix[l] = k`, yani `prefix[l] = prefix[r] − k`. Diziyi gezerken "daha önce değeri **şu anki − k** olan kaç prefix gördüm?" diye sormak yeterlidir. Sayıları bir [hash table](/topics/ds-hashmap/)'da tutarız.
+Parça l..r'nin toplamı k ise `prefix[r] − prefix[l] = k`, yani `prefix[l] = prefix[r] − k`. Array'i gezerken "daha önce değeri **şu anki − k** olan kaç prefix gördüm?" diye sormak yeterlidir. Sayıları bir [hash table](/topics/ds-hashmap/)'da tutarız.
 
 `[1, 2, 3, −3, 3]`, k = 3:
 
@@ -87,20 +87,20 @@ Sol üst parça iki kez çıkarıldığı için bir kez geri eklenir.
 ## Tuzaklar
 
 - Baştaki 0'ı koymamak. 0'dan başlayan aralıklar için özel durum yazmak gerekir ve genellikle orada hata yapılır.
-- Hash table'a başlangıçta `{0: 1}` koymayı unutmak. Dizinin başından başlayan parçalar sayılmaz.
+- Hash table'a başlangıçta `{0: 1}` koymayı unutmak. Array'in başından başlayan parçalar sayılmaz.
 - Önce ekleyip sonra aramak. k = 0 iken boş parça sayılır; önce ara, sonra ekle.
 - Toplamın taşması. 32 bit tam sayılarda büyük dizilerin toplamı sınırı aşar.
 
 ## Kendini sına
 
-### `[2, 4, 6, 8]` için prefix dizisini yaz ve index 1–3'ün (3 dahil) toplamını bul.
+### `[2, 4, 6, 8]` için prefix array'ini yaz ve index 1–3'ün (3 dahil) toplamını bul.
 
 prefix = [0, 2, 6, 12, 20]. Toplam = prefix[4] − prefix[1] = 20 − 2 = **18**.
 
 ### "Kendisi hariç bütün elemanların çarpımı" sorusunu bölme kullanmadan nasıl çözersin?
 
-Soldan çarpım ve sağdan çarpım dizileri hazırlarım. i için cevap: solundakilerin çarpımı × sağındakilerin çarpımı. İki geçiş, O(n). Bölme kullanılsaydı dizideki tek bir 0 hesabı bozardı.
+Soldan çarpım ve sağdan çarpım dizileri hazırlarım. i için cevap: solundakilerin çarpımı × sağındakilerin çarpımı. İki geçiş, O(n). Bölme kullanılsaydı array'deki tek bir 0 hesabı bozardı.
 
-### Bir dizide 0 ve 1 sayısı eşit olan en uzun parçayı nasıl bulursun?
+### Bir array'de 0 ve 1 sayısı eşit olan en uzun parçayı nasıl bulursun?
 
 0'ları −1 say. Soru "toplamı 0 olan en uzun parça"ya dönüşür: aynı prefix değerinin görüldüğü ilk yer ile şu anki yer arasındaki en büyük mesafe. Her prefix değerinin **ilk** görüldüğü yeri hash table'da tutarım.

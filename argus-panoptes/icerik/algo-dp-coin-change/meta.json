@@ -1,0 +1,47 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "para üstü",
+    "bozuk para",
+    "jeton",
+    "DP",
+    "dinamik programlama"
+  ],
+  "complexity": {
+    "time": "O(tutar · para türü)",
+    "space": "O(tutar)"
+  },
+  "practice": [
+    {
+      "id": 322,
+      "title": "Coin Change",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/coin-change/"
+    },
+    {
+      "id": 518,
+      "title": "Coin Change II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/coin-change-ii/"
+    },
+    {
+      "id": 377,
+      "title": "Combination Sum IV",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/combination-sum-iv/"
+    },
+    {
+      "id": 279,
+      "title": "Perfect Squares",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/perfect-squares/"
+    },
+    {
+      "id": 983,
+      "title": "Minimum Cost For Tickets",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/minimum-cost-for-tickets/"
+    }
+  ]
+}

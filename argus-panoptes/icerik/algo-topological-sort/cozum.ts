@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // deps[a] = a'nın beklediği işler.
 type Deps = Record<string, string[]>;
 
-// Paralel yapılabilecek dalgalar; döngü varsa null. O(V + E)
+// Paralel yapılabilecek dalgalar; cycle varsa null. O(V + E)
 function waves(deps: Deps): string[][] | null {
   const waiting = new Map<string, number>(); // in-degree
   const blocks = new Map<string, string[]>(); // b bitince sayısı düşecek işler
@@ -27,7 +27,7 @@ function waves(deps: Deps): string[][] | null {
     }
     ready = next;
   }
-  return done === waiting.size ? out : null; // eksik kaldıysa döngü var
+  return done === waiting.size ? out : null; // eksik kaldıysa cycle var
 }
 
 const topoSort = (deps: Deps): string[] | null => waves(deps)?.flat() ?? null;
@@ -38,7 +38,7 @@ function topoSortDfs(deps: Deps): string[] | null {
   const out: string[] = [];
   const visit = (job: string): boolean => {
     if (state.get(job) === "bitti") return true;
-    if (state.get(job) === "çalışılıyor") return false; // döngü
+    if (state.get(job) === "çalışılıyor") return false; // cycle
     state.set(job, "çalışılıyor");
     if (!deps[job].every(visit)) return false;
     state.set(job, "bitti");
@@ -60,7 +60,7 @@ assert.ok(valid(topoSort(deps)));
 assert.ok(valid(topoSortDfs(deps)));
 assert.deepEqual(waves(deps), [["tasarim", "veri"], ["arayuz", "api"], ["uygulama"]]);
 
-const broken: Deps = { ...deps, veri: ["uygulama"] }; // senaryodaki düğüm
+const broken: Deps = { ...deps, veri: ["uygulama"] }; // senaryodaki node
 assert.equal(topoSort(broken), null);
 assert.equal(topoSortDfs(broken), null);
 assert.deepEqual(topoSort({}), []);

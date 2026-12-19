@@ -20,7 +20,7 @@ class DoublyLinkedList<T> {
     this.tail.prev = this.head;
   }
 
-  // a ile a.next arasına ekler. Önce yeni node'un okları, sonra komşular.
+  // a ile a.next arasına ekler. Önce yeni node'un okları, sonra neighbor'lar.
   private insertAfter(a: DNode<T>, value: T): DNode<T> {
     const x = new DNode(value);
     const b = a.next;

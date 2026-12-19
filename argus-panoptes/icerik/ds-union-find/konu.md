@@ -10,9 +10,9 @@ Her soruda bütün ağı baştan [gezmek](/topics/algo-graph-traversal/) O(V + E
 
 Murat her parçaya bir "temsilci" seçmeye karar veriyor. İki istasyon aynı temsilciye çıkıyorsa aynı parçadalar. İki parça birleşince birinin temsilcisi diğerinin altına giriyor.
 
-## Fikir: her grup bir ağaç
+## Fikir: her grup bir tree
 
-Her eleman bir ebeveyn (parent) işaret eder. Kendini işaret eden eleman, grubunun **kökü**, yani temsilcisidir.
+Her eleman bir parent işaret eder. Kendini işaret eden eleman, grubunun **root'u**, yani temsilcisidir.
 
 ```
 parent: [0, 0, 1, 3, 3]
@@ -24,18 +24,18 @@ parent: [0, 0, 1, 3, 3]
     2
 ```
 
-- `find(2)`: 2 → 1 → 0. Kök 0.
-- `find(4)`: 4 → 3. Kök 3.
-- 2 ile 4 farklı köklere çıktığı için farklı gruplarda.
-- `union(2, 4)`: köklerden biri diğerinin altına bağlanır: `parent[3] = 0`.
+- `find(2)`: 2 → 1 → 0. Root 0.
+- `find(4)`: 4 → 3. Root 3.
+- 2 ile 4 farklı root'lara çıktığı için farklı gruplarda.
+- `union(2, 4)`: root'lardan biri diğerinin altına bağlanır: `parent[3] = 0`.
 
 ## İki iyileştirme
 
-Bu hâliyle ağaçlar zincire dönüşebilir ve `find` O(n) olur. İki basit hile bunu önler:
+Bu hâliyle tree'ler zincire dönüşebilir ve `find` O(n) olur. İki basit hile bunu önler:
 
-**Union by size (boyuta göre birleştirme):** küçük ağacı büyük ağacın köküne bağla. Böylece bir elemanın derinliği, ağacı her büyüdüğünde en az iki katına çıkan bir grupta yalnızca bir artar; derinlik en fazla log n olur.
+**Union by size (boyuta göre birleştirme):** küçük tree'yi büyük tree'nin root'una bağla. Böylece bir elemanın derinliği, tree'yi her büyüdüğünde en az iki katına çıkan bir grupta yalnızca bir artar; derinlik en fazla log n olur.
 
-**Path compression (yol sıkıştırma):** `find` köke giderken yoldaki **her** elemanı doğrudan köke bağla. Bir sonraki sorguda yol tek adımdır.
+**Path compression (yol sıkıştırma):** `find` root'a giderken yoldaki **her** elemanı doğrudan root'a bağla. Bir sonraki sorguda yol tek adımdır.
 
 ```
 find(2) öncesi:  2 → 1 → 0      sonrası:  2 → 0
@@ -56,7 +56,7 @@ find(2) öncesi:  2 → 1 → 0      sonrası:  2 → 0
 | union(0, 3) | zaten aynı grupta, değişiklik yok | 3 |
 | connected(4, 5)? | hayır | 3 |
 
-`union(0, 3)` önemli bir sinyal verdi: iki eleman **zaten** bağlıydı. Yönsüz bir graph'ta bu, eklenen kenarın bir **döngü** oluşturduğu anlamına gelir. [Kruskal](/topics/algo-kruskal/) algoritması tam olarak bu kontrolü kullanır.
+`union(0, 3)` önemli bir sinyal verdi: iki eleman **zaten** bağlıydı. Undirected bir graph'ta bu, eklenen edge'in bir **cycle** oluşturduğu anlamına gelir. [Kruskal](/topics/algo-kruskal/) algoritması tam olarak bu kontrolü kullanır.
 
 ## Ne yapamaz?
 
@@ -64,7 +64,7 @@ Union-Find bağlantı **kurmayı** bilir, **koparmayı** bilmez. Bir hat sökül
 
 ## Nerede kullanılır
 
-- [Kruskal](/topics/algo-kruskal/) ile minimum spanning tree: döngü oluşturan kenarları atlamak.
+- [Kruskal](/topics/algo-kruskal/) ile minimum spanning tree: cycle oluşturan edge'leri atlamak.
 - Bağlı bileşen sayısı, "Number of Provinces" ve "Redundant Connection" türü sorular.
 - Görüntü işlemede birbirine değen pikselleri gruplamak.
 - Hesap birleştirme: aynı e-postayı paylaşan hesapları tek kişide toplamak.
@@ -73,30 +73,30 @@ Union-Find bağlantı **kurmayı** bilir, **koparmayı** bilmez. Bir hat sökül
 
 - `find` ve `union` pratikte sabit sürede.
 - Çok az kod ve tek bir array ile kurulur.
-- Kenarlar tek tek gelirken bağlantılılığı canlı takip eder.
+- Edge'ler tek tek gelirken bağlantılılığı canlı takip eder.
 
 ## Eksileri
 
 - Bağlantı koparmayı desteklemez.
 - Yolu değil, yalnızca bağlı olup olmadığını söyler.
-- Elemanların 0..n−1 gibi sayılara eşlenmesi gerekir; metin anahtarlar için ayrıca bir map tutulur.
+- Elemanların 0..n−1 gibi sayılara eşlenmesi gerekir; metin key'ler için ayrıca bir map tutulur.
 
 ## Tuzaklar
 
-- `union`'da elemanların kendisini değil **köklerini** bağlamak gerekir: `parent[find(a)] = find(b)`. `parent[a] = b` yazmak a'nın eski grubunu yarı yolda bırakır.
-- Path compression'ı yalnızca ilk adıma uygulamak. Yoldaki her eleman köke bağlanmalıdır.
-- `union` iki eleman zaten aynı gruptayken grup sayısını yine de azaltmak. Önce kökleri karşılaştır.
+- `union`'da elemanların kendisini değil **root'larını** bağlamak gerekir: `parent[find(a)] = find(b)`. `parent[a] = b` yazmak a'nın eski grubunu yarı yolda bırakır.
+- Path compression'ı yalnızca ilk adıma uygulamak. Yoldaki her eleman root'a bağlanmalıdır.
+- `union` iki eleman zaten aynı gruptayken grup sayısını yine de azaltmak. Önce root'ları karşılaştır.
 - Çok büyük girdilerde recursive `find`'ın stack'i taşırması. Path compression'dan önce ilk sorgu uzun bir zinciri gezebilir; döngüyle yazmak daha güvenlidir.
 
 ## Kendini sına
 
-### Neden küçük ağacı büyüğün altına bağlarız, tersini değil?
+### Neden küçük tree'yi büyüğün altına bağlarız, tersini değil?
 
-Küçük ağacın bütün elemanlarının derinliği bir artar. Bunu küçük ağaca yaşatmak, daha az elemanı etkiler. Ayrıca bir elemanın derinliği her arttığında içinde bulunduğu grup en az iki katına çıkmış olur; bu en fazla log n kez olabilir. Tersini yaparsak ağaçlar zincire dönebilir.
+Küçük tree'nin bütün elemanlarının derinliği bir artar. Bunu küçük tree'ye yaşatmak, daha az elemanı etkiler. Ayrıca bir elemanın derinliği her arttığında içinde bulunduğu grup en az iki katına çıkmış olur; bu en fazla log n kez olabilir. Tersini yaparsak tree'ler zincire dönebilir.
 
-### Yönsüz bir graph'ta döngü olup olmadığını Union-Find ile nasıl anlarsın?
+### Undirected bir graph'ta cycle olup olmadığını Union-Find ile nasıl anlarsın?
 
-Kenarları tek tek gez. Her u–v kenarı için `find(u) == find(v)` ise u ve v zaten bağlıdır ve bu kenar bir döngü kapatır. Değilse `union(u, v)` yap. Hiçbir kenarda eşitlik çıkmazsa graph döngüsüzdür.
+Edge'leri tek tek gez. Her u–v edge'i için `find(u) == find(v)` ise u ve v zaten bağlıdır ve bu edge bir cycle kapatır. Değilse `union(u, v)` yap. Hiçbir edge'de eşitlik çıkmazsa graph acyclic'tir.
 
 ### 5 eleman, `union(0,1) union(1,2) union(3,4) union(2,4)` sonrası kaç grup vardır?
 

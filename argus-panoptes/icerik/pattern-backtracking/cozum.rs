@@ -1,4 +1,4 @@
-// Bütün farklı alt kümeler. O(n · 2ⁿ)
+// Bütün farklı subset'ler. O(n · 2ⁿ)
 fn subsets(nums: &[i32]) -> Vec<Vec<i32>> {
     fn go(a: &[i32], path: &mut Vec<i32>, out: &mut Vec<Vec<i32>>) {
         out.push(path.clone()); // kopya: path değişmeye devam edecek
@@ -41,7 +41,7 @@ fn permutations(nums: &[i32]) -> Vec<Vec<i32>> {
     out
 }
 
-// Toplamı target olan kombinasyonlar; her sayı istenildiği kadar kullanılabilir.
+// Toplamı target olan combination'lar; her sayı istenildiği kadar kullanılabilir.
 fn combination_sum(nums: &[u32], target: u32) -> Vec<Vec<u32>> {
     fn go(a: &[u32], left: u32, path: &mut Vec<u32>, out: &mut Vec<Vec<u32>>) {
         if left == 0 {
@@ -128,6 +128,6 @@ fn main() {
     assert!(Queens::solve(3).solutions.is_empty());
     let eight = Queens::solve(8);
     assert_eq!(eight.solutions.len(), 92);
-    assert_eq!(eight.placed, 2056); // budama sayesinde 16,8 milyon yerine
+    assert_eq!(eight.placed, 2056); // pruning sayesinde 16,8 milyon yerine
     println!("tamam");
 }

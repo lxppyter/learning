@@ -19,10 +19,10 @@ fn update(n: &mut Node) {
     n.height = 1 + h(&n.left).max(h(&n.right));
 }
 
-// y'nin sol çocuğu x yukarı çıkar. Yeni kökü döndürür.
+// y'nin sol child'ı x yukarı çıkar. Yeni root'u döndürür.
 fn rotate_right(mut y: Box<Node>) -> Box<Node> {
     let mut x = y.left.take().unwrap();
-    y.left = x.right.take(); // arada kalan alt ağaç
+    y.left = x.right.take(); // arada kalan subtree
     update(&mut y); // önce aşağı inen
     x.right = Some(y);
     update(&mut x); // sonra yukarı çıkan
@@ -38,7 +38,7 @@ fn rotate_left(mut x: Box<Node>) -> Box<Node> {
     y
 }
 
-// Dört durumu düzeltir ve alt ağacın yeni kökünü döndürür.
+// Dört durumu düzeltir ve subtree'nin yeni root'unu döndürür.
 fn rebalance(mut n: Box<Node>) -> Box<Node> {
     update(&mut n);
     if balance(&n) > 1 {

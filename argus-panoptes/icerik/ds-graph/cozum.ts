@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 
 type Edge = [number, number];
 
-// Adjacency list: her düğüm için komşu listesi. O(V + E) bellek.
+// Adjacency list: her node için neighbor listesi. O(V + E) bellek.
 function adjacencyList(n: number, edges: Edge[], directed: boolean): number[][] {
   const adj: number[][] = Array.from({ length: n }, () => []);
   for (const [u, v] of edges) {
     adj[u].push(v);
-    if (!directed) adj[v].push(u); // yönsüz kenar iki kez yazılır
+    if (!directed) adj[v].push(u); // undirected edge iki kez yazılır
   }
   return adj;
 }
@@ -24,7 +24,7 @@ function adjacencyMatrix(n: number, edges: Edge[], directed: boolean): number[][
 
 function edgeCount(adj: number[][], directed: boolean): number {
   const total = adj.reduce((sum, list) => sum + list.length, 0);
-  return directed ? total : total / 2; // derecelerin toplamı = 2E
+  return directed ? total : total / 2; // degree'lerin toplamı = 2E
 }
 
 // Kasabanın yargıcı: kimseye güvenmez (out 0), herkes ona güvenir (in n-1).

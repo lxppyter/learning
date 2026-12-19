@@ -22,7 +22,7 @@ func NewDoublyLinkedList[T any]() *DoublyLinkedList[T] {
 	return l
 }
 
-// a ile a.next arasına ekler. Önce yeni node'un okları, sonra komşular.
+// a ile a.next arasına ekler. Önce yeni node'un okları, sonra neighbor'lar.
 func (l *DoublyLinkedList[T]) insertAfter(a *DNode[T], v T) *DNode[T] {
 	b := a.next
 	x := &DNode[T]{Value: v, prev: a, next: b}

@@ -3,8 +3,9 @@
 
 /* Argus has a single dark theme. Its palette is Sanzo Wada's combination
    No. 238 (A Dictionary of Color Combinations): Cotinga Purple #501345 as the
-   darkened ground, Ochraceous Salmon #d8a37b as the accent, Warm Gray #a1a39a
-   for secondary text. */
+   tint behind highlights, Ochraceous Salmon #d8a37b as the accent, Warm Gray
+   #a1a39a for secondary text. The text colours are lightened, and the ground is
+   a soft near-neutral, so that long reading does not tire the eyes. */
 
 @theme inline {
   --color-background: var(--background);
@@ -29,11 +30,11 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --color-salmon: #d8a37b;
+  --color-salmon: #e3b48f;
   --color-cotinga: #501345;
-  --color-warm-gray: #a1a39a;
-  --color-orchid: #d995c4;
-  --color-code: #10060e;
+  --color-warm-gray: #b9bbb2;
+  --color-orchid: #e0a8cf;
+  --color-code: #19151a;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -42,27 +43,27 @@
 
 :root {
   color-scheme: dark;
-  scrollbar-color: #5c3a52 transparent;
+  scrollbar-color: #6a5c65 transparent;
   scrollbar-width: thin;
   --radius: 0.5rem;
-  --background: #160a13;
-  --foreground: #ece3df;
-  --card: #1f0e1b;
-  --card-foreground: #ece3df;
-  --popover: #24101f;
-  --popover-foreground: #ece3df;
-  --primary: #d8a37b;
-  --primary-foreground: #1c0b17;
-  --secondary: #2a1425;
-  --secondary-foreground: #ece3df;
-  --muted: #2a1425;
-  --muted-foreground: #a1a39a;
+  --background: #1f1a1e;
+  --foreground: #ebe7e3;
+  --card: #282227;
+  --card-foreground: #ebe7e3;
+  --popover: #2d262b;
+  --popover-foreground: #ebe7e3;
+  --primary: #e3b48f;
+  --primary-foreground: #1f1a1e;
+  --secondary: #342c32;
+  --secondary-foreground: #ebe7e3;
+  --muted: #342c32;
+  --muted-foreground: #b9bbb2;
   --accent: #501345;
   --accent-foreground: #f4ebe8;
   --destructive: #e0796a;
-  --border: #3b1e34;
-  --input: #3b1e34;
-  --ring: #d8a37b;
+  --border: #463c43;
+  --input: #463c43;
+  --ring: #e3b48f;
 }
 
 @layer base {
@@ -81,9 +82,9 @@
 /* Long-form text: the topic explanation, scenario and answers. */
 .prose-argus {
   font-family: var(--font-body);
-  font-size: 1.0625rem;
+  font-size: 1.125rem;
   line-height: 1.75;
-  color: #ddd3cf;
+  color: #e2ddd9;
 }
 .prose-argus > * + * { margin-top: 1.1em; }
 .prose-argus h2 {
@@ -99,42 +100,42 @@
   font-family: var(--font-display);
   font-size: 1.15rem;
   font-weight: 650;
-  color: #f0cfae;
+  color: #f0d3b8;
   margin-top: 1.8em;
 }
 .prose-argus strong { color: #f4ebe8; font-weight: 650; }
-.prose-argus a { color: #d8a37b; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #d8a37b66; }
-.prose-argus a:hover { text-decoration-color: #d8a37b; }
+.prose-argus a { color: #e3b48f; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #e3b48f66; }
+.prose-argus a:hover { text-decoration-color: #e3b48f; }
 .prose-argus ul { list-style: disc; padding-left: 1.3em; }
 .prose-argus ol { list-style: decimal; padding-left: 1.4em; }
 .prose-argus li + li { margin-top: 0.35em; }
-.prose-argus li::marker { color: #d8a37b; }
+.prose-argus li::marker { color: #e3b48f; }
 .prose-argus :not(pre) > code {
   font-family: var(--font-code);
   font-size: 0.86em;
-  background: #2a1425;
-  border: 1px solid #3b1e34;
+  background: #342c32;
+  border: 1px solid #463c43;
   border-radius: 4px;
   padding: 0.08em 0.35em;
-  color: #f0cfae;
+  color: #f0d3b8;
 }
 .prose-argus pre {
   font-family: var(--font-code);
   font-size: 0.85rem;
   line-height: 1.6;
-  background: #10060e;
-  border: 1px solid #3b1e34;
+  background: #19151a;
+  border: 1px solid #463c43;
   border-radius: 8px;
   padding: 1rem 1.1rem;
   overflow-x: auto;
-  color: #e9dfdb;
+  color: #e8e3df;
 }
 .prose-argus blockquote {
-  border-left: 3px solid #d8a37b;
-  background: #d8a37b0d;
+  border-left: 3px solid #e3b48f;
+  background: #e3b48f0d;
   padding: 0.8em 1.1em;
   border-radius: 0 8px 8px 0;
-  color: #e6dbd6;
+  color: #e6e1dc;
 }
 .prose-argus table {
   width: 100%;
@@ -144,12 +145,12 @@
   overflow-x: auto;
 }
 .prose-argus th, .prose-argus td {
-  border: 1px solid #3b1e34;
+  border: 1px solid #463c43;
   padding: 0.45em 0.7em;
   text-align: left;
   vertical-align: top;
 }
-.prose-argus th { background: #2a1425; font-family: var(--font-display); font-weight: 600; color: #f4ebe8; }
+.prose-argus th { background: #342c32; font-family: var(--font-display); font-weight: 600; color: #f4ebe8; }
 .prose-argus td code { white-space: nowrap; }
 
 /* Highlighted solution code (Shiki output). */
@@ -159,8 +160,14 @@
   font-family: var(--font-code);
   font-size: 0.84rem;
   line-height: 1.65;
-  overflow-x: auto;
-  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shiki-panel .line {
+  display: block;
+  min-height: 1lh;
+  padding-left: calc(var(--indent, 0ch) + 4ch);
+  text-indent: calc(-1 * var(--indent, 0ch) - 4ch);
 }
 
 /* Short Markdown inside list items: no block spacing, inherit the item's size. */

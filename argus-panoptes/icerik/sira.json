@@ -1,5 +1,5 @@
 {
-  "Veri yapısı": [
+  "Data structure": [
     "ds-array",
     "ds-linked-list",
     "ds-doubly-linked-list",
@@ -19,7 +19,7 @@
     "ds-fenwick-tree",
     "ds-b-tree"
   ],
-  "Algoritma": [
+  "Algorithm": [
     "algo-binary-search",
     "algo-bubble-sort",
     "algo-selection-sort",
@@ -30,6 +30,11 @@
     "algo-graph-traversal",
     "algo-topological-sort",
     "algo-dp-climbing-stairs",
+    "algo-dp-grid",
+    "algo-dp-coin-change",
+    "algo-dp-knapsack",
+    "algo-dp-lcs",
+    "algo-dp-lis",
     "algo-dijkstra",
     "algo-bellman-ford",
     "algo-astar",
@@ -37,7 +42,7 @@
     "algo-kruskal",
     "algo-kmp"
   ],
-  "Kalıp": [
+  "Pattern": [
     "pattern-two-pointers",
     "pattern-sliding-window",
     "pattern-prefix-sum",

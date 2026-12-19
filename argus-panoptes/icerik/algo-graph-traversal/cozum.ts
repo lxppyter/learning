@@ -27,7 +27,7 @@ function dfs(g: Graph, start: string): string[] {
   return [...seen];
 }
 
-// Kenar sayısı en az olan yol; yoksa null.
+// Edge sayısı en az olan yol; yoksa null.
 function shortestPath(g: Graph, from: string, to: string): string[] | null {
   const parent = new Map<string, string | null>([[from, null]]);
   const queue = [from];

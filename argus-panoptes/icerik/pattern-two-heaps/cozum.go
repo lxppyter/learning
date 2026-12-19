@@ -21,8 +21,8 @@ func (h *minHeap) Pop() any {
 }
 
 type MedianStream struct {
-	low  minHeap // küçük yarı, değerler eksi: kökü en büyüğü
-	high minHeap // büyük yarı, kökü en küçüğü
+	low  minHeap // küçük yarı, değerler eksi: root'u en büyüğü
+	high minHeap // büyük yarı, root'u en küçüğü
 }
 
 // O(log n)
@@ -64,7 +64,7 @@ func main() {
 		check(got == want[i], "dersteki tablo")
 	}
 
-	// Her adımda sıralayarak bulunan ortancayla karşılaştır.
+	// Her adımda sıralayarak bulunan median'la karşılaştır.
 	s, sorted := &MedianStream{}, []int{}
 	for i := 0; i < 1000; i++ {
 		x := (i * 7919) % 101 // tekrarlar da var

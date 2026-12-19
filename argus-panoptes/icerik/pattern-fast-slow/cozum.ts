@@ -8,14 +8,14 @@ class ListNode {
   }
 }
 
-// Döngünün başladığı node; döngü yoksa null. O(n) süre, O(1) alan
+// Cycle'ın başladığı node; cycle yoksa null. O(n) süre, O(1) alan
 function cycleStart(head: ListNode | null): ListNode | null {
   let slow = head;
   let fast = head;
   while (fast?.next) {
     slow = slow!.next;
     fast = fast.next.next;
-    if (slow === fast) { // döngü var; girişini bul
+    if (slow === fast) { // cycle var; girişini bul
       let p = head;
       while (p !== slow) {
         p = p!.next;
@@ -47,10 +47,10 @@ function isHappy(n: number): boolean {
     slow = step(slow);
     fast = step(step(fast));
   } while (slow !== fast);
-  return slow === 1; // 1 kendine döner, o da bir döngüdür
+  return slow === 1; // 1 kendine döner, o da bir cycle'dır
 }
 
-// 1..n arası değerli n + 1 eleman: tekrar eden değer, i -> a[i] yolunun döngü girişi.
+// 1..n arası değerli n + 1 eleman: tekrar eden değer, i -> a[i] yolunun cycle girişi.
 function findDuplicate(a: number[]): number {
   let slow = a[0];
   let fast = a[a[0]];

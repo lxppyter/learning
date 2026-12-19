@@ -5,7 +5,7 @@ import statistics
 class MedianStream:
     def __init__(self):
         self.low = []  # küçük yarı; heapq min-heap olduğu için değerler eksi saklanır
-        self.high = []  # büyük yarı, kökü en küçüğü
+        self.high = []  # büyük yarı, root'u en küçüğü
 
     def add(self, x):
         """O(log n)"""
@@ -32,7 +32,7 @@ if __name__ == "__main__":
         seen.append(m.median())
     assert seen == [5, 10, 5, 4]  # dersteki tablo
 
-    # Her adımda standart kütüphanenin bulduğu ortancayla karşılaştır.
+    # Her adımda standart kütüphanenin bulduğu median'la karşılaştır.
     s, values = MedianStream(), []
     for i in range(1000):
         x = (i * 7919) % 101  # tekrarlar da var

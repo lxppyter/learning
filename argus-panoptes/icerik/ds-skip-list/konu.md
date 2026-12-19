@@ -47,7 +47,7 @@ Hiçbir eleman dengelenmez, hiçbir rotation yapılmaz. Denge, çok sayıda yaz�
 
 ## Ekleme ve silme
 
-Arama sırasında her katta **en son durulan node** bir `update` listesinde saklanır. Yeni node ya da silinecek node'un etrafındaki işaretçiler tam olarak bu node'larınkilerdir.
+Arama sırasında her katta **en son durulan node** bir `update` listesinde saklanır. Yeni node ya da silinecek node'un etrafındaki pointer'lar tam olarak bu node'larınkilerdir.
 
 - **Ekleme:** yeni node çıktığı her katta `update[kat]` ile onun sağındakinin arasına girer.
 - **Silme:** node'un bulunduğu her katta `update[kat].next`, node'un sağındakini gösterir.
@@ -56,18 +56,18 @@ Arama sırasında her katta **en son durulan node** bir `update` listesinde sakl
 
 - Redis'in sorted set (`ZSET`) yapısı: puana göre sıralama ve aralık sorguları.
 - LSM-Tree tabanlı veritabanlarının bellekteki tablosu (LevelDB, RocksDB memtable).
-- Eş zamanlı sıralı sözlükler: Java'nın `ConcurrentSkipListMap`'i. Değişiklik birkaç yerel işaretçiyle sınırlı kaldığı için kilitsiz yazmak ağaçlara göre daha kolaydır.
+- Eş zamanlı sıralı dictionary'ler: Java'nın `ConcurrentSkipListMap`'i. Değişiklik birkaç yerel pointer'la sınırlı kaldığı için kilitsiz yazmak tree'lere göre daha kolaydır.
 
 ## Artıları
 
-- Dengeli ağaçlarla aynı ortalama hız, çok daha basit kod.
-- Kat 0 sıralı bir liste olduğu için aralık sorgusu doğal: başlangıcı bul, sağa yürü.
+- Balanced tree'lerle aynı ortalama hız, çok daha basit kod.
+- Kat 0 sıralı bir liste olduğu için range query doğal: başlangıcı bul, sağa yürü.
 - Eş zamanlı erişime uygun.
 
 ## Eksileri
 
 - Garanti ortalamadır; çok kötü şansla O(n) olabilir.
-- Eleman başına ortalama iki işaretçi tutulur (1 + 1/2 + 1/4 + …).
+- Eleman başına ortalama iki pointer tutulur (1 + 1/2 + 1/4 + …).
 - Node'lar dağınık olduğu için cache dostu değildir.
 
 ## Tuzaklar

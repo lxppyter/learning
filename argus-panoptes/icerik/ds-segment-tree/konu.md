@@ -1,6 +1,6 @@
 # Segment tree
 
-Bir array üzerinde "l ile r arasındaki toplam (ya da en küçük, en büyük) kaç?" sorusunu O(log n)'de cevaplayan ve tek bir elemanı yine O(log n)'de güncelleyen ağaç.
+Bir array üzerinde "l ile r arasındaki toplam (ya da en küçük, en büyük) kaç?" sorusunu O(log n)'de cevaplayan ve tek bir elemanı yine O(log n)'de güncelleyen tree.
 
 ## Senaryo
 
@@ -15,7 +15,7 @@ Tolga bir enerji şirketinde sayaç verisi işliyor. Yılın her günü için bi
 
 Array'i ikiye böl, her yarıyı tekrar ikiye böl, tek elemana inene kadar. Her node kendi aralığının cevabını saklar.
 
-`[2, 1, 5, 3]` için toplam ağacı:
+`[2, 1, 5, 3]` için toplam tree'si:
 
 ```
             [0-3] = 11
@@ -25,7 +25,7 @@ Array'i ikiye böl, her yarıyı tekrar ikiye böl, tek elemana inene kadar. Her
      2      1        5      3
 ```
 
-Yapraklar array'in kendisi. Üstteki her node iki çocuğunun toplamı.
+Leaf'ler array'in kendisi. Üstteki her node iki child'ının toplamı.
 
 ## Sorgu: üç ihtimal
 
@@ -33,14 +33,14 @@ Bir node'un aralığı ile sorulan aralık arasında üç durum olabilir:
 
 1. **Hiç kesişmiyor:** katkısı yok, etkisiz değeri döndür (toplam için 0).
 2. **Tamamen içinde:** saklı cevabı döndür, aşağı inme.
-3. **Kısmen kesişiyor:** iki çocuğa sor, cevapları birleştir.
+3. **Kısmen kesişiyor:** iki child'a sor, cevapları birleştir.
 
 1 ile 3 arasını soralım:
 
 | Node | Durum | Sonuç |
 |---|---|---|
-| [0-3] | kısmen | çocuklara sor |
-| [0-1] | kısmen | çocuklara sor |
+| [0-3] | kısmen | child'lara sor |
+| [0-1] | kısmen | child'lara sor |
 | [0] | dışında | 0 |
 | [1] | içinde | 1 |
 | [2-3] | içinde | 8 |
@@ -50,13 +50,13 @@ Bir node'un aralığı ile sorulan aralık arasında üç durum olabilir:
 
 ## Güncelleme
 
-Yaprağı değiştir, sonra köke kadar olan yoldaki node'ları yeniden hesapla. Yol uzunluğu log n: **O(log n)**.
+Leaf'i değiştir, sonra root'a kadar olan yoldaki node'ları yeniden hesapla. Yol uzunluğu log n: **O(log n)**.
 
 ## Array'de saklamak
 
-[Heap](/topics/ds-heap/) gibi: i'nin çocukları 2i ve 2i+1 (kök 1'de). Bu derste kısa ve döngüyle yazılan **aşağıdan yukarı** sürümü kullanıyoruz: yapraklar `n` ile `2n − 1` arasındaki yuvalarda durur, toplam 2n yuva yeter.
+[Heap](/topics/ds-heap/) gibi: i'nin child'ları 2i ve 2i+1 (root 1'de). Bu derste kısa ve döngüyle yazılan **aşağıdan yukarı** sürümü kullanıyoruz: leaf'ler `n` ile `2n − 1` arasındaki yuvalarda durur, toplam 2n yuva yeter.
 
-Sorguda iki uçtan başlanır ve yukarı çıkılır. Sol uç bir **sağ** çocuksa ebeveyni fazladan eleman içerir; o node tek başına alınır ve bir sağa geçilir. Sağ uç için de simetriği yapılır.
+Sorguda iki uçtan başlanır ve yukarı çıkılır. Sol uç bir **sağ** child'sa parent'ı fazladan eleman içerir; o node tek başına alınır ve bir sağa geçilir. Sağ uç için de simetriği yapılır.
 
 ## Yalnızca toplam değil
 
@@ -71,7 +71,7 @@ Aynı yapı, birleştirme kuralı **birleşmeli** (associative) olan her işleml
 
 ## Nerede kullanılır
 
-- Aralık sorgusu ve güncellemesi bir arada olan sorular (Range Sum Query - Mutable).
+- range query ve güncellemesi bir arada olan sorular (Range Sum Query - Mutable).
 - Zaman serilerinde canlı en büyük, en küçük ve toplam sorguları.
 - Geometri ve takvim sorularında çakışma saymak.
 
@@ -102,8 +102,8 @@ Düz tarama: sorgular en kötü 10⁵ × 10⁶ = **10¹¹** işlem. Segment tree
 
 ### Neden çıkarma işlemiyle segment tree kurulamaz?
 
-Çıkarma birleşmeli değildir: (5 − 3) − 1 = 1, ama 5 − (3 − 1) = 3. Ağaç, aralığı farklı yerlerden bölerek birleştirir; sonucun bölme yerine bağlı olmaması gerekir.
+Çıkarma birleşmeli değildir: (5 − 3) − 1 = 1, ama 5 − (3 − 1) = 3. Tree, aralığı farklı yerlerden bölerek birleştirir; sonucun bölme yerine bağlı olmaması gerekir.
 
-### En küçük değer sorgusunda prefix dizisi neden işe yaramaz?
+### En küçük değer sorgusunda prefix array'i neden işe yaramaz?
 
 Toplamda `prefix[r] − prefix[l]` ile baştaki kısmı geri çıkarabiliriz. En küçük değerin tersi yoktur: baştan r'ye kadarki en küçük 2 ise, bu 2'nin l'den önce mi sonra mı olduğu bilinemez. Aralıkları gerçekten saklayan bir yapı gerekir.

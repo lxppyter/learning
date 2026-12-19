@@ -28,7 +28,7 @@ def postorder(n):
 
 
 def inorder_iterative(n):
-    """Recursion yok: çok derin ağaçta da çalışır."""
+    """Recursion yok: çok derin tree'de de çalışır."""
     out, stack = [], []
     while n or stack:
         while n:

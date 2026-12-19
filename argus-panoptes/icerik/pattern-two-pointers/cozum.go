@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Sıralı dizide toplamı target olan çiftin index'leri. O(n) süre, O(1) alan
+// Sıralı array'de toplamı target olan çiftin index'leri. O(n) süre, O(1) alan
 func PairWithSum(a []int, target int) (lo, hi int, ok bool) {
 	lo, hi = 0, len(a)-1
 	for lo < hi {
