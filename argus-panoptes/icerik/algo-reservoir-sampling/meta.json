@@ -1,0 +1,48 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "rastgele seçim",
+    "randomized",
+    "fisher-yates",
+    "shuffle",
+    "karıştırma",
+    "örnekleme"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(k)"
+  },
+  "practice": [
+    {
+      "id": 382,
+      "title": "Linked List Random Node",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/linked-list-random-node/"
+    },
+    {
+      "id": 398,
+      "title": "Random Pick Index",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/random-pick-index/"
+    },
+    {
+      "id": 384,
+      "title": "Shuffle an Array",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/shuffle-an-array/"
+    },
+    {
+      "id": 528,
+      "title": "Random Pick with Weight",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/random-pick-with-weight/"
+    },
+    {
+      "id": 470,
+      "title": "Implement Rand10() Using Rand7()",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/implement-rand10-using-rand7/"
+    }
+  ]
+}

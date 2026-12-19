@@ -61,7 +61,7 @@ Bu yüzden her recursive algoritma, açık bir stack kullanarak döngüye çevri
 - Geri al (undo) geçmişi; tarayıcının geri tuşu.
 - İfade değerlendirme: `3 + 4 * 2` gibi ifadeleri compiler'lar stack ile çözer.
 - [DFS](/topics/algo-graph-traversal/) ve [backtracking](/topics/pattern-backtracking/).
-- Monotonic stack: "sağımdaki ilk büyük eleman" türü sorular.
+- [Monotonic stack](/topics/pattern-monotonic-stack/): "sağımdaki ilk büyük eleman" türü sorular.
 
 ## Artıları
 

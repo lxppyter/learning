@@ -35,7 +35,7 @@ Bu yönteme Kahn algoritması denir.
 
 ## Cycle nasıl anlaşılır?
 
-Bir cycle'daki işler birbirini bekler; hiçbirinin sayısı 0'a inmez ve sıraya giremezler. Sonuçta **biten iş sayısı toplamdan azsa** cycle vardır. Geriye kalan işler, cycle'ın içindekiler ve onları bekleyenlerdir.
+Bir cycle'daki işler birbirini bekler; hiçbirinin sayısı 0'a inmez ve sıraya giremezler. Sonuçta **biten iş sayısı toplamdan azsa** cycle vardır. Geriye kalan işler, cycle'ın içindekiler ve onları bekleyenlerdir. Birbirini bekleyenleri grup grup ayırmak için [strongly connected components](/topics/algo-scc/) kullanılır.
 
 ## Aynı anda neler yapılabilir?
 

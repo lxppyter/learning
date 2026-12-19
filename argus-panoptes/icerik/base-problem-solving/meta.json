@@ -1,0 +1,47 @@
+{
+  "category": "Fundamental",
+  "level": "Junior",
+  "aliases": [
+    "problem çözme",
+    "soruya yaklaşım",
+    "mülakat",
+    "nasıl çözülür",
+    "two sum"
+  ],
+  "complexity": {
+    "time": "soruya göre",
+    "space": "soruya göre"
+  },
+  "practice": [
+    {
+      "id": 1,
+      "title": "Two Sum",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/two-sum/"
+    },
+    {
+      "id": 217,
+      "title": "Contains Duplicate",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/contains-duplicate/"
+    },
+    {
+      "id": 121,
+      "title": "Best Time to Buy and Sell Stock",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/best-time-to-buy-and-sell-stock/"
+    },
+    {
+      "id": 238,
+      "title": "Product of Array Except Self",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/product-of-array-except-self/"
+    },
+    {
+      "id": 53,
+      "title": "Maximum Subarray",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/maximum-subarray/"
+    }
+  ]
+}

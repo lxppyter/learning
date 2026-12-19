@@ -1,0 +1,47 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "monoton yığın",
+    "next greater element",
+    "sonraki büyük eleman",
+    "histogram",
+    "largest rectangle"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 496,
+      "title": "Next Greater Element I",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/next-greater-element-i/"
+    },
+    {
+      "id": 739,
+      "title": "Daily Temperatures",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/daily-temperatures/"
+    },
+    {
+      "id": 901,
+      "title": "Online Stock Span",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/online-stock-span/"
+    },
+    {
+      "id": 84,
+      "title": "Largest Rectangle in Histogram",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/largest-rectangle-in-histogram/"
+    },
+    {
+      "id": 42,
+      "title": "Trapping Rain Water",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/trapping-rain-water/"
+    }
+  ]
+}

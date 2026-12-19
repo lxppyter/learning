@@ -74,12 +74,12 @@ export function TopicMenu({ groups }: { groups: TopicGroup[] }) {
       {open && (
         <div
           id="konu-menusu"
-          className="absolute inset-x-5 xl:inset-x-8 top-full max-h-[calc(100vh-5rem)] overflow-y-auto rounded-b-xl border border-t-0 border-border bg-popover p-6 shadow-xl grid grid-cols-3 gap-8"
+          className="absolute inset-x-5 xl:inset-x-8 top-full max-h-[calc(100vh-5rem)] overflow-y-auto rounded-b-xl border border-t-0 border-border bg-popover p-6 shadow-xl grid grid-cols-4 gap-6 lg:grid-cols-[1fr_2fr_2fr_2fr]"
         >
           {groups.map((g) => (
             <section key={g.name}>
               <h2 className="mb-3 font-heading text-base font-semibold text-salmon">{g.name}</h2>
-              <ul className="lg:columns-2 gap-4">
+              <ul className={cn("gap-4", g.topics.length > 10 && "lg:columns-2")}>
                 {g.topics.map((t) => (
                   <li key={t.id} className="break-inside-avoid">
                     <Link

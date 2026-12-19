@@ -1,0 +1,46 @@
+{
+  "category": "Pattern",
+  "level": "Senior",
+  "aliases": [
+    "ortada buluşma",
+    "subset sum",
+    "bidirectional",
+    "alt küme toplamı"
+  ],
+  "complexity": {
+    "time": "O(2^(n/2) · n)",
+    "space": "O(2^(n/2))"
+  },
+  "practice": [
+    {
+      "id": 454,
+      "title": "4Sum II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/4sum-ii/"
+    },
+    {
+      "id": 1755,
+      "title": "Closest Subsequence Sum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/closest-subsequence-sum/"
+    },
+    {
+      "id": 2035,
+      "title": "Partition Array Into Two Arrays to Minimize Sum Difference",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/partition-array-into-two-arrays-to-minimize-sum-difference/"
+    },
+    {
+      "id": 805,
+      "title": "Split Array With Same Average",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/split-array-with-same-average/"
+    },
+    {
+      "id": 956,
+      "title": "Tallest Billboard",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/tallest-billboard/"
+    }
+  ]
+}

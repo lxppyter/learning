@@ -43,7 +43,7 @@
     },
     {
       "id": 1579,
-      "title": "Remove Max Number of Edges...",
+      "title": "Remove Max Number of Edges to Keep Graph Fully Traversable",
       "difficulty": "Hard",
       "url": "https://leetcode.com/problems/remove-max-number-of-edges-to-keep-graph-fully-traversable/"
     }

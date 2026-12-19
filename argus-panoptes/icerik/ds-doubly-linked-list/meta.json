@@ -30,7 +30,7 @@
     },
     {
       "id": 430,
-      "title": "Flatten Multilevel Doubly Linked List",
+      "title": "Flatten a Multilevel Doubly Linked List",
       "difficulty": "Medium",
       "url": "https://leetcode.com/problems/flatten-a-multilevel-doubly-linked-list/"
     },

@@ -99,4 +99,4 @@ O zaman [greedy](/topics/pattern-greedy/) doğru olurdu: kilosu en değerli olan
 
 ### 30 eşya var ama kapasite 1 milyar gram. Tablo kurmadan nasıl çözersin?
 
-Eşyaları 15'erli iki gruba ayır ve her grubun 2¹⁵ = 32.768 seçimini çıkar. Sonra ilk gruptaki her seçim için ikinci gruptan kalan yere sığan en değerlisini [binary search](/topics/algo-binary-search/) ile bul. 1 milyar hücre yerine yaklaşık yarım milyon adım. Bu fikre meet in the middle denir.
+Eşyaları 15'erli iki gruba ayır ve her grubun 2¹⁵ = 32.768 seçimini çıkar. Sonra ilk gruptaki her seçim için ikinci gruptan kalan yere sığan en değerlisini [binary search](/topics/algo-binary-search/) ile bul. 1 milyar hücre yerine yaklaşık yarım milyon adım. Bu fikre [meet in the middle](/topics/pattern-meet-in-the-middle/) denir.

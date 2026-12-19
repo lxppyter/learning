@@ -46,7 +46,7 @@ Bütün elemanlar aynıysa yukarıdaki partition hepsini aynı tarafa atar: yine
 
 ## Quickselect: hepsini sıralamadan k'ıncıyı bulmak
 
-Yalnızca median (ortanca) ya da k'ıncı en küçük eleman gerekiyorsa iki tarafı da sıralamaya gerek yok. Partition'dan sonra k hangi taraftaysa **yalnızca oraya** git. İş her adımda yaklaşık yarıya iner: n + n/2 + n/4 + … ≈ 2n, yani ortalama **O(n)**.
+Yalnızca median (ortanca) ya da k'ıncı en küçük eleman gerekiyorsa iki tarafı da sıralamaya gerek yok. Partition'dan sonra k hangi taraftaysa **yalnızca oraya** git. İş her adımda yaklaşık yarıya iner: n + n/2 + n/4 + … ≈ 2n, yani ortalama **O(n)**. Ayrıntısı [quickselect](/topics/algo-quickselect/) konusunda.
 
 ## Merge sort mu, quick sort mu?
 

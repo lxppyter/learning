@@ -1,4 +1,4 @@
-export type Category = "Data structure" | "Algorithm" | "Pattern";
+export type Category = "Fundamental" | "Data structure" | "Algorithm" | "Pattern";
 export type Level = "Junior" | "Mid" | "Senior";
 export type CodeLang = "ts" | "python" | "go" | "rust" | "cpp" | "java";
 

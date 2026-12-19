@@ -1,0 +1,48 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "oyun teorisi",
+    "game theory",
+    "alpha-beta",
+    "negamax",
+    "nim",
+    "xox"
+  ],
+  "complexity": {
+    "time": "O(bᵈ)",
+    "space": "O(d)"
+  },
+  "practice": [
+    {
+      "id": 292,
+      "title": "Nim Game",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/nim-game/"
+    },
+    {
+      "id": 486,
+      "title": "Predict the Winner",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/predict-the-winner/"
+    },
+    {
+      "id": 464,
+      "title": "Can I Win",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/can-i-win/"
+    },
+    {
+      "id": 1510,
+      "title": "Stone Game IV",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/stone-game-iv/"
+    },
+    {
+      "id": 913,
+      "title": "Cat and Mouse",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/cat-and-mouse/"
+    }
+  ]
+}

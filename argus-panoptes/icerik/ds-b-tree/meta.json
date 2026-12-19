@@ -33,18 +33,6 @@
       "title": "Design Browser History",
       "difficulty": "Medium",
       "url": "https://leetcode.com/problems/design-browser-history/"
-    },
-    {
-      "id": 428,
-      "title": "Serialize and Deserialize N-ary Tree",
-      "difficulty": "Hard",
-      "url": "https://leetcode.com/problems/serialize-and-deserialize-n-ary-tree/"
-    },
-    {
-      "id": 642,
-      "title": "Design Search Autocomplete System",
-      "difficulty": "Hard",
-      "url": "https://leetcode.com/problems/design-search-autocomplete-system/"
     }
   ]
 }

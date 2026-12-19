@@ -41,6 +41,9 @@ export function Navbar() {
 
         <div className="hidden md:flex items-center gap-6 text-sm">
           <TopicMenu groups={GROUPS} />
+          <Link href="/rehber/" className="text-muted-foreground hover:text-foreground">
+            Hangi yöntem?
+          </Link>
           <HoverCard openDelay={150}>
             <HoverCardTrigger asChild>
               <button className="text-muted-foreground hover:text-foreground">Çalışma planları</button>
@@ -63,6 +66,11 @@ export function Navbar() {
 
         <div className="md:hidden">
           <MobileMenu groups={GROUPS}>
+              <DropdownMenuItem asChild>
+                <Link href="/rehber/" className="py-2.5 font-medium">
+                  Hangi yöntem?
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>Çalışma planları</DropdownMenuLabel>
               {PLANS.map((p) => (

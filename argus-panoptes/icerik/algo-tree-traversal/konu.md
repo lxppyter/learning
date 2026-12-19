@@ -45,7 +45,7 @@ Aynı tree, aynı node'lar. Değişen tek şey, node'un kendi işini child'ları
 Recursive sürüm üç satırdır, ama çok derin tree'de call stack'i dolar. Aynı işi kendi stack'imizle yaparız:
 
 1. Gidebildiğin kadar sola in, geçtiğin her node'u stack'e koy.
-2. Stack'ten bir node al, işle.
+2. Stack'ten bir node al, işle. (Her çağrıda tek node verirsen bu bir [iterator](/topics/pattern-iterator/) olur.)
 3. Onun **sağına** geç ve 1'e dön.
 
 Yukarıdaki tree'nin ilk adımları: 4, 2, 1 stack'e girer → 1 işlenir → sağı yok → 2 işlenir → sağındaki 3'e geçilir → 3 işlenir → 4 işlenir…

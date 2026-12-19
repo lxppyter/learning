@@ -12,7 +12,7 @@ Sonra aklına bir soru takılıyor: "Sıralı iki yarım bu kadar kolay birleşi
 
 ## Böl, sırala, birleştir
 
-Tek elemanlı bir array zaten sıralıdır. Bölmeye oraya kadar devam eder, sonra ikişer ikişer birleştirerek yukarı çıkarız. Bu yaklaşıma divide and conquer (böl ve fethet) denir.
+Tek elemanlı bir array zaten sıralıdır. Bölmeye oraya kadar devam eder, sonra ikişer ikişer birleştirerek yukarı çıkarız. Bu yaklaşıma [divide and conquer](/topics/pattern-divide-conquer/) (böl ve fethet) denir.
 
 ```
         [38, 27, 43, 3]

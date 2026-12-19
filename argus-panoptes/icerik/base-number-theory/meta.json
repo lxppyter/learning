@@ -1,0 +1,50 @@
+{
+  "category": "Fundamental",
+  "level": "Mid",
+  "aliases": [
+    "sayı teorisi",
+    "matematik",
+    "math",
+    "asal sayılar",
+    "ebob",
+    "ekok",
+    "gcd",
+    "mod"
+  ],
+  "complexity": {
+    "time": "O(log n)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 1979,
+      "title": "Find Greatest Common Divisor of Array",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-greatest-common-divisor-of-array/"
+    },
+    {
+      "id": 263,
+      "title": "Ugly Number",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/ugly-number/"
+    },
+    {
+      "id": 1071,
+      "title": "Greatest Common Divisor of Strings",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/greatest-common-divisor-of-strings/"
+    },
+    {
+      "id": 204,
+      "title": "Count Primes",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/count-primes/"
+    },
+    {
+      "id": 372,
+      "title": "Super Pow",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/super-pow/"
+    }
+  ]
+}

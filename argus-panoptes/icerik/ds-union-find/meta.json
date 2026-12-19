@@ -39,7 +39,7 @@
     {
       "id": 128,
       "title": "Longest Consecutive Sequence",
-      "difficulty": "Hard",
+      "difficulty": "Medium",
       "url": "https://leetcode.com/problems/longest-consecutive-sequence/"
     },
     {

@@ -70,7 +70,7 @@ Sonuç aynı: 92 çözüm. Fark, yanlış dalın ne kadar **erken** kesildiğind
 
 ## Nerede kullanılır
 
-- Sudoku, satranç bulmacaları ve bulmaca üreteçleri.
+- Sudoku, satranç bulmacaları ve bulmaca üreteçleri. Karşıda bir rakip varsa aynı gezinti [minimax](/topics/algo-minimax/) olur.
 - Regex motorlarının bir kısmı: eşleşmezse geri dönüp başka yol denemek.
 - Paket yöneticilerinde uyumlu sürüm kombinasyonu aramak.
 - Ders programı ve vardiya gibi kısıtlı planlama.

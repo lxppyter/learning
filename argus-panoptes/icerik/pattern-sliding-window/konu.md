@@ -55,7 +55,7 @@ Negatif sayılar varsa bu bozulur; window'u küçültmek toplamı artırabilir. 
 | Tekrarsız en uzun parça | harflerin son görüldüğü yer |
 | Toplamı en az S olan en kısa parça | toplam |
 | Bir kelimenin bütün harflerini içeren en kısa parça | harf sayıları |
-| Window'daki en büyük değer | azalan sırada bir queue (monotonic deque) |
+| Window'daki en büyük değer | azalan sırada bir queue ([monotonic queue](/topics/pattern-monotonic-queue/)) |
 
 ## Nerede kullanılır
 

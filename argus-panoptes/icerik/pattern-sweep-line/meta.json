@@ -1,0 +1,48 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "süpürme çizgisi",
+    "difference array",
+    "fark dizisi",
+    "line sweep",
+    "olaylar",
+    "skyline"
+  ],
+  "complexity": {
+    "time": "O(n log n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 2848,
+      "title": "Points That Intersect With Cars",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/points-that-intersect-with-cars/"
+    },
+    {
+      "id": 1094,
+      "title": "Car Pooling",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/car-pooling/"
+    },
+    {
+      "id": 1109,
+      "title": "Corporate Flight Bookings",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/corporate-flight-bookings/"
+    },
+    {
+      "id": 731,
+      "title": "My Calendar II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/my-calendar-ii/"
+    },
+    {
+      "id": 218,
+      "title": "The Skyline Problem",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/the-skyline-problem/"
+    }
+  ]
+}

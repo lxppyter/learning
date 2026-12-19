@@ -1,0 +1,40 @@
+{
+  "category": "Pattern",
+  "level": "Senior",
+  "aliases": [
+    "monoton kuyruk",
+    "monotonic deque",
+    "sliding window maximum",
+    "kayan pencere maksimumu"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(k)"
+  },
+  "practice": [
+    {
+      "id": 1438,
+      "title": "Longest Continuous Subarray With Absolute Diff Less Than or Equal to Limit",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/longest-continuous-subarray-with-absolute-diff-less-than-or-equal-to-limit/"
+    },
+    {
+      "id": 1696,
+      "title": "Jump Game VI",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/jump-game-vi/"
+    },
+    {
+      "id": 239,
+      "title": "Sliding Window Maximum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sliding-window-maximum/"
+    },
+    {
+      "id": 862,
+      "title": "Shortest Subarray with Sum at Least K",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/shortest-subarray-with-sum-at-least-k/"
+    }
+  ]
+}

@@ -51,7 +51,7 @@ Sıralı gezerken gelen interval'ın başlangıcı, öncekilerin hepsinden büy�
 
 Cevap **2**. Aynı saatte hem bitiş hem başlangıç varsa önce **bitişi** işle: 10'da biten toplantının odası, 10'da başlayana verilebilir.
 
-Bu yönteme sweep line (süpürme çizgisi) denir. Başlangıç ve bitişleri ayrı ayrı sıralayıp iki index ile gezmek aynı sonucu verir.
+Bu yönteme [sweep line](/topics/pattern-sweep-line/) (süpürme çizgisi) denir. Başlangıç ve bitişleri ayrı ayrı sıralayıp iki index ile gezmek aynı sonucu verir.
 
 ## Hangi sıralama?
 

@@ -93,7 +93,7 @@ Bu yöntem, hücreleri doldurmak için geçerli bir **sıra** olmasına dayanır
 
 ### Engel yoksa yol sayısını tablo kurmadan bulabilir misin?
 
-Evet. m × n ızgarada toplam m + n − 2 adım atılır ve bunların m − 1'i aşağıdır. Cevap, hangi adımların aşağı olacağını seçme sayısıdır: C(m + n − 2, m − 1). 3 × 3 için C(4, 2) = 6. Engel girince formül bozulur, tablo çalışmaya devam eder.
+Evet. m × n ızgarada toplam m + n − 2 adım atılır ve bunların m − 1'i aşağıdır. Cevap, hangi adımların aşağı olacağını seçme sayısıdır ([combinatorics](/topics/base-combinatorics/)): C(m + n − 2, m − 1). 3 × 3 için C(4, 2) = 6. Engel girince formül bozulur, tablo çalışmaya devam eder.
 
 ### Robot çapraz da (sağ alt) gidebilseydi ne değişirdi?
 

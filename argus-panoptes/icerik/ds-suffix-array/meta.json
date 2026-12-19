@@ -1,0 +1,41 @@
+{
+  "category": "Data structure",
+  "level": "Senior",
+  "aliases": [
+    "sonek dizisi",
+    "lcp",
+    "kasai",
+    "longest repeated substring",
+    "suffix tree"
+  ],
+  "complexity": {
+    "time": "kurmak O(n log² n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 718,
+      "title": "Maximum Length of Repeated Subarray",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/maximum-length-of-repeated-subarray/"
+    },
+    {
+      "id": 1163,
+      "title": "Last Substring in Lexicographical Order",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/last-substring-in-lexicographical-order/"
+    },
+    {
+      "id": 1044,
+      "title": "Longest Duplicate Substring",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/longest-duplicate-substring/"
+    },
+    {
+      "id": 2223,
+      "title": "Sum of Scores of Built Strings",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sum-of-scores-of-built-strings/"
+    }
+  ]
+}

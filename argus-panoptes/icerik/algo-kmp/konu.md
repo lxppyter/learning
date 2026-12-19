@@ -59,6 +59,8 @@ LPS'i hesaplamak, kelimeyi **kendi içinde** aramaktır. O ana kadar uyuşan uzu
 
 Aynı anda binlerce kelime aranıyorsa KMP'yi her biri için çalıştırmak yerine kelimeler bir [trie](/topics/ds-trie/)'ye konur ve aynı geri çekilme fikri trie üzerinde uygulanır: Aho-Corasick algoritması. Virüs tarayıcıları ve kelime filtreleri böyle çalışır.
 
+Metin hep aynıysa ve aranan kelimeler değişiyorsa hazırlığı metne yapmak daha iyidir: [suffix array](/topics/ds-suffix-array/). Aynı uzunlukta çok sayıda parça karşılaştırılıyorsa [rolling hash](/topics/algo-rolling-hash/) kullanılır.
+
 ## Nerede kullanılır
 
 - Geri dönülemeyen akışlarda desen aramak: ağ trafiği, seri port, canlı kayıt.

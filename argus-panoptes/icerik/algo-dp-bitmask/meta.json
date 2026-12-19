@@ -1,0 +1,48 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "bit maskesi",
+    "traveling salesman",
+    "gezgin satıcı",
+    "tsp",
+    "atama problemi",
+    "held-karp"
+  ],
+  "complexity": {
+    "time": "O(2ⁿ · n)",
+    "space": "O(2ⁿ)"
+  },
+  "practice": [
+    {
+      "id": 526,
+      "title": "Beautiful Arrangement",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/beautiful-arrangement/"
+    },
+    {
+      "id": 698,
+      "title": "Partition to K Equal Sum Subsets",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/partition-to-k-equal-sum-subsets/"
+    },
+    {
+      "id": 847,
+      "title": "Shortest Path Visiting All Nodes",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/shortest-path-visiting-all-nodes/"
+    },
+    {
+      "id": 1125,
+      "title": "Smallest Sufficient Team",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/smallest-sufficient-team/"
+    },
+    {
+      "id": 943,
+      "title": "Find the Shortest Superstring",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/find-the-shortest-superstring/"
+    }
+  ]
+}

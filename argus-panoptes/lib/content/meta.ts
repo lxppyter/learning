@@ -5,6 +5,7 @@ import type { Category, CodeLang } from "./types";
 export * from "./types";
 
 export const CATEGORIES: { name: Category; plural: string; blurb: string }[] = [
+  { name: "Fundamental", plural: "Fundamentals", blurb: "Bir soruya nasıl yaklaşılır, hız nasıl ölçülür? Diğer bütün konuların dayandığı bilgiler." },
   { name: "Data structure", plural: "Data Structures", blurb: "Veriyi nasıl sakladığın, onunla neyi ne kadar hızlı yapabileceğini belirler." },
   { name: "Algorithm", plural: "Algorithms", blurb: "Sıralamak, aramak, gezmek, en kısa yolu bulmak: adım adım tarifler." },
   { name: "Pattern", plural: "Patterns", blurb: "Mülakat sorularının çoğu bu birkaç düşünme biçiminden birine oturur." },

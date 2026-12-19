@@ -1,0 +1,50 @@
+{
+  "category": "Fundamental",
+  "level": "Mid",
+  "aliases": [
+    "kombinasyon",
+    "permütasyon",
+    "sayma",
+    "faktöriyel",
+    "factorial",
+    "olasılık",
+    "pascal üçgeni",
+    "next permutation"
+  ],
+  "complexity": {
+    "time": "O(k)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 118,
+      "title": "Pascal's Triangle",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/pascals-triangle/"
+    },
+    {
+      "id": 62,
+      "title": "Unique Paths",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/unique-paths/"
+    },
+    {
+      "id": 31,
+      "title": "Next Permutation",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/next-permutation/"
+    },
+    {
+      "id": 96,
+      "title": "Unique Binary Search Trees",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/unique-binary-search-trees/"
+    },
+    {
+      "id": 60,
+      "title": "Permutation Sequence",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/permutation-sequence/"
+    }
+  ]
+}

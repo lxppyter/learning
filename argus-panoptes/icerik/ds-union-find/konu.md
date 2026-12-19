@@ -60,7 +60,7 @@ find(2) öncesi:  2 → 1 → 0      sonrası:  2 → 0
 
 ## Ne yapamaz?
 
-Union-Find bağlantı **kurmayı** bilir, **koparmayı** bilmez. Bir hat sökülürse grupları ayırmanın verimli bir yolu yoktur. Ayrıca iki eleman arasındaki **yolu** vermez; yalnızca yol olup olmadığını söyler.
+Union-Find bağlantı **kurmayı** bilir, **koparmayı** bilmez. (Hangi bağlantı koparsa grubun bölüneceğini [bridges](/topics/algo-bridges/) bulur.) Bir hat sökülürse grupları ayırmanın verimli bir yolu yoktur. Ayrıca iki eleman arasındaki **yolu** vermez; yalnızca yol olup olmadığını söyler.
 
 ## Nerede kullanılır
 

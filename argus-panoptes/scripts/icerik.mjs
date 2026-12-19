@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 export const ROOT = join(import.meta.dirname, "..", "icerik");
 export const LANGS = { ts: "cozum.ts", python: "cozum.py", go: "cozum.go", rust: "cozum.rs", cpp: "cozum.cpp", java: "cozum.java" };
-export const CATEGORIES = ["Data structure", "Algorithm", "Pattern"];
+export const CATEGORIES = ["Fundamental", "Data structure", "Algorithm", "Pattern"];
 export const LEVELS = ["Junior", "Mid", "Senior"];
 
 // Sections with a fixed meaning; every other "## " section is part of the body.

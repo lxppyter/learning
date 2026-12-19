@@ -35,7 +35,7 @@ Max-heap'in root'u en **güçlü** finalisttir; kimi eleyeceğini söylemez. Bü
 |---|---|---|---|
 | Sırala, ilk k'yı al | O(n log n) | O(n) | n küçükse; en basiti |
 | k boyutlu heap | O(n log k) | O(k) | k küçük, veri akıyor |
-| [Quickselect](/topics/algo-quick-sort/) | ortalama O(n) | O(n) | veri bellekte, sıra önemsiz |
+| [Quickselect](/topics/algo-quickselect/) | ortalama O(n) | O(n) | veri bellekte, sıra önemsiz |
 | Bucket (kova) | O(n) | O(n) | sıklık gibi, değer en fazla n |
 
 80 milyon eleman ve k = 10 için log k ≈ 3,3; log n ≈ 26.
