@@ -1,0 +1,37 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "açgözlü"
+  ],
+  "complexity": {
+    "time": "Çoğunlukla O(n log n)",
+    "space": "O(1) ya da O(n)"
+  },
+  "practice": [
+    {
+      "id": 455,
+      "title": "Assign Cookies",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/assign-cookies/"
+    },
+    {
+      "id": 55,
+      "title": "Jump Game",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/jump-game/"
+    },
+    {
+      "id": 435,
+      "title": "Non-overlapping Intervals",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/non-overlapping-intervals/"
+    },
+    {
+      "id": 134,
+      "title": "Gas Station",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/gas-station/"
+    }
+  ]
+}

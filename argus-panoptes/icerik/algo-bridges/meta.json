@@ -1,0 +1,42 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "köprüler",
+    "articulation point",
+    "kritik bağlantı",
+    "low-link",
+    "tarjan",
+    "critical connections"
+  ],
+  "complexity": {
+    "time": "O(V + E)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 1192,
+      "title": "Critical Connections in a Network",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/critical-connections-in-a-network/"
+    },
+    {
+      "id": 1568,
+      "title": "Minimum Number of Days to Disconnect Island",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimum-number-of-days-to-disconnect-island/"
+    },
+    {
+      "id": 1489,
+      "title": "Find Critical and Pseudo-Critical Edges in Minimum Spanning Tree",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/find-critical-and-pseudo-critical-edges-in-minimum-spanning-tree/"
+    },
+    {
+      "id": 928,
+      "title": "Minimize Malware Spread II",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimize-malware-spread-ii/"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "category": "Fundamental",
+  "level": "Junior",
+  "aliases": [
+    "karmaşıklık",
+    "zaman karmaşıklığı",
+    "time complexity",
+    "space complexity",
+    "büyük o"
+  ],
+  "complexity": {
+    "time": "O(1) … O(2ⁿ)",
+    "space": "O(1) … O(n)"
+  },
+  "practice": [
+    {
+      "id": 704,
+      "title": "Binary Search",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/binary-search/"
+    },
+    {
+      "id": 88,
+      "title": "Merge Sorted Array",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/merge-sorted-array/"
+    },
+    {
+      "id": 169,
+      "title": "Majority Element",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/majority-element/"
+    },
+    {
+      "id": 189,
+      "title": "Rotate Array",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/rotate-array/"
+    },
+    {
+      "id": 560,
+      "title": "Subarray Sum Equals K",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/subarray-sum-equals-k/"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "category": "Fundamental",
+  "level": "Junior",
+  "aliases": [
+    "matris",
+    "ızgara",
+    "iki boyutlu dizi",
+    "tablo",
+    "simulation"
+  ],
+  "complexity": {
+    "time": "O(satır · sütun)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 48,
+      "title": "Rotate Image",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/rotate-image/"
+    },
+    {
+      "id": 54,
+      "title": "Spiral Matrix",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/spiral-matrix/"
+    },
+    {
+      "id": 73,
+      "title": "Set Matrix Zeroes",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/set-matrix-zeroes/"
+    },
+    {
+      "id": 36,
+      "title": "Valid Sudoku",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/valid-sudoku/"
+    },
+    {
+      "id": 289,
+      "title": "Game of Life",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/game-of-life/"
+    }
+  ]
+}

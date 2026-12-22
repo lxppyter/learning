@@ -1,0 +1,47 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "sırt çantası",
+    "çanta problemi",
+    "0/1 knapsack",
+    "DP",
+    "dinamik programlama"
+  ],
+  "complexity": {
+    "time": "O(n · W)",
+    "space": "O(W)"
+  },
+  "practice": [
+    {
+      "id": 416,
+      "title": "Partition Equal Subset Sum",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/partition-equal-subset-sum/"
+    },
+    {
+      "id": 494,
+      "title": "Target Sum",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/target-sum/"
+    },
+    {
+      "id": 1049,
+      "title": "Last Stone Weight II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/last-stone-weight-ii/"
+    },
+    {
+      "id": 474,
+      "title": "Ones and Zeroes",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/ones-and-zeroes/"
+    },
+    {
+      "id": 879,
+      "title": "Profitable Schemes",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/profitable-schemes/"
+    }
+  ]
+}

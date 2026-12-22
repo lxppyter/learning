@@ -1,0 +1,51 @@
+{
+  "category": "Data structure",
+  "level": "Senior",
+  "aliases": [
+    "önek ağacı",
+    "prefix tree",
+    "otomatik tamamlama"
+  ],
+  "complexity": {
+    "time": "Ekleme, arama O(L)",
+    "space": "O(toplam harf)"
+  },
+  "practice": [
+    {
+      "id": 14,
+      "title": "Longest Common Prefix",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/longest-common-prefix/"
+    },
+    {
+      "id": 1455,
+      "title": "Check If a Word Occurs As a Prefix of Any Word in a Sentence",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/check-if-a-word-occurs-as-a-prefix-of-any-word-in-a-sentence/"
+    },
+    {
+      "id": 208,
+      "title": "Implement Trie (Prefix Tree)",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/implement-trie-prefix-tree/"
+    },
+    {
+      "id": 211,
+      "title": "Design Add and Search Words Data Structure",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/design-add-and-search-words-data-structure/"
+    },
+    {
+      "id": 212,
+      "title": "Word Search II",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/word-search-ii/"
+    },
+    {
+      "id": 1032,
+      "title": "Stream of Characters",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/stream-of-characters/"
+    }
+  ]
+}

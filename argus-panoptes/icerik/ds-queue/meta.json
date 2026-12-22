@@ -1,0 +1,52 @@
+{
+  "category": "Data structure",
+  "level": "Junior",
+  "aliases": [
+    "kuyruk",
+    "sıra",
+    "FIFO",
+    "deque"
+  ],
+  "complexity": {
+    "time": "enqueue, dequeue O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 933,
+      "title": "Number of Recent Calls",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/number-of-recent-calls/"
+    },
+    {
+      "id": 225,
+      "title": "Implement Stack using Queues",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/implement-stack-using-queues/"
+    },
+    {
+      "id": 622,
+      "title": "Design Circular Queue",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/design-circular-queue/"
+    },
+    {
+      "id": 649,
+      "title": "Dota2 Senate",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/dota2-senate/"
+    },
+    {
+      "id": 239,
+      "title": "Sliding Window Maximum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sliding-window-maximum/"
+    },
+    {
+      "id": 862,
+      "title": "Shortest Subarray with Sum at Least K",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/shortest-subarray-with-sum-at-least-k/"
+    }
+  ]
+}

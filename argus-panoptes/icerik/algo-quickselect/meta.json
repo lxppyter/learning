@@ -1,0 +1,48 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "k'ıncı eleman",
+    "kth largest",
+    "percentile",
+    "median",
+    "nth element",
+    "üç yollu ayırma"
+  ],
+  "complexity": {
+    "time": "ortalama O(n)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 215,
+      "title": "Kth Largest Element in an Array",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/kth-largest-element-in-an-array/"
+    },
+    {
+      "id": 973,
+      "title": "K Closest Points to Origin",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/k-closest-points-to-origin/"
+    },
+    {
+      "id": 347,
+      "title": "Top K Frequent Elements",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/top-k-frequent-elements/"
+    },
+    {
+      "id": 462,
+      "title": "Minimum Moves to Equal Array Elements II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/minimum-moves-to-equal-array-elements-ii/"
+    },
+    {
+      "id": 324,
+      "title": "Wiggle Sort II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/wiggle-sort-ii/"
+    }
+  ]
+}

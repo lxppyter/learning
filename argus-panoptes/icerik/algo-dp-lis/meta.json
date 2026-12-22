@@ -1,0 +1,41 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "en uzun artan alt dizi",
+    "LIS",
+    "patience sorting",
+    "DP",
+    "dinamik programlama"
+  ],
+  "complexity": {
+    "time": "O(n log n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 300,
+      "title": "Longest Increasing Subsequence",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/longest-increasing-subsequence/"
+    },
+    {
+      "id": 673,
+      "title": "Number of Longest Increasing Subsequence",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/number-of-longest-increasing-subsequence/"
+    },
+    {
+      "id": 368,
+      "title": "Largest Divisible Subset",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/largest-divisible-subset/"
+    },
+    {
+      "id": 354,
+      "title": "Russian Doll Envelopes",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/russian-doll-envelopes/"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "category": "Data structure",
+  "level": "Senior",
+  "aliases": [
+    "B ağacı",
+    "veritabanı index"
+  ],
+  "complexity": {
+    "time": "Arama, ekleme O(log n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 589,
+      "title": "N-ary Tree Preorder Traversal",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/n-ary-tree-preorder-traversal/"
+    },
+    {
+      "id": 590,
+      "title": "N-ary Tree Postorder Traversal",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/n-ary-tree-postorder-traversal/"
+    },
+    {
+      "id": 429,
+      "title": "N-ary Tree Level Order Traversal",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/n-ary-tree-level-order-traversal/"
+    },
+    {
+      "id": 1472,
+      "title": "Design Browser History",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/design-browser-history/"
+    }
+  ]
+}

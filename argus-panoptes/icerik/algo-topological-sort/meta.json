@@ -1,0 +1,38 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "topolojik sıralama",
+    "bağımlılık sırası"
+  ],
+  "complexity": {
+    "time": "O(V + E)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 207,
+      "title": "Course Schedule",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/course-schedule/"
+    },
+    {
+      "id": 210,
+      "title": "Course Schedule II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/course-schedule-ii/"
+    },
+    {
+      "id": 2115,
+      "title": "Find All Possible Recipes from Given Supplies",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/find-all-possible-recipes-from-given-supplies/"
+    },
+    {
+      "id": 1203,
+      "title": "Sort Items by Groups Respecting Dependencies",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sort-items-by-groups-respecting-dependencies/"
+    }
+  ]
+}

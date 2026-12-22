@@ -1,0 +1,47 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "ağaçta dinamik programlama",
+    "dp on trees",
+    "house robber iii",
+    "diameter",
+    "çap"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(yükseklik)"
+  },
+  "practice": [
+    {
+      "id": 543,
+      "title": "Diameter of Binary Tree",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/diameter-of-binary-tree/"
+    },
+    {
+      "id": 337,
+      "title": "House Robber III",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/house-robber-iii/"
+    },
+    {
+      "id": 124,
+      "title": "Binary Tree Maximum Path Sum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/binary-tree-maximum-path-sum/"
+    },
+    {
+      "id": 968,
+      "title": "Binary Tree Cameras",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/binary-tree-cameras/"
+    },
+    {
+      "id": 834,
+      "title": "Sum of Distances in Tree",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/sum-of-distances-in-tree/"
+    }
+  ]
+}

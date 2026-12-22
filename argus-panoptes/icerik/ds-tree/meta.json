@@ -1,0 +1,50 @@
+{
+  "category": "Data structure",
+  "level": "Mid",
+  "aliases": [
+    "ikili arama ağacı",
+    "BST"
+  ],
+  "complexity": {
+    "time": "Dengeliyse O(log n) · en kötü O(n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 700,
+      "title": "Search in a Binary Search Tree",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/search-in-a-binary-search-tree/"
+    },
+    {
+      "id": 938,
+      "title": "Range Sum of BST",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/range-sum-of-bst/"
+    },
+    {
+      "id": 98,
+      "title": "Validate Binary Search Tree",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/validate-binary-search-tree/"
+    },
+    {
+      "id": 230,
+      "title": "Kth Smallest Element in a BST",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/kth-smallest-element-in-a-bst/"
+    },
+    {
+      "id": 99,
+      "title": "Recover Binary Search Tree",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/recover-binary-search-tree/"
+    },
+    {
+      "id": 1569,
+      "title": "Number of Ways to Reorder Array to Get Same BST",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/number-of-ways-to-reorder-array-to-get-same-bst/"
+    }
+  ]
+}

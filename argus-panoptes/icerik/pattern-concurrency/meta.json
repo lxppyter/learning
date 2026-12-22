@@ -1,0 +1,50 @@
+{
+  "category": "Pattern",
+  "level": "Senior",
+  "aliases": [
+    "eşzamanlılık",
+    "thread",
+    "mutex",
+    "lock",
+    "deadlock",
+    "race condition",
+    "producer consumer",
+    "semaphore"
+  ],
+  "complexity": {
+    "time": "değişir",
+    "space": "O(kapasite)"
+  },
+  "practice": [
+    {
+      "id": 1114,
+      "title": "Print in Order",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/print-in-order/"
+    },
+    {
+      "id": 1115,
+      "title": "Print FooBar Alternately",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/print-foobar-alternately/"
+    },
+    {
+      "id": 1116,
+      "title": "Print Zero Even Odd",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/print-zero-even-odd/"
+    },
+    {
+      "id": 1117,
+      "title": "Building H2O",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/building-h2o/"
+    },
+    {
+      "id": 1226,
+      "title": "The Dining Philosophers",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/the-dining-philosophers/"
+    }
+  ]
+}

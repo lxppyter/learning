@@ -1,0 +1,39 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "metin arama",
+    "desen arama",
+    "Knuth Morris Pratt"
+  ],
+  "complexity": {
+    "time": "O(n + m)",
+    "space": "O(m)"
+  },
+  "practice": [
+    {
+      "id": 28,
+      "title": "Find the Index of the First Occurrence in a String",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-the-index-of-the-first-occurrence-in-a-string/"
+    },
+    {
+      "id": 459,
+      "title": "Repeated Substring Pattern",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/repeated-substring-pattern/"
+    },
+    {
+      "id": 1392,
+      "title": "Longest Happy Prefix",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/longest-happy-prefix/"
+    },
+    {
+      "id": 214,
+      "title": "Shortest Palindrome",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/shortest-palindrome/"
+    }
+  ]
+}

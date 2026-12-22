@@ -1,0 +1,47 @@
+{
+  "category": "Fundamental",
+  "level": "Mid",
+  "aliases": [
+    "sayarak sıralama",
+    "radix sort",
+    "bucket sort",
+    "kova sıralama",
+    "comparator"
+  ],
+  "complexity": {
+    "time": "O(n + k)",
+    "space": "O(n + k)"
+  },
+  "practice": [
+    {
+      "id": 1122,
+      "title": "Relative Sort Array",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/relative-sort-array/"
+    },
+    {
+      "id": 75,
+      "title": "Sort Colors",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/sort-colors/"
+    },
+    {
+      "id": 912,
+      "title": "Sort an Array",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/sort-an-array/"
+    },
+    {
+      "id": 451,
+      "title": "Sort Characters By Frequency",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/sort-characters-by-frequency/"
+    },
+    {
+      "id": 179,
+      "title": "Largest Number",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/largest-number/"
+    }
+  ]
+}

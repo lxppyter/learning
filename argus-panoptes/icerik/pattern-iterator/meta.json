@@ -1,0 +1,48 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "yineleyici",
+    "generator",
+    "cursor",
+    "next hasnext",
+    "peeking iterator",
+    "lazy"
+  ],
+  "complexity": {
+    "time": "next: ortalama O(1)",
+    "space": "O(yükseklik)"
+  },
+  "practice": [
+    {
+      "id": 173,
+      "title": "Binary Search Tree Iterator",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/binary-search-tree-iterator/"
+    },
+    {
+      "id": 284,
+      "title": "Peeking Iterator",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/peeking-iterator/"
+    },
+    {
+      "id": 341,
+      "title": "Flatten Nested List Iterator",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/flatten-nested-list-iterator/"
+    },
+    {
+      "id": 900,
+      "title": "RLE Iterator",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/rle-iterator/"
+    },
+    {
+      "id": 1286,
+      "title": "Iterator for Combination",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/iterator-for-combination/"
+    }
+  ]
+}

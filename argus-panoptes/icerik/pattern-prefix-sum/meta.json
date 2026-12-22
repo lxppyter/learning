@@ -1,0 +1,50 @@
+{
+  "category": "Pattern",
+  "level": "Junior",
+  "aliases": [
+    "önek toplamı",
+    "birikimli toplam"
+  ],
+  "complexity": {
+    "time": "Hazırlık O(n), sorgu O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 303,
+      "title": "Range Sum Query - Immutable",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/range-sum-query-immutable/"
+    },
+    {
+      "id": 724,
+      "title": "Find Pivot Index",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-pivot-index/"
+    },
+    {
+      "id": 560,
+      "title": "Subarray Sum Equals K",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/subarray-sum-equals-k/"
+    },
+    {
+      "id": 238,
+      "title": "Product of Array Except Self",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/product-of-array-except-self/"
+    },
+    {
+      "id": 410,
+      "title": "Split Array Largest Sum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/split-array-largest-sum/"
+    },
+    {
+      "id": 363,
+      "title": "Max Sum of Rectangle No Larger Than K",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/max-sum-of-rectangle-no-larger-than-k/"
+    }
+  ]
+}

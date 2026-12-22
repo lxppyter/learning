@@ -1,0 +1,32 @@
+{
+  "category": "Data structure",
+  "level": "Mid",
+  "aliases": [
+    "önbellek",
+    "en son kullanılan"
+  ],
+  "complexity": {
+    "time": "get, put O(1)",
+    "space": "O(kapasite)"
+  },
+  "practice": [
+    {
+      "id": 146,
+      "title": "LRU Cache",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/lru-cache/"
+    },
+    {
+      "id": 1472,
+      "title": "Design Browser History",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/design-browser-history/"
+    },
+    {
+      "id": 460,
+      "title": "LFU Cache",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/lfu-cache/"
+    }
+  ]
+}

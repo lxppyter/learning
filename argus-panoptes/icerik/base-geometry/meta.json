@@ -1,0 +1,49 @@
+{
+  "category": "Fundamental",
+  "level": "Mid",
+  "aliases": [
+    "geometri",
+    "cross product",
+    "vektörel çarpım",
+    "convex hull",
+    "dışbükey zarf",
+    "shoelace",
+    "doğru parçası"
+  ],
+  "complexity": {
+    "time": "hull: O(n log n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 1232,
+      "title": "Check If It Is a Straight Line",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/check-if-it-is-a-straight-line/"
+    },
+    {
+      "id": 836,
+      "title": "Rectangle Overlap",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/rectangle-overlap/"
+    },
+    {
+      "id": 593,
+      "title": "Valid Square",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/valid-square/"
+    },
+    {
+      "id": 149,
+      "title": "Max Points on a Line",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/max-points-on-a-line/"
+    },
+    {
+      "id": 587,
+      "title": "Erect the Fence",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/erect-the-fence/"
+    }
+  ]
+}

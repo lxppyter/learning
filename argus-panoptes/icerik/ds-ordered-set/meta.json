@@ -1,0 +1,43 @@
+{
+  "category": "Data structure",
+  "level": "Mid",
+  "aliases": [
+    "sıralı küme",
+    "treemap",
+    "treeset",
+    "btreemap",
+    "sorted set",
+    "floor",
+    "ceiling"
+  ],
+  "complexity": {
+    "time": "O(log n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 729,
+      "title": "My Calendar I",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/my-calendar-i/"
+    },
+    {
+      "id": 981,
+      "title": "Time Based Key-Value Store",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/time-based-key-value-store/"
+    },
+    {
+      "id": 220,
+      "title": "Contains Duplicate III",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/contains-duplicate-iii/"
+    },
+    {
+      "id": 352,
+      "title": "Data Stream as Disjoint Intervals",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/data-stream-as-disjoint-intervals/"
+    }
+  ]
+}

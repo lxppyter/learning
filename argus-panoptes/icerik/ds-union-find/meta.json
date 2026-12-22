@@ -1,0 +1,52 @@
+{
+  "category": "Data structure",
+  "level": "Senior",
+  "aliases": [
+    "disjoint set",
+    "DSU",
+    "ayrık kümeler",
+    "birleştir bul"
+  ],
+  "complexity": {
+    "time": "find, union neredeyse O(1)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 1971,
+      "title": "Find if Path Exists in Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-if-path-exists-in-graph/"
+    },
+    {
+      "id": 1791,
+      "title": "Find Center of Star Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-center-of-star-graph/"
+    },
+    {
+      "id": 547,
+      "title": "Number of Provinces",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/number-of-provinces/"
+    },
+    {
+      "id": 721,
+      "title": "Accounts Merge",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/accounts-merge/"
+    },
+    {
+      "id": 128,
+      "title": "Longest Consecutive Sequence",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/longest-consecutive-sequence/"
+    },
+    {
+      "id": 924,
+      "title": "Minimize Malware Spread",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimize-malware-spread/"
+    }
+  ]
+}

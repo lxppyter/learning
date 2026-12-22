@@ -1,0 +1,51 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "hızlı yavaş işaretçi",
+    "tavşan ve kaplumbağa",
+    "döngü bulma"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 141,
+      "title": "Linked List Cycle",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/linked-list-cycle/"
+    },
+    {
+      "id": 876,
+      "title": "Middle of the Linked List",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/middle-of-the-linked-list/"
+    },
+    {
+      "id": 142,
+      "title": "Linked List Cycle II",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/linked-list-cycle-ii/"
+    },
+    {
+      "id": 287,
+      "title": "Find the Duplicate Number",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/find-the-duplicate-number/"
+    },
+    {
+      "id": 25,
+      "title": "Reverse Nodes in k-Group",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/reverse-nodes-in-k-group/"
+    },
+    {
+      "id": 41,
+      "title": "First Missing Positive",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/first-missing-positive/"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "category": "Data structure",
+  "level": "Senior",
+  "aliases": [
+    "atlamalı liste"
+  ],
+  "complexity": {
+    "time": "Ortalama O(log n)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 706,
+      "title": "Design HashMap",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/design-hashmap/"
+    },
+    {
+      "id": 705,
+      "title": "Design HashSet",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/design-hashset/"
+    },
+    {
+      "id": 1206,
+      "title": "Design Skiplist",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/design-skiplist/"
+    },
+    {
+      "id": 707,
+      "title": "Design Linked List",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/design-linked-list/"
+    },
+    {
+      "id": 146,
+      "title": "LRU Cache",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/lru-cache/"
+    },
+    {
+      "id": 460,
+      "title": "LFU Cache",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/lfu-cache/"
+    }
+  ]
+}

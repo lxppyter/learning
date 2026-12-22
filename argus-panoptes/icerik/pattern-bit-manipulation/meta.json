@@ -1,0 +1,39 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "bit işlemleri",
+    "XOR",
+    "maske"
+  ],
+  "complexity": {
+    "time": "İşlem başına O(1)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 136,
+      "title": "Single Number",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/single-number/"
+    },
+    {
+      "id": 191,
+      "title": "Number of 1 Bits",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/number-of-1-bits/"
+    },
+    {
+      "id": 268,
+      "title": "Missing Number",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/missing-number/"
+    },
+    {
+      "id": 260,
+      "title": "Single Number III",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/single-number-iii/"
+    }
+  ]
+}

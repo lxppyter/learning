@@ -1,0 +1,46 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "aralık dinamik programlama",
+    "burst balloons",
+    "matrix chain",
+    "palindromic subsequence"
+  ],
+  "complexity": {
+    "time": "O(n³)",
+    "space": "O(n²)"
+  },
+  "practice": [
+    {
+      "id": 516,
+      "title": "Longest Palindromic Subsequence",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/longest-palindromic-subsequence/"
+    },
+    {
+      "id": 1039,
+      "title": "Minimum Score Triangulation of Polygon",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/minimum-score-triangulation-of-polygon/"
+    },
+    {
+      "id": 877,
+      "title": "Stone Game",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/stone-game/"
+    },
+    {
+      "id": 1547,
+      "title": "Minimum Cost to Cut a Stick",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/minimum-cost-to-cut-a-stick/"
+    },
+    {
+      "id": 312,
+      "title": "Burst Balloons",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/burst-balloons/"
+    }
+  ]
+}

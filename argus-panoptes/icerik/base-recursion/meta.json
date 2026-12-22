@@ -1,0 +1,46 @@
+{
+  "category": "Fundamental",
+  "level": "Junior",
+  "aliases": [
+    "özyineleme",
+    "yinelemeli",
+    "call stack",
+    "base case"
+  ],
+  "complexity": {
+    "time": "çağrı sayısı · iş",
+    "space": "O(derinlik)"
+  },
+  "practice": [
+    {
+      "id": 509,
+      "title": "Fibonacci Number",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/fibonacci-number/"
+    },
+    {
+      "id": 206,
+      "title": "Reverse Linked List",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/reverse-linked-list/"
+    },
+    {
+      "id": 50,
+      "title": "Pow(x, n)",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/powx-n/"
+    },
+    {
+      "id": 394,
+      "title": "Decode String",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/decode-string/"
+    },
+    {
+      "id": 779,
+      "title": "K-th Symbol in Grammar",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/k-th-symbol-in-grammar/"
+    }
+  ]
+}

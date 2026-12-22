@@ -1,0 +1,51 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "en küçük kapsayan ağaç",
+    "minimum spanning tree",
+    "MST"
+  ],
+  "complexity": {
+    "time": "O(E log V)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 1971,
+      "title": "Find if Path Exists in Graph",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/find-if-path-exists-in-graph/"
+    },
+    {
+      "id": 1128,
+      "title": "Number of Equivalent Domino Pairs",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/number-of-equivalent-domino-pairs/"
+    },
+    {
+      "id": 1584,
+      "title": "Min Cost to Connect All Points",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/min-cost-to-connect-all-points/"
+    },
+    {
+      "id": 1319,
+      "title": "Number of Operations to Make Network Connected",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/number-of-operations-to-make-network-connected/"
+    },
+    {
+      "id": 1192,
+      "title": "Critical Connections in a Network",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/critical-connections-in-a-network/"
+    },
+    {
+      "id": 1579,
+      "title": "Remove Max Number of Edges to Keep Graph Fully Traversable",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/remove-max-number-of-edges-to-keep-graph-fully-traversable/"
+    }
+  ]
+}

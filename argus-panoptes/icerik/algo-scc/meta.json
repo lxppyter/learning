@@ -1,0 +1,40 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "güçlü bağlı bileşenler",
+    "scc",
+    "kosaraju",
+    "tarjan"
+  ],
+  "complexity": {
+    "time": "O(V + E)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 1557,
+      "title": "Minimum Number of Vertices to Reach All Nodes",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/minimum-number-of-vertices-to-reach-all-nodes/"
+    },
+    {
+      "id": 802,
+      "title": "Find Eventual Safe States",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/find-eventual-safe-states/"
+    },
+    {
+      "id": 2360,
+      "title": "Longest Cycle in a Graph",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/longest-cycle-in-a-graph/"
+    },
+    {
+      "id": 2127,
+      "title": "Maximum Employees to Be Invited to a Meeting",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/maximum-employees-to-be-invited-to-a-meeting/"
+    }
+  ]
+}

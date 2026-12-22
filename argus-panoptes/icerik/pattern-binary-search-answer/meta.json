@@ -1,0 +1,37 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "cevapta ikili arama"
+  ],
+  "complexity": {
+    "time": "O(n log R)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 69,
+      "title": "Sqrt(x)",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/sqrtx/"
+    },
+    {
+      "id": 875,
+      "title": "Koko Eating Bananas",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/koko-eating-bananas/"
+    },
+    {
+      "id": 1011,
+      "title": "Capacity To Ship Packages Within D Days",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/capacity-to-ship-packages-within-d-days/"
+    },
+    {
+      "id": 410,
+      "title": "Split Array Largest Sum",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/split-array-largest-sum/"
+    }
+  ]
+}

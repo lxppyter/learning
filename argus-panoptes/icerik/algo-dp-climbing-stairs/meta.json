@@ -1,0 +1,52 @@
+{
+  "category": "Algorithm",
+  "level": "Mid",
+  "aliases": [
+    "dinamik programlama",
+    "DP",
+    "memoization",
+    "merdiven"
+  ],
+  "complexity": {
+    "time": "O(n)",
+    "space": "O(1)"
+  },
+  "practice": [
+    {
+      "id": 70,
+      "title": "Climbing Stairs",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/climbing-stairs/"
+    },
+    {
+      "id": 746,
+      "title": "Min Cost Climbing Stairs",
+      "difficulty": "Easy",
+      "url": "https://leetcode.com/problems/min-cost-climbing-stairs/"
+    },
+    {
+      "id": 198,
+      "title": "House Robber",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/house-robber/"
+    },
+    {
+      "id": 91,
+      "title": "Decode Ways",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/decode-ways/"
+    },
+    {
+      "id": 32,
+      "title": "Longest Valid Parentheses",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/longest-valid-parentheses/"
+    },
+    {
+      "id": 72,
+      "title": "Edit Distance",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/edit-distance/"
+    }
+  ]
+}

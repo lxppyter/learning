@@ -1,0 +1,41 @@
+{
+  "category": "Pattern",
+  "level": "Mid",
+  "aliases": [
+    "geri izleme",
+    "geri alma",
+    "alt kümeler",
+    "permütasyon",
+    "N vezir"
+  ],
+  "complexity": {
+    "time": "O(2ⁿ) ya da O(n!)",
+    "space": "O(n)"
+  },
+  "practice": [
+    {
+      "id": 78,
+      "title": "Subsets",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/subsets/"
+    },
+    {
+      "id": 46,
+      "title": "Permutations",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/permutations/"
+    },
+    {
+      "id": 39,
+      "title": "Combination Sum",
+      "difficulty": "Medium",
+      "url": "https://leetcode.com/problems/combination-sum/"
+    },
+    {
+      "id": 51,
+      "title": "N-Queens",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/n-queens/"
+    }
+  ]
+}

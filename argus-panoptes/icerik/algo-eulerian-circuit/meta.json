@@ -1,0 +1,35 @@
+{
+  "category": "Algorithm",
+  "level": "Senior",
+  "aliases": [
+    "euler yolu",
+    "eulerian path",
+    "hierholzer",
+    "königsberg",
+    "itinerary"
+  ],
+  "complexity": {
+    "time": "O(V + E)",
+    "space": "O(V + E)"
+  },
+  "practice": [
+    {
+      "id": 332,
+      "title": "Reconstruct Itinerary",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/reconstruct-itinerary/"
+    },
+    {
+      "id": 753,
+      "title": "Cracking the Safe",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/cracking-the-safe/"
+    },
+    {
+      "id": 2097,
+      "title": "Valid Arrangement of Pairs",
+      "difficulty": "Hard",
+      "url": "https://leetcode.com/problems/valid-arrangement-of-pairs/"
+    }
+  ]
+}
