@@ -1,0 +1,171 @@
+export const metadata = {
+  title: "9.2 SLI, SLO ve SLA",
+  description: "Güvenilirliği ölçülebilir yapmak: kullanıcının yaşadığını ölçen göstergeler (SLI), bu göstergeler için iç hedefler (SLO) ve müşteriye verilen sözleşmeli sözler (SLA); ortalama yerine persentil, istek tabanlı ve zaman tabanlı ölçüm, nereden ölçüleceği, kayan pencereler ve hedefleri az ama anlamlı tutmak.",
+};
+
+<Baslik
+  ders="sli-slo-sla"
+  lead="'Sistem iyi çalışıyor mu?' sorusunun cevabı çoğu zaman bir histir: panolar yeşil, kimse şikâyet etmiyor. Ama hisle error budget tutulamaz, ekipler arasında anlaşma yapılamaz ve bir müşteriye söz verilemez. Bu ders, güvenilirliği üç katmanlı bir dile çeviriyor: neyi ölçtüğümüz, neyi hedeflediğimiz ve neyi söz verdiğimiz."
+/>
+
+<Senaryo>
+Fincan'ın altyapı panosunda her şey yeşildi: sunucuların işlemci kullanımı %40, bellek %60, hata oranı %0,2 ve ortalama cevap süresi 180 ms. Aynı hafta destek ekibine yüzlerce şikâyet geldi: "Sipariş onay sayfası açılmıyor."
+
+İnceleme şunu gösterdi: siparişlerin %3'ü 8 saniyeden uzun sürüyor ve kullanıcılar beklemeden uygulamayı kapatıyordu. Ortalama 180 ms'ydi, çünkü isteklerin çoğu çok hızlıydı. Hata oranı düşüktü, çünkü yavaş istekler sonunda başarıyla tamamlanıyordu; yalnızca kullanıcı artık orada değildi. Ölçülen şeyler doğruydu ama kullanıcının yaşadığı şey ölçülmüyordu.
+</Senaryo>
+
+## Üç kavram
+
+- **SLI** (service level indicator, hizmet düzeyi göstergesi): kullanıcının yaşadığı bir şeyin **ölçümü**. Genellikle bir oran olarak ifade edilir: "iyi olaylar / bütün olaylar".
+- **SLO** (service level objective, hizmet düzeyi hedefi): bir SLI için **iç hedef**. "30 günlük pencerede, sipariş isteklerinin %99,9'u 1 saniyenin altında başarıyla tamamlanır." Error budget buradan çıkar ([9.1](/ileri-seviye/error-budget/)).
+- **SLA** (service level agreement, hizmet düzeyi anlaşması): bir müşteriye verilen, **sonucu olan** söz. "Aylık erişilebilirlik %99,5'in altına düşerse, ücretin %10'unu iade ederiz." SLA bir iş ve hukuk belgesidir.
+
+Sıra önemlidir: önce ölçülür (SLI), sonra hedeflenir (SLO), en son ve en temkinli şekilde söz verilir (SLA). SLA her zaman SLO'dan **gevşektir**; SLO'yu kaçırmak bir iç alarmdır, SLA'yı kaçırmak para ve güven kaybıdır. Aradaki pay, iç hedefin kaçırıldığını görüp müşteriye yansımadan önce düzeltme zamanı kazandırır.
+
+## İyi bir SLI
+
+İyi bir SLI kullanıcının gözünden bakar. Sık kullanılan türler:
+
+| Hizmet türü | SLI | Örnek |
+|---|---|---|
+| İstek ve cevap (API, web) | Erişilebilirlik | Başarılı istekler / bütün istekler |
+| İstek ve cevap | Gecikme | 1 saniyenin altında tamamlanan istekler / bütün istekler |
+| Veri hattı (toplu işler) | Tazelik | Son 1 saatte güncellenmiş kayıtlar / bütün kayıtlar |
+| Veri hattı | Doğruluk | Doğru çıktı üreten işlemler / bütün işlemler |
+| Depolama | Dayanıklılık | Okunabilen nesneler / yazılmış bütün nesneler |
+
+Gecikmenin bile "iyi olay oranı" şeklinde yazıldığına dikkat et: "ortalama 180 ms" yerine "isteklerin yüzde kaçı 1 saniyenin altında". Bu biçim, senaryodaki yavaş kuyruğu doğrudan görür.
+
+### Ortalama değil persentil
+
+Ortalama, kullanıcıların çoğunun hızlı, bir kısmının çok yavaş olduğu durumu gizler ([1.3](/temeller/gecikme-ve-throughput/)). **Persentiller** kullanılır:
+
+<Hesap title="Ortalama neyi gizliyor?">
+1. 1.000 istek: 970'i **100 ms**, 30'u **8.000 ms**.
+2. Ortalama: (970 × 100 + 30 × 8.000) / 1.000 = (97.000 + 240.000) / 1.000 = **337 ms**. "Fena değil" gibi görünür.
+3. p50 (medyan): **100 ms**. p95: **100 ms**. p99: **8.000 ms**.
+4. Yalnızca p99 sorunu gösterir: 100 kullanıcıdan 1'i (hatta 3'ü) 8 saniye bekliyor.
+5. Bir sayfa açılırken arkada 20 istek yapılıyorsa, her biri %1 ihtimalle yavaşsa, sayfanın **en az bir yavaş istek içerme** olasılığı 1 − 0,99²⁰ ≈ **%18**. Kuyruk gecikmesi, birleşen isteklerde hızla çoğalır.
+</Hesap>
+
+### Nereden ölçülür?
+
+- **Sunucu tarafında:** kolay ve güvenilirdir, ama sunucuya hiç ulaşmayan istekleri (DNS, load balancer, ağ arızaları) göremez.
+- **Load balancer'da:** daha kapsayıcıdır; sunucular çöktüğünde dönen hataları da görür ([3.2](/buyume/load-balancer/)).
+- **İstemcide:** kullanıcının gerçekten yaşadığını ölçer ama gürültülüdür (kullanıcının kendi ağı, eski cihazlar) ve gecikmeli gelir.
+- **Sentetik yoklamalar:** dışarıdan düzenli aralıklarla gerçek akışları deneyen botlar. Trafik azken bile çalışır.
+
+Çoğu zaman bir ana SLI load balancer'dan ölçülür, istemci ölçümleri ve sentetik yoklamalar onu doğrulamak için kullanılır.
+
+## SLO'yu yazmak
+
+İyi bir SLO şu parçaları içerir: **hangi SLI**, **hangi eşik**, **hangi pencere**, **hangi istekler**.
+
+```
+Sipariş API'si:
+  Erişilebilirlik:  30 günlük kayan pencerede, POST /siparisler isteklerinin
+                    %99,95'i 5xx olmadan cevaplanır.
+  Gecikme:          30 günlük kayan pencerede, aynı isteklerin %99'u
+                    1.000 ms'nin altında, %90'ı 300 ms'nin altında tamamlanır.
+  Kapsam dışı:      4xx cevaplar (kullanıcı hatası), iç sağlık kontrolleri.
+```
+
+- **Kayan pencere** (son 30 gün) ile **takvim penceresi** (bu ay) farklı davranır. Kayan pencerede bütçe sürekli yavaş yavaş geri gelir; takvim penceresinde ayın başında birden sıfırlanır. Güvenilirlik kararları için kayan pencere, müşteri raporları ve SLA için takvim penceresi yaygındır.
+- **İstek tabanlı** ölçüm ("isteklerin %99,95'i") yoğun saatlerdeki arızaya daha çok ağırlık verir; **zaman tabanlı** ölçüm ("dakikaların %99,95'inde sistem çalışıyordu") gece yarısı bir dakikalık kesintiyi öğle saatindekiyle eşit sayar. İstek tabanlı, kullanıcının yaşadığına daha yakındır.
+- **Az ve anlamlı:** bir hizmet için 2-4 SLO yeter. Her metriğe hedef koymak, hiçbirinin ciddiye alınmamasına yol açar.
+
+<Diyagram
+  baslik="Ölçümden söze"
+  ipucu="her katman bir öncekinden gevşek"
+  kutular={[
+    { id: "olay", ad: "İstekler", alt: "load balancer kaydı", tur: "istemci", x: 0, y: 1 },
+    { id: "sli", ad: "SLI", alt: "iyi / bütün", tur: "veri", x: 1, y: 1 },
+    { id: "slo", ad: "SLO", alt: "iç hedef: %99,95", tur: "sunucu", x: 2, y: 1 },
+    { id: "sla", ad: "SLA", alt: "söz: %99,5", tur: "dis", x: 3, y: 1 },
+    { id: "but", ad: "Error budget", alt: "%0,05", tur: "cache", x: 2, y: 2.3 },
+  ]}
+  oklar={[
+    { den: "olay", e: "sli" },
+    { den: "sli", e: "slo" },
+    { den: "slo", e: "sla" },
+    { den: "slo", e: "but" },
+  ]}
+  vurgu={["slo"]}
+  aciklama="İsteklerin kayıtlarından iyi olayların oranı (SLI) hesaplanır. Bu oran için konan iç hedef (SLO) error budget'ı belirler. Müşteriye verilen söz (SLA), iç hedeften daha gevşektir; böylece iç hedef kaçırıldığında müşteriye yansımadan düzeltme zamanı kalır."
+/>
+
+## SLA ile yaşamak
+
+- **SLA, SLO'dan gevşek olmalı.** İç hedef %99,95, söz %99,5. İç hedefi her kaçırdığında müşteriye para ödüyorsan, iç hedefin anlamı kalmaz.
+- **Sonuçlar ölçülebilir olmalı:** müşteri ile aynı ölçümü kullanmak, iki tarafın farklı sayılarla tartışmasını önler.
+- **Bağımlılıkların SLA'ları:** Fincan'ın ödeme kuruluşunun SLA'sı %99,9 ise, Fincan ödeme adımı için bundan güçlü bir söz veremez ([9.1](/ileri-seviye/error-budget/)).
+- **İç hizmetler arasında da SLO:** bir ekibin başka bir ekibin hizmetine bağımlılığı, onun SLO'suna göre tasarlanır. Bağımlı olunan hizmetin SLO'su yoksa, en kötüsü varsayılır.
+
+<Takas title="SLI'yı nereden ölçmeli?">
+| | Sunucu | Load balancer | İstemci | Sentetik yoklama |
+|---|---|---|---|---|
+| Kapsam | Yalnızca ulaşan istekler | Sunucu çöküşlerini de görür | Kullanıcının bütün deneyimi | Seçilen akışlar |
+| Gürültü | Az | Az | Çok (kullanıcının ağı, cihazı) | Az |
+| Gecikme | Anlık | Anlık | Dakikalar | Yoklama aralığı kadar |
+| Trafik azken | Az veri | Az veri | Az veri | Sürekli çalışır |
+| Uygun kullanım | Hata ayıklama | Ana SLI | Doğrulama, ön yüz | Düşük trafikli akışlar, uyarı |
+</Takas>
+
+<Zihin title="otobüs şirketi">
+Bir otobüs şirketi her seferin kalkış ve varış saatini kaydeder (SLI: zamanında varan seferler / bütün seferler). İç hedefi, seferlerin %98'inin 10 dakikadan az gecikmesidir (SLO). Yolculara ise bilette "seferlerin %90'ından fazlası zamanında olmazsa bilet ücretinin bir kısmı iade edilir" diye yazar (SLA).
+
+Şirket ortalama gecikmeye bakmaz; "ortalama 4 dakika" demek, bir yolcunun 2 saat beklemesini gizler. Bunun yerine "seferlerin yüzde kaçı 10 dakikadan az gecikti" diye sorar. İç hedef bilette yazandan sıkıdır; bir ay %96'da kalırsa şirket alarm verir ama henüz kimseye para ödemez.
+</Zihin>
+
+<Tuzak>
+**Kaynak kullanımını SLI saymak.** İşlemci ve bellek kullanımı kullanıcının deneyimini doğrudan göstermez; panolar yeşilken kullanıcılar mağdur olabilir. SLI, kullanıcının gördüğü bir olayı ölçmeli.
+
+**Ortalama gecikmeyi hedeflemek.** Ortalama kuyruğu gizler. Persentil ya da "eşiğin altında kalan isteklerin oranı" kullan.
+
+**SLA'yı SLO ile aynı yapmak.** İç hedefi kaçırdığın her ay müşteriye ödeme yaparsın ve düzeltme payın kalmaz.
+
+**Her metriğe SLO koymak.** Onlarca hedef, hiçbirinin ciddiye alınmamasına yol açar. Hizmet başına birkaç anlamlı hedef seç.
+
+**Yalnızca sunucu tarafında ölçmek.** Sunucuya hiç ulaşmayan istekler görünmez; en kötü kesintilerde ölçüm sessiz kalabilir.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki Fincan için sipariş akışının SLI'larını nasıl tanımlarsın?">
+Load balancer kayıtlarından iki SLI tanımlarım. Erişilebilirlik: sipariş isteklerinden 5xx ile dönmeyenlerin oranı. Gecikme: sipariş isteklerinden 1 saniyenin altında tamamlananların oranı; ayrıca 300 ms'nin altında kalanların oranı. Kullanıcı hatalarını (4xx) ve iç sağlık kontrollerini kapsam dışı bırakırım. Bunları istemci tarafındaki sayfa açılma ölçümleri ve sipariş akışını dakikada bir deneyen sentetik bir yoklamayla doğrularım. Böylece senaryodaki %3'lük yavaş kuyruk doğrudan görünür.
+</KendiniSina>
+
+<KendiniSina soru="Neden SLA, SLO'dan daha gevşek olmalı?">
+SLO iç bir alarm hedefidir; kaçırıldığında ekip önceliklerini değiştirir. SLA ise müşteriye para ve güven kaybettiren bir sözdür. İkisi aynı olursa, iç hedef her kaçırıldığında müşteriye ödeme yapılır ve sorunu müşteriye yansımadan düzeltecek pay kalmaz. Aradaki fark, ekibe iç hedefin kaçırıldığını görüp düzeltme zamanı verir.
+</KendiniSina>
+
+<KendiniSina soru="Gece trafiğin çok az olduğu saatlerde 20 dakikalık bir kesinti yaşandı ama istek tabanlı SLO neredeyse hiç etkilenmedi. Bu bir sorun mu?">
+İstek tabanlı ölçüm, etkilenen kullanıcı sayısını doğru yansıtır; gece az kişi etkilendiyse bütçeden az harcanması tutarlıdır. Ama düşük trafikte ölçümler istatistiksel olarak zayıftır ve kesinti fark edilmeyebilir. Bu yüzden gece de sürekli çalışan sentetik yoklamalar eklerim; kesintiyi hızlı tespit etmek için alarmları yalnızca istek oranına değil, yoklamaların başarısına da bağlarım. Ayrıca bazı müşteriler için zaman tabanlı bir SLA tanımlanmışsa, o ölçümü de ayrıca izlerim.
+</KendiniSina>
+
+<Ozet>
+- **SLI** kullanıcının yaşadığını ölçer: genellikle "iyi olaylar / bütün olaylar".
+- **SLO** bir SLI için iç hedeftir ve error budget'ı belirler; **SLA** müşteriye verilen, sonucu olan sözdür ve SLO'dan **gevşektir**.
+- Gecikme için **ortalama değil persentil** ya da eşik altı oranı kullanılır; kuyruk gecikmesi birleşen isteklerde çoğalır.
+- Ölçüm noktası önemlidir: **load balancer** ana SLI için, istemci ve **sentetik yoklamalar** doğrulama için.
+- SLO'da SLI, eşik, pencere ve kapsam açıkça yazılır; **kayan pencere** ve **istek tabanlı** ölçüm yaygındır.
+- Hizmet başına **az ve anlamlı** hedef.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"SLI, SLO ve SLA arasındaki fark nedir?"**
+
+"SLI, hizmetin kullanıcı açısından ne kadar iyi çalıştığını gösteren bir ölçümdür; örneğin başarılı isteklerin oranı. SLO, bu ölçüm için ekibin kendine koyduğu hedeftir; örneğin ayda isteklerin %99,9'unun başarılı olması. SLA ise müşteriye verilen ve tutulmazsa iade gibi sonuçları olan sözdür; genellikle SLO'dan daha gevşek seçilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Gecikme hedefi koyarken neden ortalama kullanmamalıyız?"**
+
+"Ortalama, isteklerin çoğu hızlıyken küçük bir kısmının çok yavaş olduğu durumu gizler. Örneğin isteklerin %97'si 100 ms, %3'ü 8 saniye sürerse ortalama 337 ms olur ve sorun görünmez. Persentiller ya da 'isteklerin yüzde kaçı bir eşiğin altında tamamlandı' biçiminde bir hedef kullanırız. Ayrıca bir sayfa onlarca arka plan isteğinden oluşuyorsa, her birinin küçük kuyruk gecikmesi sayfanın yavaş olma olasılığını hızla büyütür; bu yüzden p99 gibi yüksek persentiller önemlidir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yeni bir hizmet için SLO'ları nasıl belirlersin?"**
+
+"Kullanıcıların hizmetle yaptığı kritik akışları listeler, her biri için kullanıcının neyi fark edeceğini sorarım: cevap gelmemesi, yavaşlık, eski veri. Bunları iyi olay oranı biçiminde SLI'lara çeviririm ve ana ölçüm noktası olarak load balancer'ı, doğrulama için istemci ölçümleri ve sentetik yoklamaları seçerim. Hedefleri tahminle değil, birkaç haftalık gerçek ölçümden ve iş ekibiyle konuştuğum arıza bedelinden çıkarırım; kritik bağımlılıkların hedeflerini üst sınır olarak alırım. Hedefleri az tutar, kayan pencereyle izler, error budget politikasını ve alarmları bu SLO'lara bağlarım. Müşteriye verilecek SLA'yı SLO'dan belirgin şekilde gevşek seçer, ölçümü müşteriyle aynı tanıma dayandırırım. Birkaç ay sonra hedefleri kullanıcı şikâyetleri ve bütçe tüketimiyle karşılaştırıp ayarlarım."
+</Mulakat>
+
+<Gezinti ders="sli-slo-sla" />

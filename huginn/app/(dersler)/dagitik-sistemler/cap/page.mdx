@@ -1,0 +1,178 @@
+export const metadata = {
+  title: "8.1 CAP",
+  description: "Ağ bölündüğünde tutarlılık ile erişilebilirlik arasında seçim yapmak zorunda olmak: CAP'in tam olarak ne söylediği ve ne söylemediği, CP ve AP sistemlerin davranışı, bölünme olmadığında bile süren gecikme ve tutarlılık takası (PACELC) ve bu kararın tek tek işlemler için verilmesi.",
+};
+
+<Baslik
+  ders="cap"
+  lead="Dağıtık sistemler hakkında en çok alıntılanan ve en çok yanlış anlaşılan cümle şudur: 'tutarlılık, erişilebilirlik ve bölünme toleransından yalnızca ikisini seçebilirsin.' Bu ders o cümlenin gerçekte neyi anlattığını, neden 'üçten ikisini seç' diye okumanın yanıltıcı olduğunu ve günlük tasarım kararlarında bize ne kazandırdığını anlatıyor."
+/>
+
+<Senaryo>
+Fincan iki bölgede çalışıyor: İstanbul ve Frankfurt. Her bölgede siparişlerin ve kahveci stoklarının bir kopyası var; kopyalar birbirine sürekli güncelleme gönderiyor ([4.3](/veri-katmani/replikasyon/)).
+
+Bir öğleden sonra iki bölge arasındaki bağlantı 12 dakika boyunca koptu. İki bölge de çalışıyordu; yalnızca birbirlerine ulaşamıyorlardı. Moda Kahve Evi'nin "bugünün son 3 kruvasanı" kampanyası ise tam o sırada başladı.
+
+Mühendisler sonradan tartıştı. Biri "bağlantı yokken sipariş almayı durdurmalıydık, şimdi 3 kruvasan için 7 sipariş var" dedi. Diğeri "durdursaydık 12 dakika boyunca binlerce müşteri hiç sipariş veremeyecekti" dedi. İkisi de haklıydı; CAP tam olarak bu tartışmanın adıdır.
+</Senaryo>
+
+## Üç harf
+
+- **C (Consistency, tutarlılık):** her okuma, en son tamamlanmış yazmayı görür; sistem sanki tek bir kopya varmış gibi davranır. Buradaki tutarlılık, ACID'deki tutarlılık değildir ([4.1](/veri-katmani/acid-ve-izolasyon/)); "doğrusallaştırılabilirlik" (linearizability) denen güçlü bir garantidir ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)).
+- **A (Availability, erişilebilirlik):** çökmemiş her düğüme gelen her istek, bir hata değil, **anlamlı bir cevap** alır. Bekletmek ya da "şu an yapamıyorum" demek erişilebilirliği bozar.
+- **P (Partition tolerance, bölünme toleransı):** düğümler arasındaki mesajlar kaybolsa ya da gecikse bile sistem çalışmaya devam eder.
+
+## Teoremin asıl söylediği
+
+"Üçünden ikisini seç" ifadesi, sanki üç eşit seçenek varmış gibi okunur. Oysa **P bir seçim değildir**. Birden fazla makineye yayılmış her sistemde ağ er ya da geç bölünür: kablo kopar, bir ağ cihazı çöker, bir yapılandırma hatası iki veri merkezini birbirinden ayırır ([1.6](/temeller/erisilebilirlik-ve-spof/)). Bölünmeyi "seçmemek" mümkün değildir; bölünme olur.
+
+Teoremin doğru okunuşu şudur:
+
+> **Ağ bölündüğünde**, sistem ya tutarlılıktan ya da erişilebilirlikten vazgeçmek zorundadır.
+
+<Diyagram
+  baslik="Bölünme anında iki seçenek"
+  ipucu="bağlantı koptu, iki taraf da istek alıyor"
+  kutular={[
+    { id: "k1", ad: "İstanbul müşterisi", tur: "istemci", x: 0, y: 0 },
+    { id: "ist", ad: "İstanbul kopyası", alt: "stok: 3", tur: "veri", x: 1, y: 0 },
+    { id: "fra", ad: "Frankfurt kopyası", alt: "stok: 3", tur: "veri", x: 2, y: 0 },
+    { id: "k2", ad: "Frankfurt müşterisi", tur: "istemci", x: 3, y: 0 },
+    { id: "cp", ad: "CP davranışı", alt: "bekle ya da reddet", tur: "sunucu", x: 1, y: 1.4 },
+    { id: "ap", ad: "AP davranışı", alt: "cevap ver, sonra uzlaş", tur: "sunucu", x: 2, y: 1.4 },
+  ]}
+  oklar={[
+    { den: "k1", e: "ist" },
+    { den: "ist", e: "fra", etiket: "kopuk", kesikli: true, cift: true },
+    { den: "k2", e: "fra" },
+    { den: "ist", e: "cp", kesikli: true },
+    { den: "fra", e: "ap", kesikli: true },
+  ]}
+  vurgu={["ist", "fra"]}
+  aciklama="İki kopya birbirine ulaşamıyor ama ikisine de sipariş geliyor. CP bir sistem, diğer kopyayla anlaşamadığı için siparişi bekletir ya da reddeder; veri tutarlı kalır ama müşteri cevap alamaz. AP bir sistem, siparişi kendi kopyasına göre kabul eder; müşteri cevap alır ama iki kopya birbirinden farklılaşır ve bağlantı dönünce uzlaştırılması gerekir."
+/>
+
+Senaryodaki iki seçenek:
+
+- **CP (tutarlılık önce):** İstanbul kopyası Frankfurt'a ulaşamıyorsa siparişi kabul etmez. Kruvasan iki kez satılmaz; ama bölünme boyunca bölgelerden biri, ya da ikisi birden, sipariş alamaz.
+- **AP (erişilebilirlik önce):** her kopya kendi bildiğine göre sipariş alır. Herkes cevap alır; ama İstanbul 3 kruvasan sattı, Frankfurt 4 sattı ve bağlantı geri geldiğinde 3 kruvasana 7 sipariş vardır. Fazla siparişler bir şekilde **uzlaştırılmalıdır**: iptal, özür, yerine başka ürün.
+
+Hangisi doğru? Bu bir mühendislik sorusu değil, bir **ürün** sorusudur: bu veride yanlış bir cevap mı daha pahalı, yoksa hiç cevap vermemek mi?
+
+## CP ve AP sistemler pratikte
+
+**CP sistemler** bir **çoğunluk** (quorum) üzerinden çalışır: bir yazma, düğümlerin yarısından fazlası kabul etmeden tamamlanmaz ([8.7](/dagitik-sistemler/raft/)). Bölünmede çoğunluğun bulunduğu taraf çalışmaya devam eder; azınlıktaki taraf yazma kabul etmez. Yapılandırma servisleri, kilit servisleri, banka hesap bakiyeleri, stok sayaçları bu tarafta durur ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+
+**AP sistemler** her düğümün kendi başına yazma kabul etmesine izin verir ve farklılaşan kopyaları sonradan birleştirir ([8.5](/dagitik-sistemler/dynamo/)). Alışveriş sepetleri, beğeni sayıları, sosyal akışlar, oturum bilgileri bu tarafta durur: kısa süreli farklılık kabul edilebilir, hiç cevap vermemek kabul edilemez.
+
+<Hesap title="Bölünme ne sıklıkla olur ve ne kadar sürer?">
+1. Büyük bulut sağlayıcılarında bir bölgenin içindeki kısa bağlantı sorunları **haftada birkaç kez**, bölgeler arası ciddi kopmalar **yılda birkaç kez** yaşanır.
+2. Senaryodaki gibi 12 dakikalık bir bölünme yılda **2 kez**: yılda ~**24 dakika**.
+3. CP bir sistemde azınlık tarafındaki kullanıcılar bu süre boyunca yazamaz. %99,99 erişilebilirlik yılda yalnızca **53 dakika** kesinti hakkı verir ([1.6](/temeller/erisilebilirlik-ve-spof/)); bölünmeler bu bütçenin yarısını tek başına yiyebilir.
+4. AP bir sistemde bu 24 dakikada gelen yazmalar uzlaştırma gerektirir. Senaryodaki gibi az sayıda çakışma varsa birkaç özür e-postası; çok sayıda varsa ciddi bir operasyon yükü.
+5. Karar, bu iki maliyetin karşılaştırmasıdır: **yılda 24 dakika yazamamak** mı, **yılda 24 dakikalık çakışmaları temizlemek** mi?
+</Hesap>
+
+## CAP'in söylemedikleri
+
+CAP çok dar bir teoremdir ve sık sık söylemediği şeyler için alıntılanır:
+
+- **Bölünme yokken** hiçbir şeyden vazgeçmek gerekmez. Ağ sağlıklıyken bir sistem hem tutarlı hem erişilebilir olabilir.
+- C ve A ikili değildir: "biraz tutarlı" (örneğin kendi yazdığını görme) ve "çoğu zaman erişilebilir" arasında birçok ara nokta vardır ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)).
+- Teorem **gecikme** hakkında bir şey söylemez. Oysa pratikte en çok hissedilen takas gecikmedir.
+- Bir sistemin tamamı CP ya da AP olmak zorunda değildir. Aynı uygulamada ödeme CP, ürün yorumları AP olabilir.
+
+## PACELC: bölünme yokken de takas var
+
+CAP'i tamamlayan daha kullanışlı bir çerçeve **PACELC**'tir:
+
+> **P**artition varsa: **A** mı **C** mi? **E**lse (yoksa): **L**atency (gecikme) mi **C** mi?
+
+Bölünme hiç olmasa bile, güçlü tutarlılık için bir yazmanın birden çok kopyaya, hatta başka bir bölgeye ulaşıp onay alması gerekir. Bu her yazmaya bir ağ gidiş dönüşü ekler. İstanbul ile Frankfurt arasında bu ~**40 ms**'dir ([1.4](/temeller/gecikme-sayilari/)). Yılda 24 dakikalık bölünmeyi değil, **her istekte** 40 ms ödemeyi tartarsın.
+
+| Sistem türü | Bölünmede | Normalde | Örnek kullanım |
+|---|---|---|---|
+| PA/EL | Erişilebilirlik | Düşük gecikme | Sepet, akış, sayaçlar |
+| PC/EC | Tutarlılık | Tutarlılık | Bakiye, kilit, yapılandırma |
+| PA/EC | Erişilebilirlik | Tutarlılık | Bazı belge veritabanlarının varsayılanları |
+| PC/EL | Tutarlılık | Düşük gecikme | Nadir; bölünmede durur, normalde eski okumaya izin verir |
+
+Günlük tasarımda asıl karşılaşılan soru budur: bu okuma, birkaç milisaniye geride kalabilecek yakın bir kopyadan mı okunsun, yoksa uzak ama kesin bir kaynaktan mı?
+
+## İşlem işlem karar vermek
+
+İyi tasarımlar CAP kararını sistemin tamamı için değil, **her işlem için** verir:
+
+- Kahvecinin menüsünü okumak: eski bir kopyadan okunabilir (AP, düşük gecikme).
+- Siparişi kaydetmek: bölünmede bile kabul edilir ama kesin stok kontrolü daha sonra yapılır (AP, sonradan uzlaştırma).
+- Ödemeyi onaylamak: çoğunluk onayı olmadan tamamlanmaz (CP).
+- Son 3 kruvasan: stok küçükse ve aşırı satış pahalıysa, stok sayacı tek bir bölgede, tek bir sahipte tutulur; diğer bölge ona sorar, ulaşamazsa "şu an satılamıyor" der.
+
+<Takas title="Bölünmede ne yapmalı?">
+| | CP: tutarlılık önce | AP: erişilebilirlik önce |
+|---|---|---|
+| Bölünmede | Azınlık tarafı reddeder ya da bekler | Her taraf kendi bildiğiyle cevap verir |
+| Yanlış cevap | Yok | Olabilir (eski veri, çakışma) |
+| Bölünme sonrası iş | Yok | Kopyaları uzlaştırmak |
+| Normalde bedel | Her yazmada çoğunluk onayı, daha çok gecikme | Daha az koordinasyon, düşük gecikme |
+| Uygun yer | Bakiye, stok, kilit, kimlik | Sepet, beğeni, akış, oturum |
+</Takas>
+
+<Zihin title="iki şubeli banka ve kopan telefon hattı">
+Bir bankanın iki şubesi var ve aynı hesabın defterini telefonla birbirine bildirerek eşit tutuyorlar. Bir gün telefon hattı kesiliyor. Bir müşteri bir şubeden, eşi diğer şubeden aynı hesaptan para çekmek istiyor.
+
+Şube müdürünün iki seçeneği var. Ya "hat gelene kadar para veremem" der: hesap asla eksiye düşmez ama müşteri eli boş döner (CP). Ya da kendi defterine bakıp parayı verir: müşteri memnun ama hat gelince iki şube toplam çekilen paranın bakiyeden fazla olduğunu görebilir (AP).
+
+Hat çalışırken de bir bedel var: her çekimde diğer şubeyi aramak işlemi uzatır (PACELC'teki gecikme). Banka küçük tutarlar için aramadan öder, büyük tutarlar için mutlaka arar: kararı işlem işlem verir.
+</Zihin>
+
+<Tuzak>
+**CAP'i "üçten ikisini seç" diye okumak.** Ağ bölünmesi bir seçenek değil, bir gerçektir. "CA sistem" diye bir şey dağıtık bir sistem için anlamsızdır; asıl soru bölünme olduğunda ne yapılacağıdır.
+
+**Bütün sistemi tek bir etiketle tanımlamak.** "Biz AP'yiz" demek, ödemeleri de eski kopyalardan okumak anlamına gelmemeli. Karar veri ve işlem bazında verilir.
+
+**Gecikmeyi unutmak.** Bölünmeler yılda birkaç kez olur; güçlü tutarlılığın gecikme bedeli ise her istekte ödenir. Tasarımı çoğu zaman bölünmeler değil, bu günlük bedel belirler.
+
+**AP seçip uzlaştırmayı tasarlamamak.** Kopyaların farklılaşmasına izin veren bir sistem, bağlantı döndüğünde çakışmaların nasıl çözüleceğini baştan tanımlamalıdır; yoksa veri sessizce kaybolur.
+</Tuzak>
+
+<KendiniSina soru="Bir ekip 'bizim veritabanımız CA, çünkü üç kopyamız da aynı veri merkezinde' diyor. Ne dersin?">
+Aynı veri merkezinde de ağ bölünebilir: bir ağ anahtarı çöker, bir kablo kopar, bir makine diğerlerinden kısa süre yalıtılır. Bölünme olasılığı daha düşüktür ama sıfır değildir. Asıl soru, bu durumda sistemin ne yaptığıdır: azınlıkta kalan kopya yazma kabul etmeye devam ediyor mu, yoksa reddediyor mu? Bu sorunun cevabı sistemin CP mi AP mi olduğunu gösterir. 'CA' demek, bu soruyu hiç düşünmediğini söylemekten başka bir şey değildir.
+</KendiniSina>
+
+<KendiniSina soru="Fincan'ın alışveriş sepeti ve ödeme onayı için bölünmede hangi davranışı seçersin?">
+Sepette erişilebilirliği seçerim: müşteri bölünme sırasında da ürün ekleyip çıkarabilmeli. Kopyalar farklılaşırsa bağlantı dönünce sepetleri birleştiririm; en kötü ihtimalle çıkarılmış bir ürün geri görünür ve müşteri onu tekrar çıkarır. Ödeme onayında ise tutarlılığı seçerim: çoğunluk onayı alınamıyorsa ödeme tamamlanmaz ve müşteriye birazdan tekrar denemesi söylenir. Yanlış bir ödeme kaydı, birkaç dakikalık beklemeden çok daha pahalıdır.
+</KendiniSina>
+
+<KendiniSina soru="PACELC, CAP'e neyi ekler ve bu neden günlük tasarımda daha önemlidir?">
+CAP yalnızca ağ bölündüğünde ne olacağını konuşur. PACELC, bölünme yokken de bir takas olduğunu söyler: güçlü tutarlılık için yazmaların ve bazen okumaların birden çok kopyadan, belki başka bölgelerden onay alması gerekir ve bu her isteğe gecikme ekler. Bölünmeler yılda birkaç kez yaşanırken bu gecikme her istekte ödenir. Bu yüzden 'hangi okumalar yakın ama biraz eski bir kopyadan yapılabilir' sorusu, tasarımı bölünme davranışından daha sık ve daha doğrudan etkiler.
+</KendiniSina>
+
+<Ozet>
+- CAP: **ağ bölündüğünde** sistem ya tutarlılıktan ya da erişilebilirlikten vazgeçmek zorundadır.
+- **P bir seçim değildir**; dağıtık her sistem bölünmeyle yaşar. "CA" dağıtık bir sistem için anlamsızdır.
+- **CP**: çoğunluğu kaybeden taraf reddeder ya da bekler; yanlış cevap yok, bazen cevap yok.
+- **AP**: herkes cevap alır; kopyalar farklılaşır ve sonradan **uzlaştırılır**.
+- **PACELC**: bölünme yokken de **gecikme ile tutarlılık** arasında seçim vardır; bu bedel her istekte ödenir.
+- Karar sistem için değil, **veri ve işlem** için verilir: bakiye CP, sepet AP olabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"CAP teoremini kısaca anlatır mısın?"**
+
+"Birden fazla makineye dağılmış bir sistemde ağ bölünebilir; yani makineler birbirine ulaşamayabilir. CAP, böyle bir bölünme anında sistemin iki şeyden birini seçmek zorunda olduğunu söyler: ya her isteğe cevap verir ama bazı cevaplar eski ya da çelişkili olabilir, ya da yalnızca tutarlı cevaplar verir ama bazı isteklere cevap veremez. Bölünme yokken iki özellik birlikte sağlanabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sistemi tasarlarken CP mi AP mi olacağına nasıl karar verirsin?"**
+
+"Sistemin tamamı için değil, her veri türü ve işlem için karar veririm. Her biri için şunu sorarım: bölünme sırasında yanlış ya da eski bir cevap vermenin bedeli mi daha yüksek, yoksa hiç cevap vermemenin mi? Para, stok, kimlik ve kilitler gibi verilerde yanlış cevap pahalıdır; CP seçerim ve çoğunluk onayı kullanırım. Sepet, beğeni, akış gibi verilerde cevapsızlık daha pahalıdır; AP seçerim ve bağlantı dönünce çakışmaların nasıl uzlaştırılacağını baştan tasarlarım. Ayrıca bölünme yokken ödediğim gecikme bedelini de hesaba katarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"İki kıtada çalışan bir sistemde CAP ve PACELC kararlarını nasıl yönetirsin?"**
+
+"Kıtalar arası gidiş dönüş yüz milisaniyeyi aşabileceği için her yazmada kıtalar arası çoğunluk onayı istemek, kullanıcı deneyimini her gün bozar. Bu yüzden veriyi sahiplik üzerinden düzenlerim: her kaydın bir ev bölgesi olur, güçlü tutarlılık gereken yazmalar o bölgede çoğunlukla onaylanır, diğer bölgeler okuma kopyası tutar. Bölünmede sahip bölge yazmaya devam eder, diğer bölge o kayıtlar için yazmayı reddeder ya da kuyruğa alır. Kısa süreli farklılığın sorun olmadığı veriler için her bölgenin yazmasına izin verir, çakışma kurallarını ya da birleştirilebilir veri yapılarını baştan seçerim. Her veri türü için seçilen davranışı belgeler, bölünmeyi düzenli olarak tatbikatla dener ve uzlaştırma süreçlerinin gerçekten çalıştığını ölçerim."
+</Mulakat>
+
+<Gezinti ders="cap" />

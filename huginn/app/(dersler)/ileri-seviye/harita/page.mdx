@@ -1,0 +1,217 @@
+export const metadata = {
+  title: "9.12 Harita ve yol tarifi",
+  description: "Bir harita servisi tasarlamak: haritayı yakınlaştırma seviyelerine göre karolara bölmek ve CDN'den sunmak, vektör ve görüntü karoları; yol ağını bir graf olarak modellemek, Dijkstra ve A* ile en kısa yol, kıta ölçeğinde graf için önceden hesaplanmış kısayollar ve bölümleme; canlı trafik verisiyle varış süresi tahmini, yeniden rota ve navigasyon sırasında kullanıcı konumlarının akışı.",
+};
+
+<Baslik
+  ders="harita"
+  lead="Bir harita uygulaması üç ayrı sistemi bir araya getirir: dünyanın görüntüsünü milyonlarca kullanıcıya hızlıca çizen bir karo sistemi, milyonlarca kavşak arasında saniyeden kısa sürede en iyi yolu bulan bir rota motoru ve yollardaki anlık trafiği bilip 'kaç dakikada varırım?' sorusunu cevaplayan bir tahmin sistemi. Her biri farklı bir ölçek problemidir."
+/>
+
+<Senaryo>
+Fincan'ın kurye uygulaması, rota için dışarıdan bir harita servisi kullanıyordu ve her rota isteği için ücret ödüyordu. Günde 3 milyon rota isteği yapılınca bu, kurye maaşlarından sonraki en büyük gider oldu.
+
+Ekip kendi rota motorunu kurmayı düşündü. İlk prototip, İstanbul'un yol ağı üzerinde klasik en kısa yol algoritmasını çalıştırıyordu. Kadıköy'den Beşiktaş'a bir rota **4 saniye** sürdü; köprüyü geçen her rota yüz binlerce kavşağı dolaşıyordu. Ayrıca prototip trafiği bilmiyordu: akşam 18:00'de köprü üzerinden 25 dakika gösterdiği yol gerçekte 70 dakika sürüyordu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Harita görüntüleme: kaydırma ve yakınlaştırma.
+- İki nokta arası rota: araç, bisiklet, yürüyüş.
+- Varış süresi tahmini (trafiği hesaba katarak).
+- Navigasyon: kullanıcı rotadan çıktığında ya da trafik değiştiğinde yeniden rota.
+
+**Fonksiyonel olmayan:**
+
+- Harita karoları **100 ms** içinde; çok yüksek okuma trafiği.
+- Rota hesabı p99 **1 saniye** altında.
+- Varış süresi tahmini gerçek süreye yakın olmalı (örneğin hataların çoğu %10 içinde).
+- Yol ağı ve trafik değişikliklerinin dakikalar içinde yansıması.
+
+**Kapsam dışı:** yer arama ([9.11](/ileri-seviye/yakindaki-yerler/)), sokak görüntüleri, toplu taşıma tarifeleri.
+
+## 2. Kabaca hesap
+
+<Hesap title="Karolar, graf ve trafik">
+1. **Karolar:** dünya, yakınlaştırma seviyesi z'de 4ᶻ karoya bölünür. z = 18'de ~**69 milyar** karo. Karoların çoğu okyanus ve boş arazidir; dolu karolar küçük ve sıkıştırılmış, ortalama ~**20 KB**.
+2. Ön işlenmiş dolu karolar: ~**10 milyar** × 20 KB ≈ **200 TB**; nesne deposunda tutulur ([4.10](/veri-katmani/nesne-depolama/)).
+3. **Yol grafı:** Türkiye için ~**5 milyon** kavşak (düğüm) ve **12 milyon** yol parçası (kenar); kenar başına ~50 bayt ile ~**600 MB**. Tek bir sunucunun belleğine sığar. Avrupa için ~10 kat.
+4. **Rota trafiği:** günde **100 milyon** rota isteği, tepe saatte saniyede ~**5.000**.
+5. **Trafik verisi:** navigasyondaki **5 milyon** aktif kullanıcı, 5 saniyede bir konum: saniyede **1 milyon** konum noktası.
+</Hesap>
+
+## 3. API
+
+```
+GET  /karolar/{z}/{x}/{y}.pbf                    → vektör karo (CDN'den)
+GET  /rota?baslangic=..&hedef=..&arac=motor      → { yol: [...], sure_sn, mesafe_m }
+POST /navigasyon/{oturum}/konum  { enlem, boylam, hiz, zaman }
+     → { rota_degisti_mi, yeni_rota? }
+```
+
+## 4. Veri modeli
+
+**Karolar:** `(z, x, y)` ile adreslenen, önceden üretilmiş dosyalar. Değişmezdir; harita güncellenince yeni sürüm üretilir.
+
+**Yol grafı:**
+
+```
+dugum:  dugum_id → { enlem, boylam }
+kenar:  (dugum_a, dugum_b) → { uzunluk_m, yol_turu, hiz_siniri, tek_yon_mu,
+                                donus_kisitlari, segment_id }
+trafik: segment_id → { su_anki_hiz, tarihsel_hiz[gun][saat] }
+```
+
+Graf ve trafik ayrı tutulur: graf haftalar boyunca neredeyse değişmez, trafik her dakika değişir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Karolar, rota ve trafik"
+  ipucu="üç ayrı ölçek problemi"
+  kutular={[
+    { id: "ist", ad: "Uygulama", tur: "istemci", x: 0, y: 1 },
+    { id: "cdn", ad: "CDN", alt: "karolar", tur: "cache", x: 1.4, y: 0 },
+    { id: "rota", ad: "Rota motoru", alt: "graf bellekte", tur: "sunucu", x: 1.4, y: 1.2 },
+    { id: "kon", ad: "Konum akışı", alt: "navigasyondakiler", tur: "kuyruk", x: 1.4, y: 2.4 },
+    { id: "tra", ad: "Trafik hesaplama", alt: "segment hızları", tur: "sunucu", x: 3, y: 2.4 },
+    { id: "kar", ad: "Karo deposu", alt: "önceden üretilmiş", tur: "veri", x: 3, y: 0 },
+  ]}
+  oklar={[
+    { den: "ist", e: "cdn", etiket: "karo" },
+    { den: "ist", e: "rota", etiket: "rota" },
+    { den: "ist", e: "kon" },
+    { den: "kon", e: "tra" },
+    { den: "tra", e: "rota", etiket: "hızlar", kesikli: true },
+    { den: "kar", e: "cdn", kesikli: true },
+  ]}
+  vurgu={["rota"]}
+  aciklama="Harita karoları önceden üretilip bir depoda saklanır ve CDN üzerinden sunulur. Rota motoru yol grafını bellekte tutar ve rota hesaplar. Navigasyondaki kullanıcıların konumları bir akışa gider; trafik hesaplama servisi bunlardan her yol parçasının anlık hızını çıkarır ve rota motoruna iletir."
+/>
+
+## 6. Derinleşme
+
+### Harita karoları
+
+Dünyayı her istek için yeniden çizmek imkânsızdır. Bunun yerine her yakınlaştırma seviyesi için dünya **karolara** bölünür: z = 0'da tek bir karo bütün dünyayı gösterir, her seviyede her karo dörde bölünür. Ekran hangi karoları gösteriyorsa yalnızca onlar indirilir.
+
+- **Görüntü karoları:** önceden çizilmiş resimler. Basittir ama her seviye ve her stil (gece, uydu) için ayrı üretilir; döndürme ve yakınlaştırma arasında görüntü bulanıklaşır.
+- **Vektör karoları:** yolların, binaların ve etiketlerin geometrisi. İstemci onları kendisi çizer; daha küçüktür, döndürme ve stil değişikliği istemcide yapılır, ara yakınlaştırma seviyeleri pürüzsüz görünür.
+
+Karolar değişmez ve herkes için aynıdır: **CDN** için ideal içeriktir ([3.7](/buyume/cdn/)). İsteklerin %99'undan fazlası CDN'den döner; köken sunucusu yalnızca harita güncellemelerinde yeni karolar alır. Boş karolar (okyanus) hiç üretilmez; istemci boş karo için sabit bir cevap kullanır.
+
+### En kısa yol
+
+Yol ağı bir **graftır**: kavşaklar düğüm, yol parçaları ağırlıklı kenarlardır (ağırlık: geçiş süresi). En kısa yol için klasik yöntem **Dijkstra**: başlangıçtan dışarı doğru, en yakın ziyaret edilmemiş düğümü genişleterek ilerler. Doğrudur ama her yöne eşit yayılır; 20 km'lik bir rota için yarıçapı 20 km olan bir dairedeki bütün kavşakları dolaşır.
+
+`A*`, her düğüm için hedefe kalan kuş uçuşu uzaklığı (hiçbir zaman gerçek süreden fazla olmayan bir tahmin) ekler ve aramayı hedefe doğru yönlendirir. Dolaşılan düğüm sayısı belirgin şekilde azalır, ama kıta ölçeğinde yine yetmez.
+
+### Kıta ölçeği: önceden hesaplanmış kısayollar
+
+Uzun rotaların çoğu aynı ana yollardan geçer: otoyollar, köprüler, ana caddeler. Bu gözlem, **ön işleme** tabanlı yöntemlerin temelidir:
+
+- **Kısayol eklemek:** graf önceden işlenir; önemsiz düğümler (ara sokaklar) sırayla "çıkarılır" ve onların yerine, aradaki en kısa yolu temsil eden **kısayol kenarları** eklenir. Rota ararken başlangıçtan ve hedeften yalnızca "daha önemli" düğümlere doğru yürünür; iki arama ortada buluşur.
+- **Bölümleme ve sınır düğümleri:** graf şehirlere ve bölgelere bölünür; her bölge için bölge içindeki sınır düğümleri arasındaki en kısa süreler önceden hesaplanır. Uzun bir rota, başlangıç bölgesinde, bölgeler arası sınır düğümleri üzerinde ve hedef bölgesinde üç küçük arama olur.
+
+<Hesap title="Rota aramasının boyutu">
+1. Kadıköy'den Beşiktaş'a, Dijkstra: ~**800.000** düğüm genişletiliyor. Düğüm başına ~5 µs ile ~**4 saniye** (senaryodaki prototip).
+2. `A*`: hedefe yönlendirme ile ~**150.000** düğüm, ~**0,75 saniye**.
+3. Kısayollarla iki yönlü arama: her iki taraftan yalnızca önemli düğümlere çıkılır; ~**1.000** düğüm, ~**5 ms**.
+4. Saniyede 5.000 rota × 5 ms = **25** işlemci çekirdeği. Graf her sunucuda bellekte; **birkaç** sunucu yeter.
+5. Ön işleme: Türkiye grafı için birkaç dakika; harita güncellemesinde yeniden yapılır.
+</Hesap>
+
+Ön işleme sabit ağırlıklar varsayar; trafik ağırlıkları her dakika değiştirir. Bu yüzden pratikte iki aşamalı yöntemler kullanılır: graf **yapısının** ön işlemesi (hangi düğümler önemli, bölge sınırları) haftada bir yapılır; **ağırlıklara** bağlı kısım (bölge içi süreler) trafik değiştikçe birkaç dakikada bir hızlıca yeniden hesaplanır.
+
+### Trafik ve varış süresi
+
+Navigasyondaki her kullanıcı birkaç saniyede bir konum ve hız gönderir. Trafik servisi:
+
+1. Her konum noktasını, kullanıcının gittiği **yol parçasına** eşler (harita eşleme; GPS gürültüsü yüzünden yakındaki paralel yol yerine doğru yolu bulmak).
+2. Her yol parçası için son birkaç dakikadaki hızların bir özetini çıkarır (ortanca; uç değerler atılır).
+3. Veri az olan parçalar için **tarihsel** hızlar kullanılır: "salı 18:00'de bu parçanın tipik hızı".
+4. Varış süresi, rotadaki parçaların süreleri toplanarak hesaplanır; gelecekteki parçalar için (20 dakika sonra geçilecek köprü) **o saate ait** tahmin kullanılır.
+
+Bu, saniyede bir milyon olay işleyen bir **akış işleme** problemidir ([5.5](/asenkron-ve-mimari/batch-ve-stream/)). Konum verisi hassastır: kullanıcı kimliğinden ayrılır, yalnızca toplu hızlar saklanır.
+
+### Yeniden rota
+
+Navigasyon sırasında istemci, rotadan belirli bir mesafe saptığında yeni rota ister. Sunucu ayrıca trafik değiştiğinde aktif oturumların rotalarını yeniden değerlendirir; yeni rota belirgin şekilde kısaysa (örneğin 5 dakikadan fazla) önerir. Herkes aynı anda aynı alternatife yönlendirilirse alternatif de tıkanır; öneriler kullanıcılar arasında dağıtılır.
+
+## 7. Darboğazlar ve takaslar
+
+- **Karo üretimi:** harita güncellendiğinde milyarlarca karonun yeniden üretilmesi gerekir; yalnızca değişen bölgelerin karoları yeniden üretilir ve CDN'de geçersiz kılınır ([3.6](/buyume/eviction-ve-invalidation/)).
+- **Graf bellekte:** her rota sunucusu bütün grafın bir kopyasını tutar; kıta ölçeğinde bölgelere bölünür ve uzun rotalar bölgeler arası sınır düğümleriyle birleştirilir.
+- **Trafik tazeliği:** daha sık güncelleme daha doğru tahmin ama daha fazla hesap ve ön işleme demektir; birkaç dakikalık pencere tipik bir dengedir.
+- **Veri azlığı:** gece ve küçük yollarda konum verisi azdır; tarihsel hızlara ağırlık verilir.
+
+<Takas title="En kısa yol yöntemleri">
+| | Dijkstra | `A*` | Kısayollu ön işleme |
+|---|---|---|---|
+| Ön işleme | Yok | Yok | Dakikalar, saatler |
+| Sorgu süresi (şehir içi) | Saniyeler | Saniyenin altı | Milisaniyeler |
+| Ağırlık değişikliği | Anında | Anında | Kısmi yeniden hesap gerekir |
+| Bellek | Graf kadar | Graf kadar | Graf + kısayollar |
+| Uygun yer | Küçük graflar, testler | Orta ölçek | Ülke ve kıta ölçeği |
+</Takas>
+
+<Zihin title="şehirler arası yolculuk">
+İstanbul'dan Antalya'ya gitmek isteyen biri, Türkiye'deki her sokağı düşünmez. Önce evinden en yakın otoyol girişine nasıl çıkacağını, sonra otoyollar arasında hangi bağlantıları kullanacağını, en son Antalya'da otoyoldan çıkıp hedefe nasıl gideceğini düşünür. Otoyol ağının şehirler arası mesafeleri zaten bir atlasta yazılıdır (önceden hesaplanmış kısayollar).
+
+Atlas her yıl basılır; ama hangi yolun bugün tıkalı olduğunu bilmez. Bunun için radyodaki trafik yayınını dinler: yolu kullanan binlerce sürücünün o anki hızlarından derlenen bilgi (canlı trafik). Ve radyo herkesi aynı alternatif yola yönlendirirse, o yol da birkaç dakika sonra tıkanır.
+</Zihin>
+
+<Tuzak>
+**Haritayı her istekte yeniden çizmek.** Karolar değişmez ve herkes için aynıdır; önceden üret ve CDN'den sun.
+
+**Kıta ölçeğinde Dijkstra çalıştırmak.** Uzun rotalar milyonlarca düğüm dolaşır. Ön işlenmiş kısayollar ya da bölüm tabanlı yöntemler kullan.
+
+**Ön işlemeyi sabit ağırlıklarla yapıp trafiği unutmak.** Trafik her dakika değişir. Yapıyı seyrek, ağırlıklara bağlı kısmı sık güncelleyen iki aşamalı bir yöntem kullan.
+
+**Varış süresini yalnızca şu anki trafikle hesaplamak.** 30 dakika sonra geçilecek yolun o andaki trafiği farklıdır. Gelecekteki parçalar için o saatin tahminini kullan.
+
+**Herkesi aynı alternatif rotaya yönlendirmek.** Alternatif de tıkanır. Önerileri dağıt.
+</Tuzak>
+
+<KendiniSina soru="Harita karoları neden CDN'ye çok uygundur?">
+Karolar önceden üretilir, değişmezdir ve aynı bölgeye bakan herkes için aynıdır. Bu yüzden bir kez üretilip yüksek bir cache süresiyle CDN'de tutulabilir ve kullanıcılara en yakın uçtan sunulur. Popüler şehirlerin karoları neredeyse hiç köken sunucusuna gitmez. Harita güncellendiğinde yalnızca değişen bölgelerin karoları yeni sürümle üretilir ve CDN'de geçersiz kılınır ya da yeni adreslerle yayınlanır.
+</KendiniSina>
+
+<KendiniSina soru="Senaryodaki 4 saniyelik rota süresini nasıl 10 milisaniyenin altına indirirsin?">
+Önce aramayı hedefe yönlendirmek için `A*` kullanırım; bu, dolaşılan düğüm sayısını birkaç kat azaltır. Asıl kazanç ön işlemeden gelir: grafı önceden işleyip önemsiz düğümleri atlayan kısayol kenarları eklerim, ya da grafı bölgelere bölüp bölge sınırları arasındaki en kısa süreleri önceden hesaplarım. Sorgu sırasında başlangıçtan ve hedeften iki yönlü ve yalnızca önemli düğümlere doğru arama yapılır; dolaşılan düğüm sayısı yüz binlerden binlere iner ve süre milisaniyelere düşer. Trafik için ağırlıklara bağlı kısmı birkaç dakikada bir yeniden hesaplarım.
+</KendiniSina>
+
+<KendiniSina soru="Gece 03:00'te küçük bir yolda hiç navigasyon kullanıcısı yok. Bu yolun süresini nasıl tahmin edersin?">
+Canlı veri olmadığı için tarihsel hızları kullanırım: bu yol parçasının haftanın o günü ve saatindeki tipik hızı. Tarihsel veri de azsa, yolun türüne ve hız sınırına göre bir varsayılan hız kullanırım. Canlı veri geldikçe tahmin canlı veriye doğru kaydırılır; ama tek bir aracın ölçümüyle tahmini değiştirmem, çünkü o araç durmuş ya da park etmiş olabilir. Birden çok ölçümün ortancasını alır ve uç değerleri atarım.
+</KendiniSina>
+
+<Ozet>
+- Harita, yakınlaştırma seviyelerine göre **karolara** bölünür; karolar önceden üretilir ve **CDN**'den sunulur. Vektör karoları küçük ve esnektir.
+- Yol ağı bir **graftır**; Dijkstra doğru ama yavaş, `A*` hedefe yönlendirir.
+- Ülke ve kıta ölçeğinde **ön işlenmiş kısayollar** ve **bölümleme** sorguyu milisaniyelere indirir.
+- Trafik için yapı seyrek, **ağırlıklar** sık güncellenir.
+- **Trafik**: kullanıcı konumları akış işleme ile yol parçalarına eşlenir, canlı ve **tarihsel** hızlar birleştirilir.
+- Varış süresinde gelecekteki parçalar için **o saatin** tahmini kullanılır; yeniden rotalar dağıtılarak önerilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir harita uygulaması haritayı kullanıcıya nasıl hızlı gösterir?"**
+
+"Harita her yakınlaştırma seviyesi için küçük karelere, yani karolara bölünür ve bu karolar önceden üretilir. Kullanıcının ekranı hangi bölgeyi gösteriyorsa yalnızca o karolar indirilir. Karolar herkes için aynı ve değişmez olduğu için CDN'de saklanır ve kullanıcıya en yakın sunucudan hızlıca gelir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Rota hesaplarken Dijkstra yerine neden başka yöntemler kullanılır?"**
+
+"Dijkstra başlangıçtan her yöne eşit yayılır ve uzun bir rota için yüz binlerce, hatta milyonlarca kavşağı dolaşır; bu, saniyeler sürer. `A*` hedefe kalan kuş uçuşu mesafeyi kullanarak aramayı hedefe yönlendirir ve dolaşılan düğüm sayısını azaltır. Büyük ölçekte asıl çözüm ön işlemedir: grafı önceden işleyip önemsiz sokakları atlayan kısayollar ekler ya da grafı bölgelere bölüp bölgeler arası mesafeleri önceden hesaplarız. Böylece sorgu milisaniyelere iner; trafikle değişen ağırlıklar için ön işlemenin ağırlığa bağlı kısmı sık yenilenir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Varış süresi tahminlerinin doğruluğunu nasıl artırırsın?"**
+
+"Önce doğruluğu ölçerim: tamamlanan yolculukların gerçek süresini başlangıçtaki tahminle karşılaştırır, hatayı bölge, saat ve yol türüne göre kırarım. Canlı hızları doğru yol parçalarına eşlemek için iyi bir harita eşleme kullanır, park eden ya da duran araçları ayıklarım. Canlı veriyi tarihsel desenlerle, veri miktarına göre ağırlıklandırarak birleştiririm. Gelecekteki parçalar için o saate ait tahmini kullanır, olayları, hava durumunu ve özel günleri ek sinyal olarak eklerim. Kavşaklardaki dönüş gecikmeleri ve trafik ışıkları gibi kenar dışı maliyetleri de modele katarım. Son olarak tahminlerden ve gerçek sürelerden öğrenen bir model ile sistematik hataları düzeltir, her değişikliği ölçülen hata üzerinde deneyle doğrularım."
+</Mulakat>
+
+<Gezinti ders="harita" />

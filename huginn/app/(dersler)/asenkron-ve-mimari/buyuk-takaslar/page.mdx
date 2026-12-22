@@ -1,0 +1,194 @@
+export const metadata = {
+  title: "5.13 Büyük takaslar",
+  description: "Sistem tasarımındaki kararların çoğu iki iyi şey arasında seçimdir. Bu ders şimdiye kadar gördüğümüz takasları tek bir yerde topluyor, yenilerini ekliyor (durumlu ve durumsuz, senkron ve asenkron, güçlü ve nihai tutarlılık, yap ya da satın al) ve bir takası nasıl tartıp nasıl anlatacağımızı gösteriyor.",
+};
+
+<Baslik
+  ders="buyuk-takaslar"
+  lead="Bu aşamanın sonunda elimizde kuyruklar, olaylar, servisler, saga'lar, token'lar ve koruma katmanları var. Her biri bir şey kazandırıp bir şey aldı. Bu ders yeni bir araç anlatmıyor; araçları seçerken kullandığımız düşünme biçimini anlatıyor. Kıdemli bir mühendisi ayıran şey, araçları bilmesinden çok neyi neye değiştiğini görebilmesidir."
+/>
+
+<Senaryo>
+Fincan'ın mimari kurulunda iki mühendis tartışıyordu. Biri sipariş onayının tamamen asenkron olmasını istiyordu: "Kuyruk her şeyi çözer, hiçbir servis birbirini beklemez." Diğeri her şeyin senkron kalmasını savunuyordu: "Kullanıcı siparişinin alındığını hemen görmeli, kuyruklar hata ayıklamayı imkânsız yapıyor."
+
+Ayşe ikisine de aynı soruyu sordu: "Senin önerinde **ne kaybediyoruz**?" İkisi de bir süre cevap veremedi. Sonra masaya bir tablo çizdiler: hangi adımın sonucunu kullanıcı beklemek zorunda, hangisini beklemek zorunda değil. Toplantı on dakikada bitti.
+</Senaryo>
+
+## Takas nedir?
+
+Bir **takas** (trade-off), bir özelliği iyileştirmenin başka bir özelliği kötüleştirdiği durumdur. Sistem tasarımında "en iyi" çözüm yoktur; yalnızca **bu ihtiyaçlar için** en uygun çözüm vardır. Bu yüzden iyi bir tasarım cevabı hiçbir zaman "X kullanırız" ile bitmez; "X kullanırız, çünkü bizim için Y önemli, ve bunun bedeli olarak Z'yi kabul ediyoruz" ile biter.
+
+## Şimdiye kadar gördüklerimiz
+
+Bu rehberdeki hemen her ders bir takası anlattı. Bir arada görmek, aralarındaki ortak deseni gösterir:
+
+| Takas | Bir taraf | Öbür taraf | Ders |
+|---|---|---|---|
+| Performans ve ölçeklenebilirlik | Tek kullanıcı için hızlı | Çok kullanıcıda da hızlı | [1.2](/temeller/performans-ve-olcek/) |
+| Gecikme ve throughput | Tek iş hızlı biter | Birim zamanda çok iş biter | [1.3](/temeller/gecikme-ve-throughput/) |
+| Dikey ve yatay ölçekleme | Basit, tek makine | Sınırsız, ama dağıtık | [3.1](/buyume/dikey-ve-yatay-olcekleme/) |
+| Cache stratejileri | Yazma hızı | Okuma tutarlılığı | [3.5](/buyume/cache-stratejileri/) |
+| İzolasyon düzeyi | Doğruluk | Eşzamanlılık | [4.1](/veri-katmani/acid-ve-izolasyon/) |
+| B-Tree ve LSM | Okuma hızı | Yazma hızı | [4.2](/veri-katmani/indeks-btree-lsm/) |
+| Senkron ve asenkron replikasyon | Veri kaybı yok | Düşük gecikme, erişilebilirlik | [4.3](/veri-katmani/replikasyon/) |
+| Normalizasyon ve denormalizasyon | Tek doğru kopya, kolay yazma | Hızlı okuma | [4.4](/veri-katmani/federation-ve-denormalization/) |
+| SQL ve NoSQL | Esnek sorgu, işlemler | Esnek şema, yatay ölçek | [4.8](/veri-katmani/sql-mi-nosql-mi/) |
+| Batch ve stream | Kesinlik, basitlik | Tazelik | [5.5](/asenkron-ve-mimari/batch-ve-stream/) |
+| Monolit ve microservices | Basitlik, tutarlılık | Ekip bağımsızlığı, ayrı ölçek | [5.6](/asenkron-ve-mimari/uygulama-katmani/) |
+| Oturum ve imzalı token | Anında iptal | Depoya sormadan doğrulama | [5.10](/asenkron-ve-mimari/kimlik-ve-yetki/) |
+
+Ortak desen: bir taraf neredeyse her zaman **basitlik ve doğruluk**, öbür taraf **ölçek, hız ya da bağımsızlıktır**. Ölçeğe doğru her adım, bir miktar basitlik ya da kesinlik harcar. Bu yüzden ilk soru hep şudur: **bu ölçeğe gerçekten ihtiyacımız var mı?**
+
+## Dört takas daha
+
+### Durumlu ve durumsuz
+
+**Durumsuz** (stateless) bir sunucu, bir istekten diğerine kendi belleğinde hiçbir şey hatırlamaz; gerekeni her istekte istemciden ya da ortak bir depodan alır. **Durumlu** (stateful) bir sunucu ise kullanıcının oturumunu, açık bağlantısını ya da bir oyunun anlık durumunu belleğinde tutar.
+
+- Durumsuz sunucular **birbirinin yerine geçebilir**: herhangi bir kopya herhangi bir isteği karşılar; ölçeklemek, yeniden başlatmak ve yük dağıtmak kolaydır ([3.1](/buyume/dikey-ve-yatay-olcekleme/), [3.2](/buyume/load-balancer/)).
+- Durumlu sunucular **daha hızlı** olabilir (her istekte depoya gitmezler) ve bazı işler için kaçınılmazdır: sohbet bağlantıları ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)), çok oyunculu oyunlar, akış işlemedeki pencere durumu ([5.5](/asenkron-ve-mimari/batch-ve-stream/)). Ama bir kopya çöktüğünde onun durumu da gider ve kullanıcıların belirli bir kopyaya yönlendirilmesi gerekir.
+
+Kural: durumu mümkün olduğunca az yerde, bunun için tasarlanmış katmanlarda (veritabanı, cache, kuyruk) topla; uygulama sunucularını durumsuz tut.
+
+### Senkron ve asenkron
+
+Senaryodaki tartışma budur. **Senkron** çağrıda çağıran, cevabı bekler; **asenkron** işte iş bir kuyruğa ya da olaya bırakılır ve çağıran beklemeden devam eder ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+<Diyagram
+  baslik="Kullanıcı neyi beklemeli?"
+  ipucu="sonucu gereken bekler, gerekmeyen kuyruğa"
+  kutular={[
+    { id: "kullanici", ad: "Müşteri", tur: "istemci", x: 0, y: 0 },
+    { id: "siparis", ad: "Sipariş servisi", tur: "sunucu", x: 1, y: 0 },
+    { id: "odeme", ad: "Ödeme", alt: "senkron: sonuç gerekli", tur: "sunucu", x: 2, y: 0 },
+    { id: "olay", ad: "Olay kuyruğu", tur: "kuyruk", x: 1, y: 1.2 },
+    { id: "fatura", ad: "Fatura", tur: "sunucu", x: 2, y: 2.4 },
+    { id: "puan", ad: "Puanlar", tur: "sunucu", x: 3, y: 0.6 },
+    { id: "bildirim", ad: "Bildirim", tur: "sunucu", x: 3, y: 1.8 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "siparis", cift: true },
+    { den: "siparis", e: "odeme", cift: true },
+    { den: "siparis", e: "olay", etiket: "sipariş alındı" },
+    { den: "olay", e: "fatura" },
+    { den: "olay", e: "puan", kesikli: true },
+    { den: "olay", e: "bildirim", kesikli: true },
+  ]}
+  vurgu={["odeme"]}
+  aciklama="Müşteri ödemenin sonucunu bilmeden 'siparişin alındı' göremez; bu yüzden ödeme senkron çağrılır. Fatura, puan ve bildirim ise siparişin sonucunu değiştirmez; kuyruğa bırakılır ve kendi hızlarında işlenir. Bunlardan biri çökse bile sipariş verilmeye devam eder."
+/>
+
+- **Senkron:** basit, anlaşılır, hata hemen görünür. Ama çağrılanın gecikmesi ve hataları doğrudan çağırana geçer; zincir uzadıkça erişilebilirlik çarparak düşer ([5.6](/asenkron-ve-mimari/uygulama-katmani/)).
+- **Asenkron:** çağıran, çağrılanın yavaşlığından ve çöküşünden korunur; yük dalgaları kuyrukta emilir. Ama sonuç gecikir, hatalar sonradan ve başka bir yerde ortaya çıkar, teslim garantileri ve tekrar edilebilirlik düşünülmelidir ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+Kural: **kullanıcının cevabını değiştiren** adımlar senkron, **sonradan olabilecek** adımlar asenkron.
+
+### Güçlü ve nihai tutarlılık
+
+**Güçlü tutarlılık**, bir yazma tamamlandıktan sonra herkesin her yerden yeni değeri görmesidir. **Nihai tutarlılık** (eventual consistency) ise kopyaların bir süre farklı değerler gösterebileceği ama yeni yazma gelmezse sonunda aynı değere varacağıdır ([4.3](/veri-katmani/replikasyon/)).
+
+Güçlü tutarlılık, kopyalar arasında koordinasyon gerektirir: daha fazla gecikme ve ağ bölündüğünde bazı isteklerin reddedilmesi. Nihai tutarlılık hızlı ve her zaman cevap verir, ama kullanıcıya eski veri gösterebilir. Bu, ağ bölünmesi anında tutarlılık ile erişilebilirlik arasında seçim yapmak zorunda olduğumuzu söyleyen **CAP teoreminin** özüdür; ayrıntısı [8.1](/dagitik-sistemler/cap/) ve [8.2](/dagitik-sistemler/tutarlilik-modelleri/)'de.
+
+Doğru soru "sistemimiz güçlü mü, nihai mi tutarlı?" değil, "**bu veri** eski görünürse ne olur?" sorusudur:
+
+| Veri | Eski görünürse | Seçim |
+|---|---|---|
+| Hesap bakiyesi, stok düşme | Para kaybı, olmayan ürünü satmak | Güçlü |
+| Kullanıcının kendi az önceki yorumu | "Yorumum kayboldu" şaşkınlığı | Kendi yazdığını okuma garantisi |
+| Bir gönderinin beğeni sayısı | 1.203 yerine 1.198 görünür | Nihai |
+| Kahvecinin menüsü | Birkaç saniye eski fiyat | Nihai, ama sipariş anında güçlü kontrol |
+
+Aynı sistemin içinde farklı veriler için farklı seçimler yapılır.
+
+### Yap ya da satın al
+
+Bir parçayı kendin mi yazmalısın, yoksa hazır bir ürün ya da yönetilen bir bulut hizmeti mi kullanmalısın? Kuyruk, arama motoru, kimlik servisi, DDoS koruması, metrik sistemi...
+
+- **Satın almak:** hızlı başlarsın, işletme yükü sağlayıcıdadır, uzmanlığı hazır gelir. Bedeli para, sağlayıcıya bağımlılık ve sağlayıcının sunduklarıyla sınırlı kalmaktır.
+- **Yapmak:** tam kontrol ve ihtiyacına tam uyum. Bedeli geliştirme süresi, sürekli işletme yükü ve bunu yapacak ekibin başka bir şey yapamamasıdır.
+
+Kaba kural: seni rakiplerinden **ayıran** şeyi yap, geri kalan her şeyi satın al. Fincan için kahvecilerle müşterileri eşleştiren sipariş akışı ayırt edicidir; kimlik doğrulama, DDoS koruması ve e-posta gönderimi değildir.
+
+## Bir takası nasıl tartarız?
+
+Bir karar verirken, ya da bir mülakatta bir karar anlatırken, şu adımlar işe yarar:
+
+1. **İhtiyacı sayıyla söyle.** "Hızlı olmalı" değil, "isteklerin %99'u 200 ms altında". "Çok kullanıcı" değil, "saniyede 5.000 okuma, 200 yazma" ([1.5](/temeller/kabaca-hesap/)).
+2. **Seçenekleri yan yana koy.** En az iki gerçek seçenek. Tek seçenek, karar değil alışkanlıktır.
+3. **Her birinin neyi kaybettirdiğini açıkça söyle.** Senaryodaki soru: "Bu öneride ne kaybediyoruz?"
+4. **Kararın geri alınabilirliğine bak.** Bir cache'in TTL'ini değiştirmek bir satırdır; bir veritabanı türünü ya da shard anahtarını değiştirmek aylar sürer ([4.5](/veri-katmani/partitioning-ve-sharding/)). Geri alınması kolay kararları hızlı ver; zor olanları ölçerek, deneyerek ve yavaş ver.
+5. **Bugünün ve iki yıl sonrasının ölçeğini ayır.** Bugünkü ölçeğin on katı için tasarla, yüz katı için değil; yüz katına gelindiğinde ihtiyaçlar da ekip de değişmiş olacaktır ([3.8](/buyume/milyonlarca-kullaniciya/)).
+6. **Kararı ve gerekçesini yaz.** Altı ay sonra "neden böyle yapmışız?" sorusunun cevabı, o günkü kısıtlarla birlikte bir yerde durmalıdır.
+
+<Hesap title="Basitliğin bedeli de ölçülür">
+1. Fincan'da bir ekip, siparişleri işlemek için Kafka tabanlı bir olay akışı önerdi. Bugünkü yük saniyede **50** sipariş.
+2. Bugünkü PostgreSQL sunucusu saniyede birkaç bin basit yazmayı rahatça taşıyor. Bugünkü yükün **on katı**, saniyede 500 sipariş, hâlâ bu sınırın çok altında.
+3. Kafka kümesi en az üç makine, işletme bilgisi, izleme ve nöbet demek; ve her sipariş akışı değişikliğinin olaylar, şemalar ve tüketiciler boyunca düşünülmesi.
+4. Karar: bugün **outbox tablosu ve basit bir kuyruk** ([5.3](/asenkron-ve-mimari/teslim-garantileri/)); olay biçimlerini Kafka'ya geçişi kolaylaştıracak şekilde tasarla. Saniyede 1.000 siparişe yaklaşıldığında ya da olayları okuyan servis sayısı arttığında yeniden değerlendir.
+5. Karmaşıklık da bir maliyettir: her eklenen parça, bir gece çökebilecek ve birinin onu anlaması gereken bir parçadır.
+</Hesap>
+
+<Takas title="Dört yeni takas, tek bakışta">
+| Takas | Bir taraf kazandırır | Öbür taraf kazandırır | Karar sorusu |
+|---|---|---|---|
+| Durumlu / durumsuz | Hız, kalıcı bağlantılar | Kolay ölçek ve yeniden başlatma | Bu durum kaybolursa ne olur? |
+| Senkron / asenkron | Basitlik, hemen görünen hata | Yalıtım, yük dalgasını emmek | Kullanıcı bu sonucu beklemek zorunda mı? |
+| Güçlü / nihai tutarlılık | Hep doğru veri | Düşük gecikme, erişilebilirlik | Bu veri eski görünürse ne olur? |
+| Yap / satın al | Kontrol, tam uyum | Hız, sıfır işletme yükü | Bu bizi rakiplerimizden ayırıyor mu? |
+</Takas>
+
+<Zihin title="ev almak">
+Ev almak bir takaslar zinciridir. Şehir merkezi işe yakındır ama pahalı ve gürültülüdür; dış mahalle geniştir ama yol uzundur. Yeni bina sağlamdır ama bahçesi yoktur; eski müstakil evin bahçesi vardır ama tesisatı yenilenmelidir. "En iyi ev" diye bir şey yoktur; **senin** ihtiyaçlarına en uygun ev vardır. Çocuklu bir aile ile yalnız yaşayan bir öğrencinin doğru cevapları farklıdır.
+
+Akıllı alıcı, önce ihtiyaçlarını sayıyla yazar: kaç oda, işe en fazla kaç dakika, en fazla kaç lira. Sonra bir evi beğendiğinde "neyinden vazgeçiyorum?" diye sorar. Ve geri alınamayan kararlara daha çok zaman ayırır: evin rengini sonra değiştirebilirsin, semtini değiştiremezsin.
+</Zihin>
+
+<Tuzak>
+**Gelecekteki ölçek için bugünden tasarlamak.** Saniyede 50 isteği olan bir sistemi saniyede bir milyon istek için tasarlamak, bugün ödenen ve belki hiç gelmeyecek bir gelecek için bir bedeldir. Gerçek darboğazlar ölçüldükçe büyü.
+
+**Takası söylemeden çözüm sunmak.** "Burada Cassandra kullanırız" diyen ama neden PostgreSQL olmadığını, neyi kaybettiğini söylemeyen bir cevap, mülakatta da tasarım belgesinde de eksiktir.
+
+**Bütün sistem için tek bir cevap aramak.** "Biz nihai tutarlı bir sistemiz" ya da "biz her şeyi asenkron yaparız" gibi genel kurallar, farklı ihtiyaçları olan verileri aynı kalıba sokar. Karar veri ve akış bazında verilir.
+</Tuzak>
+
+<KendiniSina soru="Bir e-ticaret sitesinde ürün sayfasındaki 'stokta 3 adet kaldı' bilgisi ile ödeme anındaki stok düşme işlemi için hangi tutarlılık modelini seçersin?">
+Ürün sayfasındaki bilgi için nihai tutarlılık yeterli: birkaç saniye eski bir sayı kullanıcıya zarar vermez ve bu sayfa çok sık okunur, cache'ten hızlı gelmesi önemlidir. Ödeme anındaki stok düşme ise güçlü tutarlı olmalı: aynı son ürünü iki kişiye satmak para ve güven kaybıdır. Bunu tek bir kaynakta, koşullu bir yazma ya da işlemle yaparım ([4.1](/veri-katmani/acid-ve-izolasyon/)). Aynı sistemde iki farklı seçim, çünkü iki farklı soru var.
+</KendiniSina>
+
+<KendiniSina soru="Bir ekip, kullanıcı kaydı sırasında hoş geldin e-postasını senkron gönderiyor. E-posta sağlayıcısı yavaşladığında kayıtlar zaman aşımına uğruyor. Hangi takası yanlış yapmışlar?">
+Kullanıcının cevabını değiştirmeyen bir adımı senkron yapmışlar. Kaydın başarılı olması e-postanın gönderilmesine bağlı değil. E-postayı kuyruğa bırakır, kayıt cevabını hemen dönerim; e-posta işçisi yeniden denemelerle ve tekrar edilebilir şekilde gönderir. Böylece e-posta sağlayıcısının sorunu kayıt akışını etkilemez.
+</KendiniSina>
+
+<KendiniSina soru="Ekibin bir arama özelliği için kendi tam metin arama motorunu yazmak mı, yoksa hazır bir arama motoru ya da yönetilen bir arama hizmeti kullanmak mı gerektiğini tartışıyor. Nasıl karar verirsin?">
+Önce aramanın ürün için ayırt edici olup olmadığına bakarım. Çoğu ürün için değildir; hazır motorlar dil desteği, yazım hatası toleransı ve sıralama gibi yıllarca emek isteyen özellikleri hazır getirir. Yönetilen bir hizmetin maliyetini, kendi kümemizi işletmenin ve kendi motorumuzu yazmanın mühendis zamanıyla karşılaştırırım. Arama gerçekten rakiplerden ayıran özelse, ya da hazır seçeneklerin karşılayamadığı ölçülmüş bir ihtiyaç varsa yazmayı düşünürüm. Kararın geri alınabilirliğine de bakarım: hazır bir motorla başlayıp arayüzü kendi servisimizin arkasına gizlersem, ileride değiştirmek mümkün olur.
+</KendiniSina>
+
+<Ozet>
+- Sistem tasarımında "en iyi" yoktur; bu ihtiyaçlar için **en uygun** vardır. Her kararın bir bedeli vardır ve iyi bir cevap bedeli açıkça söyler.
+- Takasların çoğunda bir taraf **basitlik ve doğruluk**, öbür taraf **ölçek, hız ve bağımsızlıktır**.
+- **Durumsuz** sunucular kolay ölçeklenir; durumu az sayıda, bunun için tasarlanmış katmanda topla.
+- Kullanıcının cevabını değiştiren adımlar **senkron**, sonradan olabilecekler **asenkron**.
+- Tutarlılık seçimi veri bazındadır: "bu veri eski görünürse ne olur?"
+- Seni rakiplerinden ayıranı **yap**, geri kalanı **satın al**.
+- Takası tartarken: ihtiyacı sayıyla söyle, seçenekleri yan yana koy, kaybı açıkça yaz, **geri alınabilirliğe** bak, bugünün on katı için tasarla, kararı gerekçesiyle kaydet.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sistem tasarımında takas ne demektir? Bir örnek verir misin?"**
+
+"Bir özelliği iyileştirmenin başka bir özelliği kötüleştirmesidir. Örneğin veritabanının kopyalarını asenkron güncellemek yazmaları hızlandırır ama ana sunucu çökerse son yazmaların kaybolabilmesine yol açar; senkron güncellemek veri kaybını önler ama her yazmayı yavaşlatır. Hangisini seçeceğimiz, o veri için neyin daha önemli olduğuna bağlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir işlemin senkron mu asenkron mu olacağına nasıl karar verirsin?"**
+
+"Kullanıcının o adımın sonucunu cevabı almadan önce bilmesi gerekip gerekmediğine bakarım. Ödemenin sonucu sipariş cevabını değiştirir, senkron kalır. Fatura, bildirim ve puan gibi adımlar cevabı değiştirmez; onları kuyruğa bırakırım ki yavaşlıkları ve hataları ana akışı etkilemesin ve yük dalgaları kuyrukta emilsin. Asenkron yaptığım adımlar için teslim garantisini, tekrar edilebilirliği, yeniden denemeleri ve başarısız mesajların nereye gideceğini de tasarlarım; kuyruk derinliğini ve gecikmeyi izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ekibin yeni bir mimari karar konusunda ikiye bölündü. Nasıl ilerlersin?"**
+
+"Tartışmayı tercihlerden ihtiyaçlara çekerim: önce iki tarafın da kabul ettiği gereksinimleri sayılarla yazarız, yani yük, gecikme hedefi, tutarlılık ihtiyacı, maliyet sınırı ve ekibin işletebileceği karmaşıklık. Sonra her seçenek için neyi kazandırdığını ve neyi kaybettirdiğini aynı tabloda yan yana koyarız. Kararın geri alınabilirliğini değerlendiririm; geri alınması kolaysa küçük bir deneme ya da prototiple ölçerek hızlıca karar veririz, zorsa daha fazla veri toplar ve riskleri tek tek konuşuruz. Bir karar verildiğinde, gerekçesini, reddedilen seçenekleri ve hangi koşullarda kararı yeniden açacağımızı yazılı bir karar kaydına geçiririm. Böylece tartışma kişiler arasında değil, kısıtlar üzerinden yürür ve kaybeden taraf da kararın neden verildiğini bilir."
+</Mulakat>
+
+<Gezinti ders="buyuk-takaslar" />

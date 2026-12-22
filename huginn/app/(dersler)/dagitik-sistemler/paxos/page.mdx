@@ -1,0 +1,192 @@
+export const metadata = {
+  title: "8.6 Paxos",
+  description: "Birkaç makinenin, bazıları çökse ve mesajlar gecikse bile tek bir değer üzerinde anlaşması: consensus probleminin tanımı, neden zor olduğu, Paxos'un iki aşaması (hazırla ve kabul et), öneri numaraları ve kesişen çoğunluklar, birbirini engelleyen öneriler ve kararlı bir liderle Multi-Paxos.",
+};
+
+<Baslik
+  ders="paxos"
+  lead="Lider seçmek, bir kilidin kimde olduğuna karar vermek, bir işlem günlüğüne sıradaki kaydı eklemek: hepsi aynı soruya iner. Birkaç makine, bazıları çökebilirken ve mesajlar istediği kadar gecikebilirken, tek bir değer üzerinde nasıl anlaşır ve bir kez anlaştıktan sonra bu kararı asla nasıl bozmaz? Paxos bu sorunun ilk kanıtlanmış cevaplarından biridir."
+/>
+
+<Senaryo>
+Fincan'ın zamanlanmış işleri (gece raporları, kahvecilere ödeme aktarımları) üç makinede çalışan bir zamanlayıcıdan başlatılıyordu. Aynı işin iki kez başlatılmaması için makineler kendi aralarında "bu gecenin ödeme işini kim başlatacak?" sorusuna karar veriyordu.
+
+İlk sürümün kuralı basitti: her makine diğer ikisine "ben başlatıyorum" mesajı gönderiyor, ilk mesajı gönderen kazanıyordu. Bir gece ağdaki kısa bir gecikme yüzünden iki makine birbirinin mesajını geç aldı ve ikisi de kendini kazanan sandı. Kahvecilere ödemeler **iki kez** aktarıldı.
+
+Ekip "ilk gönderen" diye bir şeyin dağıtık bir sistemde tanımlı olmadığını, gerçek bir **consensus** algoritmasına ihtiyaç duyduklarını öğrendi.
+</Senaryo>
+
+## Consensus: tanım
+
+Birkaç düğüm, bir değer üzerinde anlaşmak istiyor. Bir consensus algoritması üç şeyi garanti etmelidir:
+
+1. **Anlaşma:** iki düğüm asla farklı değerlere karar vermez.
+2. **Geçerlilik:** karar verilen değer, birinin önerdiği bir değerdir (her zaman "hayır" diyen bir algoritma işe yaramaz).
+3. **Sonlanma:** yeterince düğüm çalıştığı ve ağ yeterince uzun süre düzgün davrandığı sürece, eninde sonunda bir karara varılır.
+
+İlk ikisi **güvenlik** (safety) özelliğidir: asla yanlış bir şey olmaz. Üçüncüsü **ilerleme** (liveness) özelliğidir: eninde sonunda doğru bir şey olur.
+
+Kanıtlanmış bir sonuç, mesaj gecikmelerinin sınırsız olabildiği bir sistemde, tek bir düğüm bile çökebiliyorsa, **her durumda** sonlanmayı garanti eden kesin bir consensus algoritmasının olamayacağını söyler (FLP sonucu). Sebebi 8.4'teki belirsizliktir: yavaş bir düğüm ile ölü bir düğüm ayırt edilemez ([8.4](/dagitik-sistemler/hata-tespiti/)). Pratik algoritmalar bu yüzden şunu yapar: **güvenliği her koşulda** korur, **ilerlemeyi** ise ağın makul davrandığı dönemlerde sağlar. Paxos tam olarak böyledir.
+
+## Çoğunlukların kesişmesi
+
+Paxos'un ve neredeyse bütün consensus algoritmalarının temelinde basit bir gözlem vardır: 5 düğümden herhangi 3'ü ile herhangi başka 3'ü **en az bir ortak düğüm** içerir. Bir karar çoğunlukla verilmişse, sonraki her çoğunlukta o kararı bilen en az bir düğüm vardır.
+
+<Hesap title="Kaç düğüm, kaç arızaya dayanır?">
+1. **2f + 1** düğümlü bir sistem, **f** düğümün çökmesine dayanır; çünkü kalan f + 1 düğüm hâlâ çoğunluktur.
+2. 3 düğüm: 1 arıza. 5 düğüm: 2 arıza. 7 düğüm: 3 arıza.
+3. 4 düğüm, 3 düğümden daha iyi değildir: çoğunluk 3'tür ve yine yalnızca 1 arızaya dayanır. Bu yüzden consensus kümeleri hep **tek sayıda** düğümle kurulur.
+4. Her düğüm eklemek her kararın mesaj sayısını ve gecikmesini artırır: bir karar, çoğunluğun **en yavaş üyesi** kadar sürer. 5 düğüm çoğu sistem için tatlı noktadır: aynı anda bir bakım ve bir beklenmedik arızaya dayanır.
+5. Bölünmede çoğunluğu gören taraf karar vermeye devam eder; azınlık tarafı hiçbir karar veremez ([8.1](/dagitik-sistemler/cap/)).
+</Hesap>
+
+## Roller
+
+Paxos'ta üç rol vardır; bir düğüm birden fazla rolü üstlenebilir:
+
+- **Önerici** (proposer): bir değer önerir ve kabul ettirmeye çalışır.
+- **Kabul edici** (acceptor): önerilere oy verir. Kararın hafızası onlardadır.
+- **Öğrenici** (learner): hangi değere karar verildiğini öğrenir ve kullanır.
+
+## İki aşama
+
+Her önerinin, bütün önericiler arasında benzersiz ve sürekli büyüyen bir **öneri numarası** vardır (örneğin "sayaç.düğüm_kimliği": 7.2, 8.1, 8.3).
+
+**1. Aşama: hazırla ve söz ver.**
+
+1. Önerici bir öneri numarası **n** seçer ve kabul edicilere "**hazırla(n)**" mesajı gönderir.
+2. Her kabul edici, n gördüğü en büyük numaradan büyükse şu **sözü** verir: "Bundan sonra n'den küçük numaralı hiçbir öneriyi kabul etmeyeceğim." Cevabına, daha önce **kabul ettiği** bir değer varsa onu ve numarasını ekler.
+
+**2. Aşama: kabul et.**
+
+3. Önerici çoğunluktan söz aldıysa, bir değer seçer. **Kural:** cevaplardan herhangi biri daha önce kabul edilmiş bir değer içeriyorsa, önerici **kendi değerini değil**, bunlardan en büyük numaralı olanın değerini önermek **zorundadır**. Hiçbiri değer içermiyorsa kendi değerini önerebilir.
+4. Önerici kabul edicilere "**kabul et(n, değer)**" gönderir.
+5. Her kabul edici, bu arada daha büyük bir numaraya söz vermediyse değeri kabul eder.
+6. Çoğunluk aynı (n, değer) çiftini kabul ettiğinde değer **seçilmiştir**. Öğreniciler bunu kabul edicilerden öğrenir.
+
+<Diyagram
+  baslik="Paxos'un iki aşaması"
+  ipucu="önce söz al, sonra kabul ettir"
+  kutular={[
+    { id: "p", ad: "Önerici", alt: "numara: 8.1", tur: "sunucu", x: 0, y: 1 },
+    { id: "a1", ad: "Kabul edici 1", tur: "veri", x: 1.6, y: 0 },
+    { id: "a2", ad: "Kabul edici 2", tur: "veri", x: 1.6, y: 1 },
+    { id: "a3", ad: "Kabul edici 3", alt: "ulaşılamıyor", tur: "veri", x: 1.6, y: 2 },
+    { id: "l", ad: "Öğrenici", alt: "karar: A işi", tur: "istemci", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "p", e: "a1", etiket: "hazırla, kabul et", cift: true },
+    { den: "p", e: "a2", cift: true },
+    { den: "p", e: "a3", kesikli: true },
+    { den: "a1", e: "l", etiket: "kabul ettim" },
+    { den: "a2", e: "l" },
+  ]}
+  vurgu={["p"]}
+  aciklama="Önerici, numarası 8.1 olan öneri için önce üç kabul ediciden söz ister; ikisinden söz alır, yani çoğunluğa ulaşır. Sonra değeri kabul ettirir; iki kabul edici kabul edince değer seçilmiş olur ve öğrenici bunu kabul edicilerden öğrenir. Üçüncü kabul edicinin ulaşılamaz olması kararı engellemez."
+/>
+
+## Neden işe yarıyor?
+
+Bütün güvenlik, 3. adımdaki kurala dayanır. Bir değer bir kez çoğunlukça kabul edildiyse, daha büyük numaralı **her** önerinin 1. aşamasında topladığı çoğunlukta, o değeri kabul etmiş en az bir kabul edici bulunur (çoğunluklar kesişir). Önerici bu değeri görür ve onu önermek zorunda kalır. Böylece seçilmiş bir değer **asla değişmez**; sonraki öneriler aynı değeri yeniden onaylar.
+
+Senaryoya uygulayalım: makine 1, "ödemeyi ben başlatırım" değerini numara 7.1 ile kabul ettirdi. Makine 2 geç kalıp 8.2 numarasıyla "ben başlatırım" diye öneride bulunur. Topladığı çoğunlukta en az bir kabul edici "7.1'de makine 1 kabul edildi" der; makine 2 artık bu değeri önermek zorundadır. Karar makine 1'de kalır.
+
+## Birbirini engelleyen öneriler
+
+Paxos güvenliği her koşulda korur; ama ilerlemeyi garanti etmez. İki önerici şöyle bir döngüye girebilir:
+
+1. Önerici A, 1. aşamayı numara 1 ile tamamlar.
+2. Önerici B, 1. aşamayı numara 2 ile tamamlar; kabul ediciler artık 1'i kabul etmez.
+3. A'nın 2. aşaması reddedilir; A numara 3 ile yeniden dener.
+4. B'nin 2. aşaması reddedilir; B numara 4 ile yeniden dener...
+
+Hiçbir yanlış karar verilmez, ama hiç karar da verilmez. Çözüm basittir: önericiler yeniden denemeden önce **rastgele** bir süre bekler ya da daha iyisi, tek bir **lider** önerici seçilir ve diğerleri ona iletir.
+
+## Multi-Paxos: bir değer değil, bir günlük
+
+Gerçek sistemler tek bir değere değil, **bir değerler dizisine** karar verir: "1. işlem şu, 2. işlem şu, 3. işlem şu." Her kayıt için ayrı bir Paxos turu çalıştırmak, her karar için iki gidiş dönüş demektir.
+
+**Multi-Paxos** bunu kısaltır: bir lider bir kez 1. aşamayı **bütün gelecek kayıtlar için** tamamlar. Ardından lider değiştiği sürece, her yeni kayıt için yalnızca 2. aşama, yani **tek bir** gidiş dönüş gerekir. Lider çökerse yeni bir lider daha büyük numarayla 1. aşamayı yeniden yapar; bu sırada önceki liderin yarım bıraktığı kayıtları da öğrenip tamamlar.
+
+<Hesap title="Bir karar ne kadar sürer?">
+1. 5 düğüm aynı veri merkezinde, gidiş dönüş **0,5 ms**; her kabul edici kararını diske yazmadan cevap vermemeli, disk yazması **1 ms**.
+2. Klasik Paxos: 2 gidiş dönüş + 2 disk yazması ≈ **3 ms** karar başına.
+3. Multi-Paxos, kararlı lider: 1 gidiş dönüş + 1 disk yazması ≈ **1,5 ms**.
+4. Aynı 5 düğüm üç bölgeye dağıtılırsa gidiş dönüş **30-80 ms**: her karar en az bir bölgeler arası gidiş dönüş kadar sürer. Bölge kaybına dayanmanın bedeli, her yazmada onlarca milisaniyedir ([8.1](/dagitik-sistemler/cap/)).
+5. Kararları toplu yapmak (birkaç işlemi tek bir kayıtta önermek) gecikmeyi değil ama işlem başına maliyeti düşürür: saniyede binlerce karar.
+</Hesap>
+
+## Paxos'un pratikteki yeri
+
+Paxos kanıtlanmış ve sağlamdır, ama makalede anlatılan çekirdek ile çalışan bir sistem arasında büyük bir boşluk vardır: lider seçimi, günlükteki boşlukların doldurulması, üyelik değişiklikleri, anlık görüntüler ve günlüğün kısaltılması. Bunlar makalede ayrıntılı tanımlanmadığı için her ekip kendi çözümünü yazar ve hata yapması kolaydır. **Raft** bu boşluğu doldurmak için, anlaşılabilirliği birinci hedef alarak tasarlandı ([8.7](/dagitik-sistemler/raft/)). Bugün birçok yeni sistem Raft kullanır; ama Paxos'un fikirleri (öneri numaraları, kesişen çoğunluklar, söz ver ve kabul et) bütün consensus algoritmalarının ortak dilidir.
+
+Uygulama geliştiricisi olarak consensus algoritmasını genellikle kendin yazmazsın; onu içeren bir yapılandırma ya da koordinasyon servisini kullanırsın ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+
+<Takas title="Karar vermenin yolları">
+| | Tek bir karar verici | "İlk gönderen kazanır" | Paxos / Raft |
+|---|---|---|---|
+| Doğruluk | Doğru (tek kaynak) | Yanlış (gecikmede iki kazanan) | Her koşulda doğru |
+| Karar verici çökerse | Karar verilemez | Belirsiz | Çoğunluk yaşadıkça devam |
+| Gecikme | Bir gidiş dönüş | Bir gidiş dönüş | Çoğunluk gidiş dönüşü, diske yazma |
+| Karmaşıklık | Düşük | Düşük | Yüksek; hazır bir servis kullan |
+</Takas>
+
+<Zihin title="kasabanın meclisi ve numaralı önergeler">
+Bir kasaba meclisinin beş üyesi var ve meclis hiçbir zaman tam toplanamıyor: üyeler hasta, yolda, telefonları çekmiyor. Yine de bir karar almaları ve bir kez aldıkları kararı asla bozmamaları gerekiyor.
+
+Önerge vermek isteyen biri önce bir numara alır, örneğin 12, ve üyelere sorar: "12 numaralı önergeyi dinler misiniz? Daha önce bir şey kabul ettiyseniz söyleyin." Üyeler "12'den küçük numaralı önergeleri artık dinlemeyeceğiz" diye söz verir ve daha önce kabul ettikleri bir şey varsa onu söyler. Üyelerin çoğu daha önce bir önergeyi kabul ettiklerini söylerse, önerge sahibi kendi fikrini bir kenara bırakır ve o önergeyi yeniden oylatır.
+
+Üç üye aynı önergeyi kabul ettiğinde karar alınmıştır. Sonradan gelen hiç kimse, hangi üç üyeyle konuşursa konuşsun, bu kararı fark etmeden geçemez; çünkü her üçlü, önceki üçlüyle en az bir kişiyi paylaşır.
+</Zihin>
+
+<Tuzak>
+**"İlk gönderen" ya da "en büyük kimlik" gibi kurallarla karar vermek.** Mesajlar geciktiğinde her düğüm farklı bir "ilk" görür ve iki kazanan çıkar. Tek bir karar için kanıtlanmış bir consensus algoritması kullan.
+
+**Çift sayıda düğüm kurmak.** 4 düğüm, 3 düğümden fazla arızaya dayanmaz ama her kararda daha çok düğüm bekler.
+
+**Kabul edicilerin kararlarını diske yazmadan cevap vermesi.** Bir kabul edici söz verdikten sonra yeniden başlar ve sözünü unutursa, çoğunlukların kesişmesi garantisi bozulur ve iki farklı değer seçilebilir.
+
+**Consensus'u kendin yazmak.** Çekirdek fikir kısa olsa da çalışan bir sistemin ayrıntıları hataya çok açıktır. Kanıtlanmış ve test edilmiş bir uygulama ya da bir koordinasyon servisi kullan.
+</Tuzak>
+
+<KendiniSina soru="Neden bir önerici, 1. aşamada daha önce kabul edilmiş bir değer görürse kendi değerini bırakıp onu önermek zorunda?">
+Çünkü o değer zaten çoğunlukça seçilmiş olabilir. Önerici bunu bilemez; yalnızca kendi topladığı çoğunlukta bir kabul edicinin o değeri kabul ettiğini görür. Kendi değerini önerseydi ve bu kabul edilseydi, önceden seçilmiş bir karar değişmiş olurdu; bu da anlaşma özelliğini bozardı. En büyük numaralı kabul edilmiş değeri yeniden önermek, seçilmiş bir değerin her zaman korunmasını sağlar.
+</KendiniSina>
+
+<KendiniSina soru="5 düğümlü bir Paxos kümesinde 2 düğüm çöktü. Sistem karar verebilir mi? Ya 3 düğüm çökerse?">
+2 düğüm çöktüğünde kalan 3 düğüm hâlâ çoğunluktur ve sistem karar vermeye devam eder. 3 düğüm çökerse kalan 2 düğüm çoğunluk oluşturamaz; hiçbir öneri ne 1. ne 2. aşamayı tamamlayabilir ve yeni karar verilemez. Ama güvenlik bozulmaz: daha önce verilmiş kararlar korunur ve düğümler geri geldiğinde sistem kaldığı yerden devam eder.
+</KendiniSina>
+
+<KendiniSina soru="Paxos neden ilerlemeyi her koşulda garanti edemez ve pratikte bu sorun nasıl çözülür?">
+İki önerici sırayla daha büyük numaralarla 1. aşamayı tamamlayıp birbirlerinin 2. aşamasını geçersiz kılabilir ve bu döngü sürdükçe hiç karar verilmez. Daha temelde, mesaj gecikmelerinin sınırsız olabildiği bir sistemde yavaş bir düğümle ölü bir düğüm ayırt edilemediği için hiçbir kesin algoritma her koşulda sonlanmayı garanti edemez. Pratikte tek bir lider önerici seçilir ve diğerleri isteklerini ona iletir; çakışma olduğunda önericiler rastgele sürelerle bekler. Ağ makul davrandığı sürece bu, kararların hızla verilmesini sağlar.
+</KendiniSina>
+
+<Ozet>
+- **Consensus**: birkaç düğüm, bazıları çökse ve mesajlar gecikse bile tek bir değer üzerinde anlaşır; **güvenlik** her koşulda, **ilerleme** ağ makulken sağlanır.
+- **2f + 1** düğüm, **f** arızaya dayanır; kümeler tek sayıda düğümle kurulur.
+- Temel fikir: **çoğunluklar kesişir**; seçilmiş bir değeri bilen en az bir düğüm her çoğunlukta vardır.
+- **1. aşama**: öneri numarasıyla söz al; daha önce kabul edilmiş değerleri öğren. **2. aşama**: değeri kabul ettir; varsa önceden kabul edilmiş değeri önermek zorunludur.
+- Birbirini engelleyen öneriler ilerlemeyi durdurabilir; çözüm **tek bir lider** ve rastgele bekleme.
+- **Multi-Paxos**: kararlı bir liderle her yeni kayıt tek gidiş dönüş sürer.
+- Paxos'u kendin yazma; bir consensus servisi ya da kanıtlanmış bir uygulama kullan.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Consensus problemi nedir ve neden önemlidir?"**
+
+"Birden çok makinenin, bazıları çökebilirken ve mesajlar gecikebilirken, tek bir değer üzerinde anlaşmasıdır; örneğin kimin lider olacağı ya da bir işlem günlüğüne sıradaki kaydın ne olacağı. Önemlidir, çünkü lider seçimi, dağıtık kilitler ve tutarlı kopyalama gibi birçok mekanizma buna dayanır. Doğru bir algoritma iki düğümün asla farklı kararlara varmamasını ve yeterli sayıda düğüm çalıştıkça bir karara ulaşılmasını sağlar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Paxos'un iki aşamasını anlatır mısın?"**
+
+"Birinci aşamada önerici benzersiz ve büyük bir öneri numarası seçer ve kabul edicilerden söz ister. Kabul ediciler bu numaradan küçük önerileri artık kabul etmeyeceklerine söz verir ve daha önce kabul ettikleri bir değer varsa bildirir. Önerici çoğunluktan söz alınca ikinci aşamaya geçer: gelen cevaplarda daha önce kabul edilmiş bir değer varsa en büyük numaralı olanı, yoksa kendi değerini kabul ettirmeye çalışır. Çoğunluk aynı değeri kabul ettiğinde değer seçilmiş olur. Çoğunlukların kesişmesi, seçilmiş bir değerin sonraki önerilerle değişmemesini garanti eder."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bölgeler arası çalışan bir consensus kümesini nasıl yerleştirirsin ve neleri dengelersin?"**
+
+"Önce hangi arızaya dayanmak istediğime karar veririm. Tek bir bölgenin kaybına dayanmak istiyorsam düğümleri en az üç bölgeye dağıtırım, örneğin 2-2-1 şeklinde beş düğüm; böylece hiçbir bölge tek başına çoğunluğu taşımaz ve herhangi bir bölge kaybında çoğunluk kalır. Bunun bedeli her kararın en az bir bölgeler arası gidiş dönüş sürmesidir; lideri istemcilerin çoğunun bulunduğu bölgeye yakın tutar ve çoğunluğun en yakın bölgelerden tamamlanmasını sağlarım. Gecikmeye duyarlı okumaları lider kirasıyla liderden ya da sınırlı eskiliği kabul eden takipçilerden yapar, yazmaları toplu hale getirerek işlem başına maliyeti düşürürüm. Kümeyi küçük tutar, büyük veriyi consensus kümesine değil, onun koordine ettiği ayrı bir depolama katmanına koyarım."
+</Mulakat>
+
+<Gezinti ders="paxos" />

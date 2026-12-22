@@ -1,0 +1,206 @@
+export const metadata = {
+  title: "9.11 Yakındaki yerler ve araç çağırma",
+  description: "Konuma göre arama ve eşleştirme: enlem ve boylamla neden doğrudan sorgulanamayacağı, geohash ve dörtlü ağaç (quadtree) ile mekânsal indeks, hücre sınırları ve komşu hücreler; durağan yerler için okuma ağırlıklı bir tasarım, saniyede milyonlarca konum güncellemesi alan kuryeler ve sürücüler için bellek içi indeks, eşleştirme, çift atamayı önlemek ve şehirlere göre bölümleme.",
+};
+
+<Baslik
+  ders="yakindaki-yerler"
+  lead="'Bana 2 km içindeki kahvecileri göster' ve 'bu siparişi en yakın boştaki kuryeye ver' cümleleri benzer görünür, ama iki çok farklı sistem gerektirir. Birincisinde yerler neredeyse hiç hareket etmez ve milyonlarca kez okunur; ikincisinde kuryeler her birkaç saniyede bir konum değiştirir ve her eşleştirme bir yarıştır. İkisinin ortak noktası, iki boyutlu bir yakınlık sorusunu bir bilgisayarın hızlı cevaplayabileceği bir biçime çevirmektir."
+/>
+
+<Senaryo>
+Fincan'ın ana ekranı "yakınındaki kahveciler" listesiydi. İlk sürüm şu sorguyu çalıştırıyordu: bütün kahvecileri al, her biri için kullanıcıya uzaklığı hesapla, 2 km'den yakın olanları sırala. 2.000 kahveciyle sorun yoktu. 300.000 kahveciye ulaşıldığında her açılışta 300.000 uzaklık hesaplanıyordu ve sayfa saniyeler sürüyordu.
+
+Aynı dönemde Fincan kendi kurye ağını kurdu. 40.000 kurye her 4 saniyede bir konum gönderiyordu ve her yeni sipariş için en yakın boştaki kurye bulunmalıydı. İlk denemede iki sipariş aynı kuryeye aynı saniyede atandı; kurye hangisini alacağını bilemedi.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- **Yerler:** bir konum ve yarıçap verildiğinde yakındaki kahvecileri, uzaklığa ve puana göre sıralı getir. Kahveci ekleme ve güncelleme.
+- **Kuryeler:** kuryeler konumlarını düzenli gönderir. Bir sipariş için en yakın uygun kuryeleri bul ve **tek bir** kuryeye ata.
+
+**Fonksiyonel olmayan:**
+
+- Yer araması p99 **100 ms** altında; okuma çok ağırlıklı.
+- Kurye konumları en fazla **birkaç saniye** eski olabilir.
+- Bir kurye aynı anda iki siparişe atanmamalı.
+- Şehir bazında yüksek erişilebilirlik.
+
+**Kapsam dışı:** yol tarifi ve varış süresi hesabı ([9.12](/ileri-seviye/harita/)), fiyatlandırma.
+
+## 2. Kabaca hesap
+
+<Hesap title="İki farklı yük">
+1. **Yerler:** 300.000 kahveci, kayıt başına ~1 KB: **300 MB**. Tek bir makinenin belleğine sığar.
+2. Yer araması: günde **50 milyon** açılış, tepe saatte ortalamanın 5 katı: 50 × 10⁶ / 86.400 × 5 ≈ saniyede **3.000** arama. Kahveci güncellemesi saniyede birkaç tane.
+3. **Kuryeler:** 40.000 aktif kurye, 4 saniyede bir konum: saniyede **10.000** konum güncellemesi. Ölçek büyüdükçe (araç çağırma ölçeğinde) saniyede **1 milyon**.
+4. Konum kaydı ~50 bayt: 1 milyon sürücü × 50 bayt = **50 MB** anlık konum. Bellekte tutulabilir; ama her güncellemeyi bir diske yazmak gereksiz ve pahalıdır.
+5. Eşleştirme: saniyede **500** sipariş; her biri yakındaki ~20 kuryeyi değerlendirir.
+</Hesap>
+
+## 3. API
+
+```
+GET  /yerler/yakin?enlem=41.03&boylam=29.02&yaricap=2000&siralama=uzaklik
+     → [ { kahveci_id, ad, uzaklik_m, puan }, ... ]
+
+POST /kuryeler/{id}/konum    { enlem, boylam, zaman, durum }   → 204
+POST /eslestir               { siparis_id, alis_konumu }       → { kurye_id }
+```
+
+## 4. Mekânsal indeks
+
+Neden bir veritabanı indeksi yetmez? `enlem` ve `boylam` sütunlarına ayrı ayrı indeks koymak, "enlemi şu aralıkta olanlar" sorgusunu hızlandırır; ama bu, dünyanın etrafında ince bir şerittir ve milyonlarca satır döner. Sonra boylam filtresi uygulanır. İki boyutlu yakınlık, tek boyutlu indekslerle verimli sorgulanamaz.
+
+### Geohash
+
+Dünya ikiye bölünür (batı ve doğu), her yarı tekrar ikiye (güney ve kuzey), ve böyle devam eder. Her bölünme bir bit ekler; bitler kısa bir metne çevrilir. Sonuç, her konum için bir **geohash**tir: `sxk9` İstanbul'un bir bölgesi, `sxk97` onun içindeki daha küçük bir hücre.
+
+- Aynı önekle başlayan geohash'ler aynı bölgededir: "sxk97 ile başlayanları getir" yakınlık sorgusunu **tek boyutlu bir önek aramasına** çevirir; sıradan bir B-ağacı indeksi yeter ([4.2](/veri-katmani/indeks-btree-lsm/)).
+- Hücre boyutu önek uzunluğuyla seçilir: 5 karakter ~**4,9 km × 4,9 km**, 6 karakter ~**1,2 km × 0,6 km**.
+- **Sınır sorunu:** kullanıcı bir hücrenin kenarındaysa, 50 metre ötesindeki kahveci komşu hücrededir ve öneki tamamen farklı olabilir. Bu yüzden arama her zaman kullanıcının hücresi **ve 8 komşu hücresi** üzerinden yapılır; sonra gerçek uzaklık hesaplanıp yarıçap dışındakiler atılır.
+
+<Hesap title="2 km'lik arama kaç kahveciyi tarar?">
+1. 2 km yarıçap için hücre boyutu en az 2 km olmalı: 5 karakterlik geohash (~4,9 km).
+2. 9 hücre: ~3 × 4,9 = 14,7 km kenarlı kare, ~**216 km²**.
+3. İstanbul'un merkezinde km² başına ~**50** kahveci: ~**10.800** aday. Bunların uzaklığı hesaplanır, 2 km içindekiler (π × 4 ≈ 12,6 km², ~**630**) kalır.
+4. 300.000 yerine 10.800 hesap: **28 kat** daha az. Daha sık bölgelerde 6 karakterlik hücreler ve daha geniş bir komşu halkası kullanılarak aday sayısı daha da azaltılır.
+</Hesap>
+
+### Dörtlü ağaç (quadtree)
+
+Geohash her yerde aynı hücre boyutunu kullanır; ama İstanbul'un merkezi ile bir köy aynı yoğunlukta değildir. **Quadtree**, dünyayı dört parçaya böler ve bir parçada belirli sayıdan (örneğin 100) fazla yer varsa yalnızca **o parçayı** tekrar dörde böler. Yoğun bölgelerde küçük, seyrek bölgelerde büyük hücreler oluşur; her yaprak hücrede kabaca eşit sayıda yer bulunur.
+
+Quadtree bellekte tutulan bir ağaçtır; arama, kullanıcının bulunduğu yaprağa inmek ve komşu yaprakları dolaşmaktır. 300.000 kahveci için birkaç megabayt yer kaplar ve her sunucuda bir kopyası tutulabilir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Yerler ve kuryeler için iki yol"
+  ipucu="yerler okunur, kuryeler akar"
+  kutular={[
+    { id: "kul", ad: "Kullanıcı", tur: "istemci", x: 0, y: 0 },
+    { id: "yer", ad: "Yer arama", alt: "quadtree bellekte", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "ydb", ad: "Kahveci veritabanı", alt: "kaynak kayıt", tur: "veri", x: 3, y: 0 },
+    { id: "kur", ad: "Kurye uygulaması", tur: "istemci", x: 0, y: 1.6 },
+    { id: "kon", ad: "Konum servisi", alt: "şehre göre bölümlü", tur: "cache", x: 1.5, y: 1.6 },
+    { id: "esl", ad: "Eşleştirme", alt: "atomik atama", tur: "sunucu", x: 3, y: 1.6 },
+  ]}
+  oklar={[
+    { den: "kul", e: "yer", etiket: "yakın" },
+    { den: "ydb", e: "yer", kesikli: true },
+    { den: "kur", e: "kon", etiket: "4 sn" },
+    { den: "esl", e: "kon", etiket: "aday" },
+  ]}
+  vurgu={["kon"]}
+  aciklama="Yer arama servisi kahvecileri bellekteki bir mekânsal indeksten bulur; indeks kaynak veritabanındaki değişikliklerle düzenli olarak yenilenir. Kuryeler konumlarını birkaç saniyede bir, şehirlere göre bölümlenmiş bellek içi bir konum servisine gönderir. Eşleştirme servisi siparişe yakın aday kuryeleri bu servisten alır ve atamayı atomik olarak yapar."
+/>
+
+**Yerler:** kaynak kayıt bir veritabanındadır. Arama servisi bütün kahvecileri belleğe yükleyip bir quadtree (ya da geohash indeksi) kurar; veritabanındaki değişiklikler bir değişiklik akışıyla birkaç saniye içinde indekslere yansır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)). Arama servisi durumsuzdur ve yatay ölçeklenir; sonuçlar popüler bölgeler için kısa süreli cache'lenir.
+
+**Kuryeler:** konum güncellemeleri kalıcı bir veritabanına değil, bellekteki bir **konum servisine** gider. Servis, her geohash hücresi için o hücredeki kuryelerin kümesini tutar: kurye hücre değiştirdiğinde eski kümeden çıkar, yenisine girer. Konum geçmişi (teslimat kanıtı, analiz) ayrı olarak bir akışa yazılır ve toplu olarak saklanır ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+
+## 6. Derinleşme
+
+### Saniyede bir milyon konum güncellemesi
+
+- **Şehre göre bölümleme:** kuryeler şehirlerine göre farklı konum servisi düğümlerine gider; İstanbul'daki bir sipariş Ankara'daki kuryelere hiç bakmaz. Çok büyük şehirler bölgelere bölünür ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+- **Yazma yolunu hafif tut:** güncelleme bellekte tek bir kayıt değişikliğidir; hücre değişmediyse indeks hiç değişmez.
+- **Eski konumları at:** 30 saniyedir güncelleme göndermeyen kurye, uygulaması kapanmış ya da bağlantısı kopmuş sayılır ve aday listesinden çıkar (bir tür kira, [8.4](/dagitik-sistemler/hata-tespiti/)).
+- **Kalıcılık:** konum servisi düğümü çökerse anlık konumlar kaybolur; ama 4 saniye içinde kuryeler yeni konumlarını gönderir ve indeks kendiliğinden dolar. Bu verinin kopyalanması bile gerekmeyebilir: kısa süreli eksiklik, kalıcılığın maliyetinden ucuzdur.
+
+### Eşleştirme
+
+1. Siparişin alış noktası için kurye hücresi ve komşu hücrelerden **uygun** (boşta, doğru araç türü) kuryeler alınır.
+2. Adaylar kuş uçuşu uzaklığa göre ön elenir, sonra en iyi birkaçı için **gerçek varış süresi** harita servisinden hesaplanır; nehir ya da köprü kuş uçuşu uzaklığı yanıltır ([9.12](/ileri-seviye/harita/)).
+3. En iyi kurye seçilir ve **atomik olarak** atanır.
+
+### Çift atamayı önlemek
+
+Senaryodaki hata: iki eşleştirme süreci aynı anda aynı kuryeyi "boşta" gördü ve ikisi de ona atadı. Çözüm, atamanın **koşullu** olmasıdır:
+
+```
+kurye 8812'nin durumunu "boşta"dan "atandı:siparis_551"e çevir,
+yalnızca durumu hâlâ "boşta" ise.
+```
+
+Bu, kurye kaydı üzerinde bir karşılaştır ve değiştir işlemidir ([8.11](/dagitik-sistemler/optimistic-concurrency/)). İkinci süreç başarısız olur ve listedeki bir sonraki kuryeyi dener. Kuryenin kabul etmesi için bir süre tanınır (örneğin 15 saniye); kabul etmezse durum yeniden "boşta"ya döner ve sipariş başka bir kuryeye gider.
+
+Yoğun bölgelerde her siparişi tek tek en yakın kuryeye vermek toplamda kötü sonuç verebilir; birkaç saniyelik pencerede biriken siparişleri ve kuryeleri **toplu eşleştirmek**, toplam bekleme süresini azaltır.
+
+## 7. Darboğazlar ve takaslar
+
+- **Sıcak hücreler:** bir stadyumun çıkışında binlerce talep tek bir hücreye yığılır; o hücre daha küçük hücrelere bölünür ya da quadtree uyarlanır.
+- **Konum tazeliği ile maliyet:** her saniye konum göndermek daha doğru eşleştirme ama 4 kat yük ve pil tüketimi demektir. Kurye hareket etmiyorsa ya da siparişsiz ve şehir dışındaysa gönderim seyrekleştirilir.
+- **Kuş uçuşu ile gerçek süre:** gerçek varış süresi pahalıdır; yalnızca ön elemeden geçen birkaç aday için hesaplanır.
+
+<Takas title="Mekânsal indeks seçimi">
+| | Geohash | Quadtree | Bütün kayıtları tarama |
+|---|---|---|---|
+| Yapı | Sabit boyutlu hücreler, metin önekleri | Yoğunluğa göre bölünen ağaç | Yok |
+| Yoğunluk farkları | Kötü (sabit hücre) | İyi (uyarlanır) | Önemsiz |
+| Veritabanında tutmak | Kolay (B-ağacı önek araması) | Zor (bellek içi yapı) | Kolay |
+| Sık güncelleme | Kolay (hücre değişikliği) | Ağacın yeniden dengelenmesi gerekebilir | Kolay |
+| Uygun yer | Hareketli nesneler, basit sorgular | Durağan yerler, değişken yoğunluk | Çok küçük veri |
+</Takas>
+
+<Zihin title="posta kodları">
+Bir şehri posta kodlarına bölmek gibi düşün. "34710'daki fırınları göster" demek, şehirdeki bütün fırınların adresini tek tek okumaktan çok daha hızlıdır. Ama sokağın karşısındaki fırın 34714'te olabilir; bu yüzden komşu posta kodlarına da bakarsın (komşu hücreler).
+
+Kalabalık semtlerde bir posta kodu binlerce dükkân içerirken, köylerde bir kod neredeyse boştur; daha akıllı bir sistem kalabalık semtleri daha küçük kodlara böler (quadtree). Kuryeler ise sürekli hareket eder; onları bir deftere yazmak yerine her an hangi posta kodunda olduklarını gösteren bir tahtada tutarsın ve tahtada bir kuryenin adına "atandı" yazılırken bir başkası aynı kuryeye yazamaz.
+</Zihin>
+
+<Tuzak>
+**Enlem ve boylama ayrı indeks koyup yakınlık sorgusu yapmak.** Tek boyutlu indeksler iki boyutlu yakınlığı verimli bulamaz. Geohash ya da quadtree gibi bir mekânsal indeks kullan.
+
+**Yalnızca kullanıcının hücresine bakmak.** Hücre kenarındaki yakın yerler komşu hücrededir. Komşu hücreleri de tara ve gerçek uzaklıkla filtrele.
+
+**Her konum güncellemesini kalıcı veritabanına yazmak.** Saniyede milyonlarca yazma gereksiz bir yük yaratır. Anlık konumları bellekte tut, geçmişi toplu olarak bir akışa yaz.
+
+**Atamayı koşulsuz yapmak.** Eşzamanlı eşleştirmeler aynı kuryeyi birden fazla siparişe verir. Durumu karşılaştır ve değiştir ile güncelle.
+
+**Kuş uçuşu uzaklığı varış süresi saymak.** Nehirler, köprüler ve tek yönlü yollar sıralamayı bozar. Ön elemeden sonra gerçek süreyi hesapla.
+</Tuzak>
+
+<KendiniSina soru="Neden kahveci araması ve kurye eşleştirmesi için farklı tasarımlar kullanıyoruz?">
+Kahveciler nadiren yer değiştirir ve milyonlarca kez okunur; bu yük, bellekte tutulan ve her sunucuda bir kopyası olan, yoğunluğa uyarlanan bir quadtree ile çok hızlı okunabilir; güncellemeler saniyeler içinde yansıtılabilir. Kuryeler ise birkaç saniyede bir konum değiştirir; saniyede milyonlarca güncelleme için yazma yolu çok hafif olmalıdır. Bunun için şehirlere göre bölümlenmiş, bellekte hücre başına kurye kümeleri tutan bir servis kullanırım; kalıcılık yerine kuryelerin konumlarını yeniden göndermesine güvenirim. Eşleştirme ayrıca çift atamayı önleyen atomik bir işlem gerektirir.
+</KendiniSina>
+
+<KendiniSina soru="Kullanıcı bir geohash hücresinin tam köşesinde duruyor. Arama neden komşu hücrelere de bakmalı?">
+Geohash hücreleri sabit sınırlara sahiptir; kullanıcının 50 metre ötesindeki bir kahveci sınırın diğer tarafında, tamamen farklı bir önekle başlayan komşu bir hücrede olabilir. Yalnızca kullanıcının hücresine bakılırsa bu kahveci bulunamaz, oysa hücrenin diğer köşesindeki çok daha uzak kahveciler bulunur. Bu yüzden kullanıcının hücresi ve onu çevreleyen 8 komşu hücre taranır, sonra her adayın gerçek uzaklığı hesaplanır ve yarıçap dışında kalanlar atılır.
+</KendiniSina>
+
+<KendiniSina soru="Konum servisinin bir düğümü çöktü ve İstanbul'un bir bölgesindeki kurye konumları kayboldu. Ne olur, kalıcılık eklemeli misin?">
+Düğüm yerine yenisi başlar ya da bölge başka bir düğüme devredilir. Kuryeler birkaç saniyede bir konum gönderdiği için indeks 4-5 saniye içinde kendiliğinden dolar; bu sürede o bölgedeki eşleştirmeler biraz gecikir ya da daha az aday görür. Bu kısa eksiklik, saniyede milyonlarca güncellemeyi kalıcı ve kopyalı yazmanın maliyetinden çok daha ucuzdur. Ama kuryelerin durumları (boşta, atandı) kaybolmamalıdır; onları konumdan ayrı, kalıcı ve tutarlı bir depoda tutarım.
+</KendiniSina>
+
+<Ozet>
+- İki boyutlu yakınlık, tek boyutlu indekslerle verimli sorgulanamaz; **mekânsal indeks** gerekir.
+- **Geohash** konumu öneklere çevirir; yakınlık önek aramasıdır. Sınırlar için **komşu hücreler** taranır.
+- **Quadtree** yoğun bölgeleri daha küçük hücrelere böler; durağan yerler için bellekte tutulur.
+- **Yerler**: okuma ağırlıklı, bellekte indeks, değişiklik akışıyla güncelleme, cache.
+- **Kuryeler**: şehre göre bölümlü, bellek içi konum servisi; eski konumlar atılır, geçmiş ayrı bir akışa yazılır.
+- Eşleştirme: aday bul, gerçek süreyi hesapla, **koşullu atama** ile çift atamayı önle; yoğun bölgelerde toplu eşleştirme.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Geohash nedir ve yakındaki yerleri bulmaya nasıl yardım eder?"**
+
+"Dünyayı tekrar tekrar ikiye bölerek her konumu kısa bir metne çeviren bir yöntemdir. Yakın konumlar genellikle aynı önekle başlar, bu yüzden 'yakındaki yerler' sorusu 'şu önekle başlayan yerler' sorusuna, yani sıradan bir indeksle hızlıca cevaplanabilen bir aramaya dönüşür. Hücre sınırlarındaki yakın yerleri kaçırmamak için kullanıcının hücresinin yanında komşu hücrelere de bakılır ve sonra gerçek uzaklık hesaplanır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Saniyede bir milyon sürücü konumu güncellemesini nasıl karşılarsın?"**
+
+"Anlık konumları kalıcı bir veritabanına değil, şehirlere ya da bölgelere göre bölümlenmiş bellek içi bir servise yazarım. Servis her geohash hücresi için içindeki sürücülerin kümesini tutar; güncelleme bellekte küçük bir değişikliktir ve sürücü hücre değiştirmediyse indeks değişmez. Belirli bir süre güncelleme göndermeyen sürücüleri listeden çıkarırım. Konum geçmişini ayrı bir akışa toplu olarak yazarım. Düğüm çökerse sürücüler birkaç saniye içinde konumlarını yeniden gönderdiği için indeks kendiliğinden dolar; yalnızca sürücü durumları gibi kaybolmaması gereken verileri kalıcı tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir araç çağırma sisteminde eşleştirmeyi nasıl tasarlarsın?"**
+
+"Talep geldiğinde alış noktasının hücresi ve komşu hücrelerinden uygun sürücüleri alır, kuş uçuşu uzaklıkla ön elerim. En iyi birkaç aday için harita servisinden gerçek varış süresini hesaplarım. Atamayı sürücü durumu üzerinde koşullu bir güncellemeyle yaparım; başarısız olursa sıradaki adaya geçerim. Sürücüye kabul için kısa bir süre verir, kabul etmezse durumunu geri alırım. Yoğun bölgelerde birkaç saniyelik pencerelerde biriken talepleri ve sürücüleri toplu eşleştirerek toplam bekleme süresini optimize ederim. Sıcak bölgeleri daha küçük hücrelere bölerim ve talep ile arz dengesini izleyerek sürücüleri talebin yükseleceği bölgelere yönlendiren sinyaller üretirim. Eşleştirme kalitesini varış süresi, kabul oranı ve iptal oranıyla ölçerim."
+</Mulakat>
+
+<Gezinti ders="yakindaki-yerler" />

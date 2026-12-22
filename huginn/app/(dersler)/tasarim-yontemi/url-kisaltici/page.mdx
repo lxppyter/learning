@@ -1,0 +1,250 @@
+export const metadata = {
+  title: "6.2 URL kısaltıcı ve Pastebin",
+  description: "İlk tasarım problemi, yedi adımla: uzun bir adresi kısa bir koda çevirip milyarlarca yönlendirmeyi hızla yapmak. Kısa kodu üretmenin üç yolu (hash, sayaç, önceden üretilmiş anahtarlar), 301 ve 302 farkı, cache, bölme ve aynı tasarımın metin paylaşımına (Pastebin) uyarlanması.",
+};
+
+<Baslik
+  ders="url-kisaltici"
+  lead="URL kısaltıcı, sistem tasarımı mülakatlarının en klasik ilk sorusudur. Basit görünür: uzun bir adresi al, kısa bir kod ver, kod istenince geri yönlendir. Ama içinde bu rehberin ilk beş aşamasının neredeyse hepsi var: kabaca hesap, okuma ağırlıklı bir yük, cache, bölme, benzersiz anahtar üretmek ve güvenlik. Yedi adımı ilk kez bütün bir problemde uygulayacağız."
+/>
+
+<Senaryo>
+Fincan, kahvecilerin kampanyalarını SMS ile duyurmak istiyordu. Kampanya sayfasının adresi şuydu:
+
+`https://fincan.com/kampanyalar/kadikoy/moda-kahve-evi/2026-kis/iki-latte-bir-kurabiye?kaynak=sms&kanal=toplu`
+
+Bu adres tek başına bir SMS'in yarısını dolduruyordu. Ekip hazır bir kısaltma hizmeti kullandı, ama tıklama verilerinin başka bir şirkette kalması hukuk ekibini rahatsız etti. Karar verildi: Fincan kendi kısaltıcısını, `fnc.an/x7Kp2Qa` gibi adreslerle kuracak. Ve kahveciler başarılı olursa, hizmet herkese açılacaktı.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Uzun bir adres verilince benzersiz, kısa bir adres üret.
+- Kısa adres açılınca kullanıcıyı uzun adrese yönlendir.
+- İsteğe bağlı: kullanıcı kendi kısa adını seçebilsin (`fnc.an/moda-kis`).
+- İsteğe bağlı: linkin bir son kullanma tarihi olsun.
+
+**Kapsam dışı:** ayrıntılı tıklama analizleri (yalnızca tıklama sayısı tutacağız), kullanıcı hesapları ve panel, link düzenleme.
+
+**Fonksiyonel olmayan:**
+
+- Yönlendirme **çok hızlı** olmalı: kullanıcı aradaki adımı fark etmemeli (yüzlerce milisaniye değil, onlarca).
+- Yönlendirme **çok erişilebilir** olmalı: kısaltıcı çökerse, basılmış afişlerdeki ve gönderilmiş SMS'lerdeki bütün linkler kırılır.
+- Kısa kodlar **tahmin edilemez** olmalı: birinin `x7Kp2Qa`'dan sonra gelen kodları sırayla deneyip başkalarının linklerini toplaması istenmez.
+
+## 2. Kabaca hesap
+
+<Hesap title="Ne kadar büyük?">
+1. Herkese açıldıktan sonraki hedef: ayda **100 milyon** yeni link.
+2. Yazma: 100.000.000 / (30 × 86.400) ≈ saniyede **40**.
+3. Okuma: her link ortalama 100 kez açılıyor (okuma/yazma oranı 100:1): saniyede **4.000**; tepe anda 3 katı, **12.000**.
+4. Depolama: 5 yılda 100 milyon × 12 × 5 = **6 milyar** link. Bir kayıt (kod, uzun adres, tarihler, sayaç) yaklaşık **500 bayt**: 6 × 10⁹ × 500 = **3 TB**.
+5. Cache: günde 4.000 × 86.400 ≈ 350 milyon yönlendirme. Trafiğin büyük kısmı az sayıda popüler linke gider; günün en popüler %20'lik kısmını tutmak için 350 milyon × 0,2 × 500 bayt ≈ **35 GB** bellek. Birkaç cache sunucusuna sığar.
+6. Sonuç: **çok okuma ağırlıklı**; yazma yükü küçük; veri tek bir makineye zor sığar ama birkaç parçaya rahatça bölünür.
+</Hesap>
+
+### Kısa kod kaç karakter olmalı?
+
+Kodlarda büyük harf, küçük harf ve rakam kullanırsak her karakter için **62** seçenek olur (base62).
+
+| Uzunluk | Olası kod sayısı |
+|---|---|
+| 6 | 62⁶ ≈ 56,8 milyar |
+| 7 | 62⁷ ≈ 3,5 trilyon |
+| 8 | 62⁸ ≈ 218 trilyon |
+
+6 milyar link için 6 karakter yeterli görünür; ama kodları **rastgele** seçeceğimiz için alanın çok boş kalması gerekir (aşağıda göreceğiz). **7 karakter** seçiyoruz: 3,5 trilyonluk alanın yalnızca binde 2'sini kullanmış olacağız.
+
+## 3. API
+
+```
+POST /linkler          { uzun_adres, ozel_ad?, son_tarih? }   → 201 { kisa_adres }
+GET  /{kod}                                                   → 302, Location: uzun_adres
+GET  /linkler/{kod}/istatistik                                → 200 { tiklama_sayisi }
+```
+
+Link oluşturma, kötüye kullanılmaması için API anahtarı ve istek sınırıyla korunur ([6.4](/tasarim-yontemi/rate-limiter/)). Kısa adres kendi alanında, ana siteden ayrı bir alan adında durur: böylece kısaltıcıya yönelik bir saldırı ana siteyi etkilemez.
+
+### 301 mi, 302 mi?
+
+Yönlendirme cevabı iki türlü olabilir ([2.4](/ag-ve-api/http-ve-tls/)):
+
+- **301 (kalıcı taşındı):** tarayıcı bu yönlendirmeyi **kendi cache'inde saklar**. Aynı kullanıcı linke ikinci kez tıkladığında bize hiç uğramadan doğrudan hedefe gider. Sunucu yükü azalır, ama ikinci tıklamaları göremeyiz ve linki sonradan değiştirmek ya da kapatmak zorlaşır.
+- **302 (geçici yönlendirme):** tarayıcı her seferinde bize sorar. Her tıklamayı sayabilir, linki istediğimiz an kapatabiliriz (örneğin kötü amaçlı olduğu anlaşılırsa); bedeli daha fazla trafik.
+
+Tıklama sayısı istediğimiz ve kötü amaçlı linkleri kapatabilmek istediğimiz için **302** seçiyoruz.
+
+## 4. Veri modeli
+
+```
+linkler
+  kod            (birincil anahtar, 7 karakter)
+  uzun_adres     (en fazla birkaç KB)
+  olusturma_zamani
+  son_tarih      (boş olabilir)
+  sahip_anahtar  (hangi API anahtarı oluşturdu)
+```
+
+Sorgu deseni son derece basit: neredeyse her okuma "**bu kodun uzun adresi ne?**" sorusudur, yani anahtarla tek bir kayıt okumak. Tablolar arası birleştirme yok, karmaşık sorgu yok. Bu yüzden hem bir key-value deposu hem de koda göre bölünmüş bir SQL veritabanı işi görür ([4.7](/veri-katmani/nosql-turleri/), [4.8](/veri-katmani/sql-mi-nosql-mi/)). Bölme anahtarı doğal olarak **kod**dur; rastgele kodlar yükü parçalara eşit dağıtır ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+
+Tıklama sayıları bu tabloda tutulmaz: her yönlendirmede bir satırı güncellemek, popüler bir linkte sıcak satır yaratır. Tıklamalar bir kuyruğa yazılır, toplu olarak sayılır ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="URL kısaltıcı"
+  ipucu="okuma yolu kısa, yazma yolu ayrı"
+  kutular={[
+    { id: "istemci", ad: "Tarayıcı", tur: "istemci", x: 0, y: 0.6 },
+    { id: "lb", ad: "Load balancer", tur: "sunucu", x: 1, y: 0.6 },
+    { id: "app", ad: "Kısaltıcı servisi", alt: "durumsuz", tur: "sunucu", x: 2, y: 0.6 },
+    { id: "cache", ad: "Cache", alt: "popüler kodlar", tur: "cache", x: 3, y: 0 },
+    { id: "db", ad: "Link deposu", alt: "koda göre bölünmüş", tur: "veri", x: 3, y: 1.2 },
+    { id: "anahtar", ad: "Anahtar servisi", alt: "hazır kodlar", tur: "sunucu", x: 2, y: 1.9 },
+    { id: "tik", ad: "Tıklama kuyruğu", tur: "kuyruk", x: 1, y: 1.9 },
+  ]}
+  oklar={[
+    { den: "istemci", e: "lb" },
+    { den: "lb", e: "app" },
+    { den: "app", e: "cache", etiket: "önce" },
+    { den: "app", e: "db", etiket: "ıskada" },
+    { den: "app", e: "anahtar", kesikli: true },
+    { den: "app", e: "tik", kesikli: true },
+  ]}
+  vurgu={["cache"]}
+  aciklama="Yönlendirme isteği önce cache'e bakar; bulamazsa link deposundan okur ve cache'e koyar. Yeni link oluşturulurken kod, önceden üretilmiş kodları dağıtan anahtar servisinden alınır. Her tıklama bir kuyruğa yazılır ve ayrıca sayılır; yönlendirme bunu beklemez."
+/>
+
+İki isteği yürütelim:
+
+**Kısaltma:** istemci uzun adresi gönderir → servis anahtar servisinden kullanılmamış bir kod alır → `(kod, uzun_adres)` kaydını depoya yazar → kısa adresi döner.
+
+**Yönlendirme:** tarayıcı `fnc.an/x7Kp2Qa` açar → servis cache'e bakar (çoğu zaman oradadır) → yoksa depodan okur ve cache'e koyar → süresi geçmişse 404, değilse 302 döner → tıklamayı kuyruğa bırakır.
+
+## 6. Derinleşme: kısa kodu nasıl üretiriz?
+
+Problemin asıl zor kısmı budur: milyarlarca kodu, **çakışmadan**, **tahmin edilemez** ve **hızlı** biçimde üretmek. Üç yol var.
+
+### Yol 1: Uzun adresin hash'ini almak
+
+Uzun adresin hash'ini al ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)), sonucu base62'ye çevir ve ilk 7 karakteri kullan.
+
+- **Artısı:** aynı adres her zaman aynı kodu verir; aynı linki iki kez kısaltan iki kişi aynı kodu alır.
+- **Eksisi:** 7 karaktere kırpınca farklı adresler aynı koda düşebilir (çakışma). Her yazmada "bu kod alınmış mı?" diye kontrol etmek ve çakışırsa adrese bir ek yapıp yeniden denemek gerekir.
+
+<Hesap title="Çakışma ne kadar sık?">
+1. Kod alanı 62⁷ ≈ **3,5 trilyon**.
+2. Beş yılın sonunda içinde **6 milyar** kod var.
+3. Yeni bir kodun dolu bir koda denk gelme ihtimali yaklaşık 6 × 10⁹ / 3,5 × 10¹² ≈ **%0,17**: her 600 yazmadan biri.
+4. Saniyede 40 yazmada bu, birkaç saniyede bir yeniden deneme demek. Sorun değil, ama kontrolün **atomik** olması şart: iki istek aynı anda aynı boş kodu görüp ikisi de yazmamalı. Depoda "yalnızca yoksa yaz" (koşullu yazma) kullanılır.
+5. Kod 6 karakter olsaydı alan 56,8 milyar olurdu ve 6 milyar kodla ihtimal **%10**'a çıkardı. 7 karakteri bu yüzden seçtik.
+</Hesap>
+
+### Yol 2: Sayaç ve base62
+
+Her yeni link için artan bir sayı (1, 2, 3...) al ve base62'ye çevir. 6 milyar bile 6 karaktere sığar.
+
+- **Artısı:** çakışma hiç yok, hesap ucuz.
+- **Eksisi:** kodlar **tahmin edilebilir**. `fnc.an/x7Kp2Qa`'dan sonra `x7Kp2Qb` gelir; biri bütün linkleri sırayla gezerek başkalarının özel linklerini toplayabilir ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)). Ayrıca saniyede binlerce yazma ve birden çok sunucu için **merkezi bir sayaç** hem darboğaz hem de tek hata noktası olur. Dağıtık sayaçların nasıl kurulduğu bir sonraki dersin konusu ([6.3](/tasarim-yontemi/benzersiz-id/)).
+
+Sayıyı geri döndürülebilir bir karıştırma işleminden geçirip sonra base62'ye çevirmek tahmin edilebilirliği azaltır, ama merkezi sayaç sorununu çözmez.
+
+### Yol 3: Önceden üretilmiş anahtarlar
+
+Ayrı bir **anahtar servisi**, rastgele 7 karakterli kodları önceden üretir ve kullanılmamış kodlar listesinde tutar. Her kısaltıcı sunucusu açılışta servisten **1.000'lik bir paket** alır ve belleğinden harcar; paket bitince yenisini ister.
+
+- **Artısı:** yazma anında çakışma kontrolü yok, kodlar rastgele ve tahmin edilemez, her yazma yalnızca belleğinden bir kod çeker.
+- **Eksisi:** yeni bir servis. Bir paket iki sunucuya verilmemeli: servis paketi verirken onu kullanılmış listesine **atomik olarak** taşır. Bir sunucu paketini bitirmeden çökerse içindeki kodlar boşa gider. 3,5 trilyonluk alanda birkaç bin kodun kaybı önemsizdir.
+
+Anahtar servisinin kendisi de tek hata noktası olmamalı: bir yedekle çalışır. Üstelik sunucular paketlerle çalıştığı için servis birkaç dakika çökse bile yazmalar devam eder.
+
+<Takas title="Kod üretmenin üç yolu">
+| | Hash + kırpma | Sayaç + base62 | Önceden üretilmiş anahtarlar |
+|---|---|---|---|
+| Çakışma | Olur, kontrol ve yeniden deneme | Hiç | Hiç (servis garanti eder) |
+| Tahmin edilebilirlik | Düşük | Yüksek (karıştırma gerekir) | Düşük |
+| Aynı adres aynı kod | Evet | Hayır | Hayır |
+| Yazma anında maliyet | Hash + koşullu yazma | Sayaca bir çağrı | Bellekten bir kod |
+| Ek parça | Yok | Dağıtık sayaç | Anahtar servisi |
+| Uygun yer | Basit, düşük yazma yükü | İç sistemler, tahmin önemsizse | Yüksek yazma, güvenlik önemli |
+</Takas>
+
+Fincan **önceden üretilmiş anahtarları** seçti: kodların tahmin edilemez olması bir gereksinimdi ve ek servis küçük bir bedeldi. Kullanıcının seçtiği özel adlar ise ayrı bir yoldan, koşullu yazmayla ("bu ad boşsa al") kaydedilir.
+
+### Cache ve tıklama sayıları
+
+Yönlendirmelerin büyük çoğunluğu cache'ten döner ([3.5](/buyume/cache-stratejileri/)). Linkler oluşturulduktan sonra değişmediği için cache tutarlılığı neredeyse hiç sorun değildir; yalnızca bir link kapatıldığında ya da süresi dolduğunda cache'ten silinir. Yeni kısaltılan ve ardından toplu SMS ile milyonlarca kişiye gönderilen bir link, ilk saniyede binlerce ıskaya yol açabilir; aynı kod için gelen eşzamanlı ıskaları tek bir depo okumasında birleştirmek bu ani dalgayı önler ([3.6](/buyume/eviction-ve-invalidation/)).
+
+## 7. Darboğazlar ve takaslar
+
+- **Erişilebilirlik:** yönlendirme yolu cache + depo okuma kopyaları + durumsuz sunuculardır; her biri birden çok kopya. Ana depo çökerse yeni link oluşturulamaz ama **mevcut linkler çalışmaya devam eder**. Bu, doğru önceliktir: basılı afişler kırılmamalı.
+- **On kat yük:** okuma tarafı cache ve sunucu ekleyerek yatay büyür. Depo koda göre bölündüğü için yeni parçalar eklenir ([4.6](/veri-katmani/consistent-hashing/)).
+- **Kötüye kullanım:** kısaltıcılar oltalama linklerini gizlemek için sık kullanılır. Oluşturma istek sınırlıdır, hedef adresler kötü site listelerine karşı kontrol edilir ve 302 seçtiğimiz için kötü bir link anında kapatılabilir.
+- **Süresi dolan linkler:** her okuma sırasında son tarih kontrol edilir (tembel silme); ayrıca düşük trafikli saatlerde çalışan bir temizlik işi süresi dolmuş kayıtları siler. Silinen kodlar yeniden kullanılmaz: eski bir SMS'teki link başka birinin sayfasına gitmemeli.
+- **Yaptığımız takaslar:** 302 ile daha fazla trafik karşılığında kontrol ve sayım; anahtar servisiyle bir parça daha karşılığında tahmin edilemezlik; tıklama sayılarında birkaç saniyelik gecikme karşılığında hızlı yönlendirme.
+
+## Aynı tasarım, başka bir problem: Pastebin
+
+**Pastebin** benzeri bir hizmette kullanıcı bir metin (kod parçası, kayıt çıktısı) yapıştırır ve kısa bir adres alır; adresi açan metni görür. İskelet aynıdır: kısa kod üret, kodla oku, okuma ağırlıklı. Farklar içeriğin kendisindedir:
+
+- **Boyut:** bir uzun adres birkaç yüz bayttır; bir metin ortalama 10 KB, en fazla örneğin 10 MB olabilir. Ayda 10 milyon metin × 10 KB = ayda 100 GB, beş yılda **6 TB**.
+- **Nerede saklanır:** metnin kendisi **nesne depolamada** ([4.10](/veri-katmani/nesne-depolama/)), veritabanında yalnızca üst veri (kod, nesne adresi, boyut, son tarih). Büyük metinleri veritabanında tutmak onu gereksiz yere şişirir.
+- **Okuma:** popüler metinler değişmediği için bir **CDN**'den sunulur ([3.7](/buyume/cdn/)).
+- **Son kullanma:** metinlerde süre sınırı çok daha yaygındır; temizlik işi hem üst veriyi hem nesneyi siler.
+
+<Zihin title="vestiyer fişi">
+Bir tiyatronun vestiyerine paltonu verirsin; görevli sana küçük, numaralı bir fiş verir. Paltonun kendisi büyük ve hantal, fiş ise cebe sığar. Çıkışta fişi uzatırsın, görevli doğru askıya gidip paltonu getirir. Kısa kod fiştir, uzun adres palto.
+
+Fiş numaraları sırayla verilirse (sayaç), birisi elindeki 41 numaralı fişe bakıp 42'yi uydurabilir; kimse fark etmez. Bu yüzden iyi bir vestiyer, fişleri karışık numaralı bir desteden dağıtır (önceden üretilmiş anahtarlar). Sık gelen müdavimlerin paltoları kapının hemen yanındaki askılardadır (cache). Paltolar değil de bavullar bırakılıyorsa (Pastebin), onlar arka taraftaki büyük depoya gider; vestiyerdeki defterde yalnızca hangi rafta oldukları yazar.
+</Zihin>
+
+<Tuzak>
+**Kısa kodu 6 karakter seçip alanı doldurmak.** Rastgele kod üretiyorsan alanın büyük kısmı boş kalmalı; doluluk arttıkça çakışmalar ve yeniden denemeler hızla artar.
+
+**Sıralı kodlarla gizlilik kaybı.** Sıralı bir sayaçla üretilen kodlar, birinin bütün linkleri sırayla dolaşmasına izin verir. Özel dokümanlara verilen kısa linkler bu yolla toplanabilir.
+
+**Tıklama sayısını yönlendirme yolunda senkron yazmak.** Her yönlendirmede bir veritabanı satırını güncellemek, popüler linklerde sıcak satır yaratır ve yönlendirmeyi yavaşlatır. Tıklamaları kuyruğa bırak, ayrıca topla.
+</Tuzak>
+
+<KendiniSina soru="Hesap sonucunda yönlendirme yükünün saniyede 12.000 olduğu çıktı. Tasarımın bu yükün çoğunu veritabanına hiç uğratmadan karşılaması için neye güveniyorsun?">
+Cache'e. Linkler oluşturulduktan sonra değişmez ve trafiğin büyük kısmı az sayıda popüler linke gider; bu yüzden cache isabet oranı çok yüksek olur. 35 GB civarındaki popüler kodlar birkaç cache sunucusunda tutulur. Iska oranı %10 bile olsa veritabanına saniyede yalnızca 1.200 okuma düşer; bu da koda göre bölünmüş birkaç parçaya ve okuma kopyalarına rahatça dağılır.
+</KendiniSina>
+
+<KendiniSina soru="Pazarlama ekibi her tıklamanın zamanını, ülkesini ve cihazını görmek istiyor. 301 kullanılsaydı ne olurdu? Tasarımda ne değişir?">
+301 ile tarayıcılar yönlendirmeyi cache'e alır ve aynı kullanıcının sonraki tıklamaları bize hiç ulaşmaz; veriler eksik kalır. Bu yüzden 302 şart. Yönlendirme sırasında tıklama olayı (kod, zaman, adresin ülkesi, tarayıcı bilgisi) kuyruğa yazılır ve yönlendirme bunu beklemez. Bir akış işleme ya da toplu işleme hattı bu olayları kod ve zaman penceresine göre toplar ve bir analiz deposuna yazar ([5.5](/asenkron-ve-mimari/batch-ve-stream/)). Kişisel veri içerdiği için saklama süresi ve erişim yetkisi de tanımlanır.
+</KendiniSina>
+
+<KendiniSina soru="Anahtar servisi her sunucuya 1.000 kodluk paket veriyor. Bir sunucu paketin yarısını kullanıp çöküyor. Ne olur, bu bir sorun mu?">
+Kullanılmamış 500 kod boşa gider; servis onları zaten kullanılmış olarak işaretlemişti ve bir daha kimseye vermez. Bu bir sorun değildir: 3,5 trilyonluk alanda birkaç bin kodun kaybı önemsizdir. Önemli olan tersinin olmamasıdır: aynı kodun iki sunucuya verilmesi. Bunu, servisin paketi verirken atomik olarak kullanılmış listesine taşıması garanti eder.
+</KendiniSina>
+
+<Ozet>
+- Gereksinimler: kısalt, yönlendir; yönlendirme **hızlı**, **erişilebilir** ve kodlar **tahmin edilemez** olmalı.
+- Hesap: saniyede 40 yazma, 4.000-12.000 okuma, 5 yılda 6 milyar link ve 3 TB. **Okuma ağırlıklı**.
+- **7 karakterlik base62** kod: 3,5 trilyon olasılık; rastgele kodlarda alanın çoğu boş kalmalı.
+- **302** her tıklamayı görmeyi ve linki kapatabilmeyi sağlar; **301** trafiği azaltır ama kontrolü kaybettirir.
+- Kod üretimi: **hash** (çakışma kontrolü), **sayaç** (tahmin edilebilir, merkezi), **önceden üretilmiş anahtarlar** (rastgele, ek servis).
+- Yönlendirme yolu cache → koda göre bölünmüş depo; tıklamalar kuyruğa. Depo çökse bile mevcut linkler çalışır.
+- **Pastebin** aynı iskelettir; içerik nesne depolamada, üst veri veritabanında, popülerler CDN'de.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"URL kısaltıcıda kısa kodu nasıl üretirsin?"**
+
+"Kodları büyük harf, küçük harf ve rakamlardan oluşan 7 karakterle üretirim; bu yaklaşık 3,5 trilyon olasılık verir. En basit yol uzun adresin hash'ini alıp base62'ye çevirmek ve ilk 7 karakterini kullanmaktır; çakışma ihtimaline karşı kodun boş olup olmadığını kontrol eder, doluysa yeniden denerim. Başka bir yol artan bir sayacı base62'ye çevirmektir; çakışma olmaz ama kodlar tahmin edilebilir olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Saniyede on binlerce yönlendirmeyi nasıl hızlı ve güvenilir yaparsın?"**
+
+"Yönlendirme yolunu olabildiğince kısa tutarım: durumsuz sunucular, önlerinde load balancer, arkalarında popüler kodları tutan bir cache. Linkler değişmediği için cache isabeti çok yüksek olur. Iskalar koda göre bölünmüş bir key-value deposundan, okuma kopyalarıyla karşılanır. Tıklama sayımını kuyruğa bırakarak yönlendirmeyi beklemekten kurtarırım. Ana depo yazmaya kapansa bile okuma yolu çalışmaya devam eder; bu sistemde mevcut linklerin çalışması yeni link oluşturmaktan önemlidir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu hizmeti birden çok bölgede çalıştırman gerekse ne değişir?"**
+
+"Okuma yolunu her bölgeye taşırım: her bölgede sunucular, cache ve deponun bir okuma kopyası; kullanıcılar DNS ya da anycast ile en yakın bölgeye gider. Linkler oluşturulduktan sonra değişmediği için bölgeler arası asenkron replikasyon yeterlidir; tek risk, yeni oluşturulmuş bir linkin başka bir bölgede birkaç yüz milisaniye görünmemesidir. Bunu, yerel ıskada kaynak bölgeye sorarak kapatırım. Kod üretimini bölgeler arası koordinasyona bağlamamak için anahtar alanını bölgelere paylaştırırım ya da her bölgenin anahtar servisine ayrı paketler veririm. Kapatılan kötü amaçlı linklerin bütün bölgelere hızla yayılması için kapatma olaylarını ayrı ve öncelikli bir kanaldan dağıtır, cache'leri anında temizlerim."
+</Mulakat>
+
+<Gezinti ders="url-kisaltici" />

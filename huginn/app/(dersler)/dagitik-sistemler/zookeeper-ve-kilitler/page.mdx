@@ -1,0 +1,181 @@
+export const metadata = {
+  title: "8.8 ZooKeeper ve dağıtık kilit",
+  description: "Consensus'u hazır bir servis olarak kullanmak: ZooKeeper'ın veri modeli (znode'lar), oturumlar ve geçici düğümler, sıralı düğümler ve izlemeler; bunlarla lider seçimi, yapılandırma ve hizmet keşfi; dağıtık kilitlerin tehlikeleri, kira süreleri, duraklayan süreçler ve dönem numarasıyla (fencing token) korunmak.",
+};
+
+<Baslik
+  ders="zookeeper-ve-kilitler"
+  lead="Paxos ya da Raft'ı her uygulamanın kendisinin yazması hem zor hem tehlikelidir. Bunun yerine consensus bir kez, küçük ve çok güvenilir bir servisin içinde çözülür; uygulamalar lider seçimi, yapılandırma ve kilit gibi koordinasyon işlerini bu servise sorar. Bu ders o servislerin en bilineni olan ZooKeeper'ı ve bir dağıtık kilidin gerçekte neyi garanti edip neyi edemediğini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın gece çalışan "kahvecilere ödeme aktar" işi aynı anda yalnızca tek bir makinede çalışmalıydı. Ekip bir dağıtık kilit kullandı: işi başlatan makine kilidi 30 saniyelik bir süreyle alıyor, iş sürdükçe kilidi yeniliyordu.
+
+Bir gece işin çalıştığı makine, büyük bir dosyayı işlerken 40 saniyelik bir bellek temizliğine girdi. Kilit süresi doldu, başka bir makine kilidi aldı ve işi baştan başlattı. İlk makine uyandığında kilidin elinden gittiğini bilmiyordu; kaldığı yerden yazmaya devam etti. Birkaç kahveciye ödeme iki kez aktarıldı.
+
+Kilit servisinde bir hata yoktu. Kilit, söylediği şeyi yapmıştı: belirli bir anda yalnızca bir makineye "kilit sende" demişti. Sorun, bir makinenin kilidi elinde **sanmasıydı**.
+</Senaryo>
+
+## Koordinasyonu dışarı vermek
+
+Birçok dağıtık sistemin küçük ama kritik koordinasyon ihtiyaçları vardır:
+
+- **Lider seçimi:** birden çok kopya arasından hangisi şu an yazma kabul ediyor?
+- **Yapılandırma:** bütün sunucuların aynı anda aynı ayarları görmesi (örneğin cache düğüm listesi, [7.9](/orta-problemler/dagitik-cache/)).
+- **Hizmet keşfi ve üyelik:** hangi sunucular şu an canlı? ([5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/))
+- **Kilitler:** bir işi aynı anda yalnızca bir sürecin yapması.
+
+Bunların hepsi consensus ister ([8.6](/dagitik-sistemler/paxos/), [8.7](/dagitik-sistemler/raft/)). Her ekip kendi consensus'unu yazmak yerine, bu işi tek başına yapan küçük bir **koordinasyon servisi** kullanır: genellikle 3 ya da 5 düğümlük, az ama çok değerli veri tutan bir küme. ZooKeeper ve etcd en yaygın örneklerdir.
+
+## ZooKeeper'ın veri modeli
+
+ZooKeeper, bir dosya sistemine benzeyen bir ağaç sunar. Ağacın her düğümüne **znode** denir: `/fincan/odeme-isi/lider` gibi bir yolu, küçük bir verisi (birkaç KB) ve bir sürüm numarası vardır.
+
+Yazmalar liderden geçer ve bütün düğümlerde **aynı sırayla** uygulanır; her yazmaya kümede artan bir **işlem numarası** verilir. Okumalar ise istemcinin bağlı olduğu düğümden yapılır ve biraz geride olabilir. Ama bir istemcinin gördüğü sıra her zaman tutarlıdır: bir değişikliği gördükten sonra daha eskisini görmez ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)).
+
+Bu basit ağacı güçlü yapan üç özellik vardır:
+
+- **Geçici (ephemeral) znode'lar:** bir istemcinin **oturumuna** bağlıdır. İstemci kalp atışı göndermeyi bırakır ve oturum zaman aşımına uğrarsa, ZooKeeper o istemcinin geçici znode'larını kendiliğinden siler. "Bu sunucu canlı" bilgisini tutmanın en doğal yoludur.
+- **Sıralı (sequential) znode'lar:** oluşturulurken adının sonuna kümede artan bir sayı eklenir: `/kilit/istek-0000000017`. Kimin önce geldiğini consensus düzeyinde belirler.
+- **İzlemeler (watch):** bir istemci bir znode'u izleyebilir ve değiştiğinde ya da silindiğinde bir kez haber alır. Sürekli sormaya gerek kalmaz.
+
+## Bu parçalarla kurulanlar
+
+**Hizmet keşfi:** her sunucu açılınca `/hizmetler/siparis/` altında kendi adresiyle bir geçici znode oluşturur. İstemciler bu klasörü izler. Bir sunucu çökerse oturumu düşer, znode'u silinir ve istemciler haber alır.
+
+**Yapılandırma:** ayarlar bir znode'da durur; bütün sunucular onu izler ve değiştiğinde yeni ayarı yükler. Yazmalar sıralı olduğu için herkes değişiklikleri aynı sırayla görür.
+
+**Lider seçimi ve kilit:** her aday `/kilit/` altında bir **geçici ve sıralı** znode oluşturur. En küçük numaralı znode'un sahibi lider ya da kilidin sahibidir. Diğerleri, kendisinden hemen **önceki** znode'u izler. O znode silinince (sahibi kilidi bıraktı ya da çöktü) sıradaki haber alır ve şimdi en küçük kendisinin olup olmadığını kontrol eder.
+
+Herkesin en küçük znode'u izlemesi yerine her birinin yalnızca bir öncekini izlemesi önemlidir: kilit bırakıldığında yüz bekleyen istemcinin hepsi aynı anda uyanıp ZooKeeper'a yüklenmez; yalnızca sıradaki uyanır.
+
+<Diyagram
+  baslik="Sıralı geçici znode'larla kilit"
+  ipucu="en küçük numara kilidi tutar"
+  kutular={[
+    { id: "zk", ad: "ZooKeeper kümesi", alt: "3 ya da 5 düğüm", tur: "veri", x: 1.5, y: 0 },
+    { id: "a", ad: "İşçi A", alt: "istek-17: sahip", tur: "sunucu", x: 0, y: 1.4 },
+    { id: "b", ad: "İşçi B", alt: "istek-18: bekliyor", tur: "sunucu", x: 1.5, y: 1.4 },
+    { id: "c", ad: "İşçi C", alt: "istek-19: bekliyor", tur: "sunucu", x: 3, y: 1.4 },
+  ]}
+  oklar={[
+    { den: "a", e: "zk", etiket: "oturum", cift: true },
+    { den: "b", e: "zk", kesikli: true },
+    { den: "c", e: "zk", kesikli: true },
+    { den: "b", e: "a", etiket: "17'yi izler", kesikli: true },
+    { den: "c", e: "b", etiket: "18'i izler", kesikli: true },
+  ]}
+  vurgu={["a"]}
+  aciklama="Her işçi kilit klasöründe geçici ve sıralı bir znode oluşturur. En küçük numaralı olan A kilidi tutar. B yalnızca 17'yi, C yalnızca 18'i izler. A kilidi bırakırsa ya da oturumu düşerse 17 silinir ve yalnızca B uyanır."
+/>
+
+## Dağıtık kilidin gerçek garantisi
+
+Senaryodaki hata, dağıtık kilitlerin doğasından gelir. Tek bir makinedeki bir kilit, kilidi tutan süreç çalıştığı sürece geçerlidir. Dağıtık bir kilit ise **zamanla** sınırlıdır: kilidi tutan süreç çökebilir ve kilit sonsuza kadar kilitli kalmamalıdır. Bu yüzden her dağıtık kilit, bir **kira** (lease) ya da oturum süresiyle verilir.
+
+Sorun şudur: süreç, kiranın hâlâ geçerli olduğunu kontrol ettiği an ile korunan kaynağa yazdığı an arasında **istediği kadar duraklayabilir** ([8.4](/dagitik-sistemler/hata-tespiti/)):
+
+```
+kilit_hala_bende_mi()   → evet
+   ... 40 saniyelik bellek temizliği; kira doldu, kilit B'ye verildi ...
+odemeyi_yaz()           → yazıldı, ama kilit artık B'de
+```
+
+Kontrol ile yazma arasına hiçbir kod bu boşluğu kapatamaz; boşluk her zaman vardır. Ağdan gelen gecikmeler ve saat farkları da aynı etkiyi yapar.
+
+### Dönem numarası ile korunmak
+
+Çözüm, korunmayı kilit tutucunun **kendi yargısına** değil, **korunan kaynağa** bırakmaktır. Kilit servisi her kilit verişinde artan bir sayı verir: **dönem numarası** (fencing token). ZooKeeper'da bu, znode'un işlem numarası ya da sürümüdür.
+
+1. A kilidi alır, numara **33**.
+2. A duraklar; kirası dolar. B kilidi alır, numara **34**. B ödeme deposuna numara 34 ile yazar; depo, gördüğü en büyük numarayı 34 olarak kaydeder.
+3. A uyanır ve numara 33 ile yazmaya çalışır. Depo, 33'ün gördüğü en büyük numaradan küçük olduğunu görür ve yazmayı **reddeder**.
+
+Bunun için korunan kaynağın (veritabanı, depolama servisi, ödeme API'si) her yazmada bu numarayı kontrol edebilmesi gerekir: "yalnızca numara ≥ en son görülen ise yaz". Bu kontrol yapılamıyorsa, kilit yalnızca bir **verimlilik** aracıdır (aynı işin iki kez yapılmasını çoğu zaman önler), **doğruluk** garantisi değildir. O zaman işlemin kendisinin tekrar edilebilir olması gerekir ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+<Hesap title="Kira süresini seçmek">
+1. İşçi, kiranın üçte birinde bir yeniler. Kira **30 saniye** ise her **10 saniyede** bir.
+2. Normalde bellek temizliği **100 ms**, nadiren **5-10 saniye**; büyük bir yığında en kötü durumda **40 saniye** (senaryo).
+3. Kira kısa olursa (5 saniye): çöken bir işçinin kilidi 5 saniyede serbest kalır; ama sıradan bir duraklama bile kilidin el değiştirmesine yol açar.
+4. Kira uzun olursa (5 dakika): yanlış el değiştirme nadirdir; ama gerçekten çöken bir işçinin işi 5 dakika boyunca kimse tarafından yapılamaz.
+5. Hiçbir kira süresi duraklamaların bir üst sınırı olmadığı için **kesin güvenlik** vermez; kira süresi yalnızca olasılığı ayarlar. Kesinlik, dönem numarasının kaynakta kontrol edilmesinden gelir.
+</Hesap>
+
+## Ne zaman kilit, ne zaman başka bir şey?
+
+- **Aynı işi iki kez yapmamak** (rapor oluşturmak, bir dosyayı işlemek) çoğu zaman bir verimlilik meselesidir; ara sıra iki kez yapılması zararsızsa basit bir kira yeterlidir.
+- **Paylaşılan bir kaynağı bozmamak** (ödeme, stok, dosya) bir doğruluk meselesidir; dönem numarası ya da kaynağın kendi koşullu güncellemesi şarttır ([7.8](/orta-problemler/otel-rezervasyonu/)).
+- Çoğu zaman en iyi kilit, **hiç kilit kullanmamaktır**: işi tekrar edilebilir yapmak, veritabanının koşullu güncellemesini ya da iyimser eşzamanlılığı kullanmak ([8.11](/dagitik-sistemler/optimistic-concurrency/)).
+
+## Koordinasyon servisinin sınırları
+
+ZooKeeper ve benzerleri **az ama önemli** veri içindir: birkaç bin znode, her biri birkaç KB. Bütün yazmalar consensus'tan geçtiği için yazma kapasitesi sınırlıdır (saniyede birkaç bin ile birkaç on bin). Büyük veriyi, sık değişen sayaçları ya da mesaj kuyruklarını buraya koymak kümeyi yavaşlatır ve bütün sistemin koordinasyonunu tehlikeye atar. Koordinasyon servisi çökerse ona bağlı her şey (lider seçimi, yapılandırma, keşif) durur; bu yüzden ayrı makinelerde, dikkatle izlenen ve az değiştirilen bir altyapı olarak işletilir.
+
+<Takas title="Dağıtık kilit çeşitleri">
+| | Basit kira (tek düğüm cache'te) | Consensus tabanlı kilit (ZooKeeper, etcd) | Kilitsiz: koşullu güncelleme |
+|---|---|---|---|
+| Kilit servisinin kendisi | Düğüm çökerse kilit kaybolur ya da iki sahip olur | Çoğunluk yaşadıkça doğru | Kilit servisi yok |
+| Duraklayan süreç | Korumaz | Dönem numarasıyla korur (kaynak kontrol ederse) | Doğal olarak korur |
+| Gecikme | Çok düşük | Consensus gidiş dönüşü | Kaynağın kendi yazması |
+| Uygun yer | Verimlilik: aynı işi iki kez yapmamak | Liderlik, doğruluk gereken koordinasyon | Tek bir kaynaktaki güncellemeler |
+</Takas>
+
+<Zihin title="otel kartı ve kapı kilidi">
+Bir otelde resepsiyon (kilit servisi) her misafire belirli bir süre geçerli bir oda kartı verir (kira). Misafir uyuyakalır ve çıkış saati geçer; resepsiyon odayı yeni bir misafire verir ve yeni bir kart basar.
+
+Eski misafir uyandığında kartının hâlâ çalıştığını sanar. Bu noktada ne resepsiyonun ne de misafirin dikkatli olması yeterlidir; güvenliği **kapı kilidi** sağlar. Her yeni kart bir öncekinden büyük bir numara taşır ve kapı kilidi gördüğü en büyük numarayı hatırlar. Yeni misafir kartını bir kez kullandığında, eski karttaki küçük numara artık kapıyı açmaz (dönem numarası). Kapı bu kontrolü yapamıyorsa, oteldeki her kart düzeni yalnızca bir nezaket kuralıdır.
+</Zihin>
+
+<Tuzak>
+**Kilidi elinde tutmanın, kaynağa güvenle yazmak anlamına geldiğini sanmak.** Süreç, kilit kontrolü ile yazma arasında duraklayabilir ve kilit bu arada başkasına geçebilir. Doğruluk gerekiyorsa dönem numarasını kaynağa gönder ve kaynakta kontrol ettir.
+
+**Tek düğümlü bir cache'te tutulan kilide doğruluk için güvenmek.** Düğüm çökerse ya da kopyası geride kalırsa iki süreç aynı kilidi alabilir.
+
+**Koordinasyon servisine büyük ya da sık değişen veri koymak.** Her yazma consensus'tan geçer; kümeyi yavaşlatır ve ona bağlı bütün sistemleri riske atar.
+
+**Bütün bekleyenlerin aynı znode'u izlemesi.** Kilit bırakıldığında hepsi aynı anda uyanır ve servise yüklenir. Her bekleyen yalnızca bir öncekini izlemeli.
+</Tuzak>
+
+**Makaleleri okumak istersen:** [9.23](/ileri-seviye/makale-zookeeper/) ve [9.24](/ileri-seviye/makale-chubby/) okuma rehberleri, ZooKeeper ve Chubby makalelerinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
+<KendiniSina soru="Bir sunucunun canlı olup olmadığını neden geçici bir znode ile tutmak, sunucunun kendisinin 'ben canlıyım' kaydı yazmasından daha iyidir?">
+Sunucu kendi kaydını yazıyorsa, çöktüğünde kaydı silemez ve kayıt yanlış bir şekilde canlı görünmeye devam eder; birinin bu eski kayıtları temizlemesi gerekir. Geçici znode ise sunucunun ZooKeeper oturumuna bağlıdır: sunucu kalp atışı göndermeyi bırakır ve oturum zaman aşımına uğrarsa, ZooKeeper znode'u kendiliğinden siler ve bu klasörü izleyen herkese haber verir. Canlılık bilgisi sunucunun kendi çabasına değil, consensus ile korunan oturum durumuna bağlı olur.
+</KendiniSina>
+
+<KendiniSina soru="Senaryodaki çift ödemeyi önlemek için ne değiştirirsin?">
+Kilidin yanında bir dönem numarası alırım ve ödeme aktarımını yapan servise her yazmada bu numarayı gönderirim. Ödeme servisi her kahveci ve dönem için gördüğü en büyük numarayı saklar ve daha küçük numaralı yazmaları reddeder; böylece uyanan eski işçinin yazmaları kabul edilmez. Ayrıca her aktarımı kahveci ve dönemden oluşan bir tekrar anahtarıyla yaparım, böylece aynı aktarım iki kez denense bile ikinci kez gerçekleşmez. Kilidi yalnızca işin boşuna iki kez başlamasını azaltan bir verimlilik aracı olarak tutarım.
+</KendiniSina>
+
+<KendiniSina soru="Ekip, her siparişte artan bir sayacı ZooKeeper'da tutmayı öneriyor. Ne dersin?">
+Bu iyi bir fikir değil. ZooKeeper'daki her yazma consensus'tan geçer; saniyede binlerce siparişte sayaç kümenin yazma kapasitesini tüketir ve lider seçimi, yapılandırma ve hizmet keşfi gibi kritik işleri yavaşlatır. Sayacı veritabanında atomik bir artırma ile ya da parçalara bölünmüş sayaçlarla tutmayı, benzersiz kimlik gerekiyorsa kimlik üretme yöntemlerinden birini kullanmayı öneririm. ZooKeeper'ı az değişen, küçük ama kritik koordinasyon verisi için ayırırım.
+</KendiniSina>
+
+<Ozet>
+- Koordinasyon (lider seçimi, yapılandırma, keşif, kilit) consensus ister; bunu küçük ve güvenilir bir **koordinasyon servisine** bırak.
+- ZooKeeper bir **znode** ağacı sunar; yazmalar sıralıdır, okumalar biraz geride olabilir ama tutarlı sırada.
+- **Geçici znode'lar** oturuma bağlıdır; **sıralı znode'lar** sırayı belirler; **izlemeler** değişiklikleri bildirir.
+- Kilit için her bekleyen geçici sıralı bir znode oluşturur ve yalnızca **bir öncekini** izler.
+- Dağıtık kilit bir **kiradır**; süreç duraklayabilir ve kilidi elinde **sanabilir**.
+- Doğruluk için **dönem numarası** (fencing token) korunan kaynakta kontrol edilmelidir; yoksa kilit yalnızca verimlilik aracıdır.
+- Koordinasyon servisine **büyük ya da sık değişen** veri koyma.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"ZooKeeper gibi bir koordinasyon servisi ne işe yarar?"**
+
+"Birden çok sunucunun ortak kararlar alması gereken küçük ama kritik işleri güvenilir şekilde yapar: hangi sunucunun lider olduğu, hangi sunucuların canlı olduğu, herkesin aynı yapılandırmayı görmesi ve bir işi aynı anda yalnızca bir sunucunun yapması. Kendi içinde consensus kullandığı için birkaç düğümü çökse bile doğru çalışmaya devam eder; uygulamalar bu zor problemi kendileri çözmek zorunda kalmaz."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"ZooKeeper ile bir lider seçimini nasıl kurarsın?"**
+
+"Her aday, seçim klasöründe geçici ve sıralı bir znode oluşturur. En küçük numaralı znode'un sahibi liderdir. Diğer adaylar yalnızca kendilerinden hemen önceki znode'u izler. Lider çökerse oturumu düşer ve znode'u kendiliğinden silinir; sıradaki aday haber alır, en küçük numaranın kendisinde olduğunu doğrular ve lider olur. Yalnızca bir öncekini izlemek, liderlik değiştiğinde bütün adayların aynı anda uyanmasını önler."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Dağıtık bir kilidin güvenli olması için neler gerekir?"**
+
+"Önce kilidin verimlilik için mi yoksa doğruluk için mi kullanıldığını netleştiririm. Verimlilik içinse basit bir kira yeterlidir ve işin kendisini tekrar edilebilir yaparım. Doğruluk içinse kilit servisinin consensus tabanlı olması gerekir, ama bu da yetmez: kilidi tutan süreç kontrol ile yazma arasında duraklayabilir. Bu yüzden kilitle birlikte artan bir dönem numarası alır ve korunan kaynağın her yazmada bu numarayı kontrol etmesini sağlarım; kaynak bunu desteklemiyorsa kilit yerine kaynağın kendi koşullu güncellemesini ya da iyimser eşzamanlılığı kullanırım. Kira süresini ölçülmüş duraklama sürelerine göre seçer, kilidin ne sıklıkla el değiştirdiğini ve reddedilen eski numaralı yazmaları izlerim."
+</Mulakat>
+
+<Gezinti ders="zookeeper-ve-kilitler" />

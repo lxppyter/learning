@@ -1,0 +1,173 @@
+export const metadata = {
+  title: "8.7 Raft",
+  description: "Anlaşılır olmak için tasarlanmış bir consensus algoritması: terimler (dönemler), lider seçimi ve rastgele zaman aşımları, günlük kopyalama ve kayıtların ne zaman kesinleştiği, güvenlik kuralları, liderden okumak, anlık görüntüler ve üyelik değişiklikleri.",
+};
+
+<Baslik
+  ders="raft"
+  lead="Paxos doğrudur ama uygulamaya dökmek zordur; makaledeki çekirdek ile çalışan bir sistem arasındaki boşluğu herkes kendi bildiği gibi doldurur. Raft aynı problemi, yani bir işlem günlüğünü birkaç makinede aynı tutmayı, anlaşılır olmayı birinci hedef alarak çözer: tek bir güçlü lider, açık dönemler ve birkaç basit kural."
+/>
+
+<Senaryo>
+Fincan'ın ödeme defteri tek bir veritabanında duruyordu ve failover'ı bir betikle yapılıyordu ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)). Bir gece betik, liderin öldüğüne karar verdi ve bir takipçiyi lider yaptı. Ama eski lider ölmemişti; 20 saniye sonra geri döndü ve kısa bir süre iki lider de yazma kabul etti.
+
+Ekip bu sefer kendi betiklerini yazmak yerine, kopyaların hangi kaydın kesinleştiği ve kimin lider olduğu konusunda kanıtlanmış kurallarla anlaştığı bir yapıya geçmeye karar verdi. Bu ders, o yapının en yaygın algoritmasını anlatıyor.
+</Senaryo>
+
+## Durum makinesi kopyalama
+
+Raft'ın amacı bir **günlüğü** (log) birkaç düğümde aynı tutmaktır. Her düğüm aynı başlangıç durumundan başlar ve günlükteki komutları **aynı sırayla** uygular; bu yüzden hepsi aynı duruma ulaşır. Buna **durum makinesi kopyalama** denir. Bir anahtar-değer deposu, bir yapılandırma servisi, bir veritabanının işlem günlüğü bu şekilde kopyalanabilir.
+
+Raft'ın görevi tek bir şeydir: günlükteki **her konum** için bütün düğümlerin aynı komutta anlaşmasını sağlamak. Bu, art arda yapılan consensus kararlarıdır ([8.6](/dagitik-sistemler/paxos/)).
+
+## Roller ve dönemler
+
+Her düğüm her an üç durumdan birindedir:
+
+- **Lider:** istemci isteklerini alır, günlüğe ekler ve takipçilere kopyalar. Bir anda en fazla bir lider vardır.
+- **Takipçi:** pasiftir; liderin mesajlarına cevap verir.
+- **Aday:** lider seçimi sırasında oy toplayan düğüm.
+
+Zaman **dönemlere** (term) bölünür: 1, 2, 3... Her dönem bir seçimle başlar ve en fazla bir lideri vardır. Dönem numarası, Raft'taki bütün belirsizliği çözen saattir: her mesaj göndericinin dönemini taşır; bir düğüm daha büyük bir dönem görürse hemen kendi dönemini günceller ve lider ya da adaysa takipçiye döner. Eski dönemden gelen mesajlar reddedilir. Senaryodaki geri dönen eski lider, ilk mesajında daha büyük bir dönemle karşılaşır ve kendiliğinden takipçi olur.
+
+## Lider seçimi
+
+1. Lider, takipçilere düzenli olarak **kalp atışı** (heartbeat) gönderir; çoğu zaman bunlar boş kopyalama mesajlarıdır ([8.4](/dagitik-sistemler/hata-tespiti/)).
+2. Bir takipçi, **seçim zaman aşımı** boyunca liderden haber alamazsa dönemini bir artırır, aday olur, kendine oy verir ve diğerlerinden oy ister.
+3. Her düğüm bir dönemde **en fazla bir** adaya oy verir (ilk gelene), ama yalnızca adayın günlüğü kendi günlüğü kadar güncelse (aşağıda).
+4. Çoğunluğun oyunu alan aday lider olur ve hemen kalp atışı göndermeye başlar.
+
+Ya iki takipçi aynı anda aday olur ve oylar bölünürse? Kimse çoğunluk alamaz, dönem lidersiz biter ve yeni bir seçim başlar. Bunun tekrar tekrar olmaması için seçim zaman aşımları **rastgeledir** (örneğin 150-300 ms arası): çoğu seçimde bir düğüm diğerlerinden belirgin şekilde önce uyanır, oyları toplar ve lider olur.
+
+<Hesap title="Bir lider çöktüğünde kesinti ne kadar sürer?">
+1. Kalp atışı aralığı **50 ms**, seçim zaman aşımı **150-300 ms** arası rastgele.
+2. Lider çöker. İlk takipçinin zaman aşımı ortalama ~**200 ms** sonra dolar.
+3. Aday oy ister; aynı veri merkezinde oylar ~**1-2 ms** içinde gelir (diske dönem ve oy yazmak dahil).
+4. Yeni lider ilk kalp atışını gönderir. Toplam: yaklaşık **200-300 ms** yazma kesintisi; oylar bölünürse bir tur daha, ~**500 ms**.
+5. Bölgeler arası bir kümede gidiş dönüş 50 ms ise zaman aşımları da büyütülmelidir (örneğin 1-2 saniye); yoksa ağ gecikmeleri gereksiz seçimlere yol açar. Kural: **kalp atışı aralığı ≪ seçim zaman aşımı ≪ düğümlerin arızalar arası ortalama süresi**.
+</Hesap>
+
+## Günlük kopyalama
+
+<Diyagram
+  baslik="Günlük kopyalama"
+  ipucu="çoğunluk yazınca kesinleşir"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 1 },
+    { id: "lid", ad: "Lider", alt: "dönem 4", tur: "sunucu", x: 1, y: 1 },
+    { id: "t1", ad: "Takipçi 1", alt: "kayıt 8 yazdı", tur: "veri", x: 2.3, y: 0 },
+    { id: "t2", ad: "Takipçi 2", alt: "kayıt 8 yazdı", tur: "veri", x: 2.3, y: 1 },
+    { id: "t3", ad: "Takipçi 3", alt: "geride", tur: "veri", x: 2.3, y: 2 },
+    { id: "dm", ad: "Durum makinesi", alt: "kayıt 8 uygulandı", tur: "cache", x: 1, y: 2.2 },
+  ]}
+  oklar={[
+    { den: "ist", e: "lid", etiket: "komut", cift: true },
+    { den: "lid", e: "t1", cift: true },
+    { den: "lid", e: "t2", cift: true },
+    { den: "lid", e: "t3", kesikli: true },
+    { den: "lid", e: "dm", etiket: "uygula" },
+  ]}
+  vurgu={["lid"]}
+  aciklama="Lider komutu kendi günlüğüne 8. kayıt olarak ekler ve takipçilere gönderir. Lider dahil beş düğümden üçü kaydı diske yazdığında kayıt kesinleşir; lider komutu durum makinesine uygular ve istemciye cevap verir. Geride kalan takipçi, lider ona eksik kayıtları gönderdikçe yetişir."
+/>
+
+1. İstemci komutu lidere gönderir (takipçiye giderse, takipçi onu lidere yönlendirir).
+2. Lider komutu günlüğünün sonuna, o anki dönem numarasıyla ekler.
+3. Lider kaydı takipçilere gönderir. Her mesaj, yeni kaydın **hemen önceki** kaydın konumunu ve dönemini de taşır.
+4. Takipçi, kendi günlüğünde o konumda aynı dönemli bir kayıt varsa yeni kaydı ekler; yoksa reddeder. Lider reddedilince bir önceki konumu dener ve iki günlüğün **ilk ortak noktasını** bulana kadar geri gider; o noktadan sonrasını kendi kayıtlarıyla değiştirir. Böylece takipçinin günlüğü her zaman liderinkinin bir **öneki** olur.
+5. Kayıt, düğümlerin **çoğunluğunun** günlüğüne yazıldığında **kesinleşir** (committed). Kesinleşmiş bir kayıt bir daha asla değişmez ve silinmez.
+6. Lider kesinleşmiş kayıtları durum makinesine uygular ve istemciye cevap verir; bir sonraki mesajlarında takipçilere hangi konuma kadar kesinleştiğini bildirir, onlar da uygular.
+
+## Güvenliği sağlayan kural
+
+Lider çöktüğünde, yeni liderin günlüğünde kesinleşmiş **bütün** kayıtların bulunması şarttır; yoksa bir kesinleşmiş kayıt kaybolur. Raft bunu seçimde garanti eder: bir düğüm, adayın günlüğü kendisininkinden **daha az güncelse** oy vermez. "Güncel" şöyle karşılaştırılır: son kaydın dönemi büyük olan daha günceldir; dönemler eşitse günlüğü uzun olan.
+
+Kesinleşmiş bir kayıt çoğunluktadır; bir aday da lider olmak için çoğunluğun oyunu almalıdır. İki çoğunluk kesişir ([8.6](/dagitik-sistemler/paxos/)): adaya oy veren düğümlerden en az biri o kaydı taşır ve adayın günlüğü en az onunki kadar güncel değilse oy vermez. Böylece kesinleşmiş kayıtları taşımayan bir düğüm lider olamaz.
+
+Bir ince ayrıntı daha: lider, **önceki dönemlerden** kalan bir kaydı yalnızca çoğunlukta olduğunu görerek kesinleşmiş sayamaz; ancak kendi döneminden bir kayıt çoğunluğa ulaştığında, ondan önceki bütün kayıtlar da kesinleşir. Bu kural, nadir ama gerçek bir senaryoda kesinleşmiş sanılan bir kaydın silinmesini önler.
+
+## Okumalar
+
+Liderden okumak doğal görünür, ama lider kendini lider sanan **eski** bir lider olabilir: ağdan kopmuş ve yerine yeni lider seçilmiştir. Doğrusallaştırılabilir okuma için ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)):
+
+- **Okumayı da günlüğe yazmak:** en güvenlisi, en yavaşı.
+- **Okuma öncesi doğrulama:** lider, okumadan önce çoğunluğa bir kalp atışı gönderip hâlâ lider olduğunu doğrular; diske yazma gerekmez.
+- **Lider kirası:** lider, çoğunluktan son kalp atışı onayını aldıktan sonra belirli bir süre boyunca başka liderin seçilemeyeceğini bilir ve bu sürede tek başına okuma yapar. En hızlısıdır ama saatlerin makul ölçüde doğru ilerlediğine güvenir.
+
+Eski olabilecek okumalar ise takipçilerden yapılabilir; okuma yükünü dağıtır ama güncel olmayabilir.
+
+## Günlüğü kısaltmak ve üyelik değişiklikleri
+
+Günlük sonsuza kadar büyüyemez. Her düğüm düzenli aralıklarla durum makinesinin **anlık görüntüsünü** alır ve o noktaya kadarki kayıtları siler. Çok geride kalmış ya da yeni katılmış bir takipçiye lider, kayıtları tek tek göndermek yerine anlık görüntüyü gönderir.
+
+Kümeye düğüm eklemek ya da çıkarmak da tehlikelidir: geçiş sırasında eski ve yeni yapılandırma farklı çoğunluklar tanımlarsa, aynı dönemde iki lider seçilebilir. Raft üyelik değişikliklerini de günlüğe yazılan özel kayıtlarla yapar ve her seferinde **tek bir** düğüm ekleyip çıkararak eski ve yeni çoğunlukların her zaman kesişmesini sağlar.
+
+<Takas title="Paxos ve Raft">
+| | Paxos (Multi-Paxos) | Raft |
+|---|---|---|
+| Lider | Bir iyileştirme olarak | Tasarımın merkezinde, güçlü lider |
+| Günlük | Konumlar bağımsız karar verilebilir, boşluklar olabilir | Boşluksuz, takipçi liderin önekidir |
+| Seçim | Öneri numaralarıyla, ayrıntılar uygulamaya kalmış | Dönemler, rastgele zaman aşımı, günlük güncellik kuralı |
+| Anlaşılabilirlik | Zor; çalışan sistemle makale arası boşluk büyük | Tasarım hedefi; tam bir sistem tarif eder |
+| Güvenlik | Kanıtlı | Kanıtlı |
+</Takas>
+
+<Zihin title="sınıf başkanı ve ders defteri">
+Bir sınıfın ortak bir ders defteri var ve her öğrencinin bir kopyası tutuluyor. Defter yalnızca sınıf başkanından geçen notlarla yazılır (lider). Başkan yeni bir notu önce kendi defterine yazar, sonra herkese okur; sınıfın yarısından fazlası kendi defterine yazdığında not kesinleşmiş sayılır ve bir daha silinmez.
+
+Başkan okula gelmezse, bir süre bekleyen öğrencilerden biri "bu dönemin başkanı ben olayım" der ve oy ister (aday). Oylar, defteri en az kendileri kadar güncel olan adaya verilir; defteri eksik olan biri başkan olamaz. Herkesin bekleme sabrı biraz farklı olduğu için genellikle bir kişi öne çıkar (rastgele zaman aşımı). Eski başkan ertesi gün gelip "başkan benim" derse, sınıf ona yeni dönem numarasını gösterir ve o da sıradan bir öğrenciye döner.
+</Zihin>
+
+<Tuzak>
+**Seçim zaman aşımını ağ gecikmesine yakın seçmek.** Kalp atışları gecikince sürekli gereksiz seçimler olur ve her seçim yazmaları durdurur. Zaman aşımı gidiş dönüş süresinin çok üzerinde olmalı.
+
+**Liderden okumayı her zaman güncel sanmak.** Ağdan kopmuş eski bir lider, yeni lider seçildikten sonra da eski veriyi döndürebilir. Doğrusal okuma için okuma öncesi çoğunluk doğrulaması ya da güvenilir bir kira kullan.
+
+**Günlüğü ve dönemi diske yazmadan cevap vermek.** Oy ya da kayıt diske yazılmadan onaylanırsa, yeniden başlayan bir düğüm verdiği oyu ya da onayladığı kaydı unutur ve güvenlik bozulur.
+
+**Üyeliği tek seferde birden fazla düğüm değiştirerek güncellemek.** Eski ve yeni çoğunluklar kesişmezse iki lider seçilebilir.
+</Tuzak>
+
+**Makaleyi okumak istersen:** [9.25](/ileri-seviye/makale-raft/) okuma rehberi, Raft makalesinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
+<KendiniSina soru="5 düğümlü bir Raft kümesinde lider, bir kaydı yalnızca bir takipçiye gönderebildikten sonra çöktü. Bu kayıt kesinleşmiş mi, yeni liderde ne olur?">
+Kayıt yalnızca iki düğümde, yani eski liderde ve bir takipçide var; çoğunluk üç olduğu için kesinleşmemiştir ve istemciye başarılı cevap verilmemiştir. Yeni lider bu kaydı taşıyan takipçi olabilir; o zaman kaydı kendi döneminde yeni kayıtlarla birlikte çoğunluğa kopyalar ve kayıt kesinleşir. Yeni lider kaydı taşımayan bir düğüm olursa, kayıt diğer düğümlerden silinir ve kaybolur. Bu doğru bir davranıştır, çünkü kayıt hiç kesinleşmemişti ve istemci isteğini yeniden denemelidir.
+</KendiniSina>
+
+<KendiniSina soru="Neden Raft'ta seçim zaman aşımları rastgeledir?">
+Bütün takipçiler aynı anda zaman aşımına uğrayıp aday olsaydı, oylar bölünür, hiçbiri çoğunluk alamaz ve aynı şey bir sonraki turda tekrar olabilirdi. Rastgele zaman aşımlarıyla genellikle bir düğüm diğerlerinden belirgin şekilde önce uyanır, oylarını toplar ve diğerleri aday olmadan önce kalp atışı göndermeye başlar. Böylece seçimler çoğunlukla tek turda biter.
+</KendiniSina>
+
+<KendiniSina soru="Ağdan kopmuş eski lider, kendisine bağlı istemcilere neden yazma onayı veremez ama eski veri okutabilir?">
+Yazma onayı için eski liderin kaydı çoğunluğa kopyalaması gerekir; ağdan kopuk olduğu için çoğunluğa ulaşamaz ve hiçbir kayıt kesinleşmez, istemci onay alamaz. Okuma ise lider kendi durum makinesinden doğrulama yapmadan cevap verirse, çoğunluğa sormadığı için mümkündür; ama bu sırada yeni lider yeni kayıtlar kesinleştirmiş olabilir ve eski lider bunları bilmez. Bu yüzden doğrusal okumalar için lider, okumadan önce çoğunluktan hâlâ lider olduğunun onayını almalı ya da güvenilir bir kira süresi içinde olmalıdır.
+</KendiniSina>
+
+<Ozet>
+- Raft, bir **günlüğü** birkaç düğümde aynı tutarak **durum makinesi kopyalama** yapar.
+- **Dönemler** mantıksal saattir; büyük dönem gören düğüm takipçiye döner, eski dönemli mesajlar reddedilir.
+- **Lider seçimi**: kalp atışı kesilince takipçi aday olur; **rastgele zaman aşımları** bölünmüş oyları önler.
+- **Günlük kopyalama**: lider kaydı takipçilere gönderir; **çoğunluk** yazınca kayıt kesinleşir ve asla değişmez.
+- Seçimde **günlüğü daha az güncel adaya oy verilmez**; böylece yeni lider bütün kesinleşmiş kayıtları taşır.
+- Doğrusal okumalar için **çoğunluk doğrulaması** ya da **lider kirası**.
+- **Anlık görüntüler** günlüğü kısaltır; üyelik değişiklikleri **tek düğüm** adımlarla ve günlük üzerinden yapılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Raft'ta lider nasıl seçilir?"**
+
+"Lider takipçilere düzenli olarak kalp atışı gönderir. Bir takipçi belirli bir süre kalp atışı alamazsa dönem numarasını artırır, aday olur ve diğer düğümlerden oy ister. Her düğüm bir dönemde yalnızca bir adaya oy verir ve yalnızca adayın günlüğü kendi günlüğü kadar güncelse. Çoğunluğun oyunu alan aday lider olur. Bekleme süreleri rastgele olduğu için genellikle bir düğüm diğerlerinden önce aday olur ve oylar bölünmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Raft'ta bir kaydın kesinleştiği ne zaman söylenir ve neden kesinleşmiş kayıt asla kaybolmaz?"**
+
+"Lider kaydı kendi günlüğüne ekleyip takipçilere gönderir; kayıt düğümlerin çoğunluğunun günlüğüne yazıldığında kesinleşir ve ancak o zaman istemciye cevap verilir. Kesinleşmiş bir kayıt çoğunlukta bulunur. Yeni bir lider seçilmek için de çoğunluğun oyunu almalıdır ve düğümler, günlüğü kendilerinden daha az güncel olan adaya oy vermez. İki çoğunluk kesiştiği için, oy veren düğümlerden en az biri kaydı taşır ve kaydı taşımayan bir aday onun oyunu alamaz. Bu yüzden her yeni lider bütün kesinleşmiş kayıtlara sahiptir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Raft tabanlı bir depoyu üretimde işletirken nelere dikkat edersin?"**
+
+"Küme boyutunu tek sayı ve küçük tutar, düğümleri farklı arıza alanlarına dağıtırım. Seçim zaman aşımlarını ölçülmüş gidiş dönüş ve disk yazma sürelerine göre ayarlar, gereksiz seçim sayısını izlerim; sık seçimler genellikle yavaş disklerin, uzun duraklamaların ya da ağ sorunlarının işaretidir. Disk yazma gecikmesi her kesinleşmeyi doğrudan etkilediği için hızlı ve kendine ayrılmış diskler kullanırım. Okumalarda hangi garantinin gerektiğine göre okuma öncesi doğrulama, lider kirası ya da takipçiden okuma seçerim. Anlık görüntü sıklığını, geride kalan takipçilerin yetişme süresine ve disk kullanımına göre ayarlarım. Üyelik değişikliklerini tek tek ve otomasyonla yapar, her değişiklikten sonra kümenin sağlığını doğrularım. Ve büyük veriyi Raft günlüğüne değil, onun koordine ettiği ayrı bir katmana koyarım."
+</Mulakat>
+
+<Gezinti ders="raft" />

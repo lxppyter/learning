@@ -1,0 +1,178 @@
+export const metadata = {
+  title: "9.4 Aşırı yük ve zincirleme çöküş",
+  description: "Kapasitesinin üstünde yük alan bir sistemin nasıl çöktüğü ve çöküşün nasıl yayıldığı: kuyruklar ve gecikmenin patlaması, yeniden deneme fırtınaları, bir sunucunun düşmesiyle diğerlerinin üstüne binen yük; load shedding (yük atma), önceliklendirme, istemci tarafında kısma, son tarihlerin taşınması, kademeli bozulma ve aşırı yük testleri.",
+};
+
+<Baslik
+  ders="asiri-yuk"
+  lead="Bir sistemin en tehlikeli anı, bir bileşenin bozulduğu an değil, kapasitesinin biraz üstünde yük aldığı andır. O anda sistem genellikle yavaşça değil, birden çöker; ve çöküş bir bileşenden diğerine yayılarak bütün sistemi götürür. Bu ders, aşırı yükün neden bu kadar yıkıcı olduğunu ve bir sistemin aşırı yük altında nasıl ayakta kalabileceğini anlatıyor."
+/>
+
+<Senaryo>
+Bir televizyon programında Fincan'dan bahsedildi. Beş dakika içinde trafik normalin dört katına çıktı. Sipariş servisinin 10 sunucusu normalde %60 doluluktaydı; şimdi her biri kapasitesinin iki katı istek alıyordu.
+
+Sunucuların kuyrukları dolmaya başladı ve cevap süreleri 200 ms'den 12 saniyeye çıktı. Mobil uygulama 5 saniye sonra zaman aşımına uğrayıp isteği **üç kez** yeniden deniyordu; trafik bir anda normalin dokuz katına ulaştı. Bellek dolan iki sunucu çöktü. Load balancer onların trafiğini kalan sekizine yönlendirdi; onlar da birer birer çöktü. TV programı bittiğinde trafik normale döndü, ama sistem 40 dakika boyunca ayağa kalkamadı: her yeni açılan sunucu, bekleyen istek yığınının altında saniyeler içinde yeniden çöküyordu.
+</Senaryo>
+
+## Kapasitenin üstünde ne olur?
+
+Bir sunucu saniyede 100 istek işleyebiliyorsa ve 120 istek geliyorsa, fazla 20 istek bir kuyrukta birikir. Kuyruk her saniye 20 büyür ve **sınırsız** bir kuyrukta gecikme sürekli artar ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+<Hesap title="Kapasitenin %20 üstünde 1 dakika">
+1. Kapasite: saniyede **100** istek. Gelen: saniyede **120**.
+2. 60 saniye sonra kuyrukta 20 × 60 = **1.200** istek.
+3. Yeni gelen bir istek, önündeki 1.200 isteğin işlenmesini bekler: 1.200 / 100 = **12 saniye**.
+4. İstemcinin zaman aşımı **5 saniye**. 12 saniye bekleyen isteklerin cevabını artık kimse beklemiyor; sunucu bütün kapasitesini **sahibi gitmiş** isteklere harcıyor. Etkili throughput: **sıfır**.
+5. İstemciler yeniden deniyorsa her zaman aşımı yeni bir istek ekler: gelen trafik 120'den 240'a, 360'a çıkar.
+</Hesap>
+
+Bu, aşırı yükün en kötü özelliğidir: sistem kapasitesinin biraz üstündeyken bile **yararlı iş sıfıra iner**. Sunucu meşguldür ama ürettiği her cevap çöpe gider.
+
+## Zincirleme çöküş
+
+Aşırı yük tek bir sunucuda kalmaz:
+
+1. **Sunucu kaybı yükü artırır:** bir sunucu çöktüğünde (bellek, zaman aşımları, sağlık kontrolü başarısızlığı) onun trafiği diğerlerine gider. 10 sunucudan 2'si düşerse kalan 8'inin yükü %25 artar; zaten sınırdaysalar onlar da düşer.
+2. **Yeniden denemeler yükü katlar:** her katman kendi yeniden denemesini yapıyorsa, 3 katmanlı bir zincirde 3 deneme × 3 deneme × 3 deneme = **27** kat yük oluşabilir.
+3. **Bağımlılıklar bekletir:** yavaşlayan bir veritabanı, ona bağlı bütün servislerin iş parçacıklarını ve bağlantılarını beklemede tutar; o servisler de yavaşlar ve onlara bağlı olanlar da ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+4. **Soğuk başlangıç:** yeniden açılan bir sunucunun cache'i boştur ve bağlantıları kurulmamıştır; normal kapasitesinin altında çalışır. Bekleyen yığın onu hemen yeniden düşürür.
+
+<Diyagram
+  baslik="Zincirleme çöküş"
+  ipucu="her adım bir sonrakini besler"
+  kutular={[
+    { id: "yuk", ad: "Ani trafik", alt: "normalin 4 katı", tur: "istemci", x: 0, y: 0 },
+    { id: "kuy", ad: "Kuyruklar dolar", alt: "gecikme 12 sn", tur: "kuyruk", x: 1.5, y: 0 },
+    { id: "den", ad: "Yeniden denemeler", alt: "trafik 9 katı", tur: "istemci", x: 3, y: 0 },
+    { id: "cok", ad: "Sunucular düşer", alt: "bellek, zaman aşımı", tur: "sunucu", x: 3, y: 1.6 },
+    { id: "kal", ad: "Yük kalanlara", alt: "%25 daha fazla yük", tur: "sunucu", x: 1.5, y: 1.6 },
+  ]}
+  oklar={[
+    { den: "yuk", e: "kuy" },
+    { den: "kuy", e: "den" },
+    { den: "den", e: "cok" },
+    { den: "cok", e: "kal" },
+    { den: "kal", e: "kuy", kesikli: true },
+  ]}
+  vurgu={["den"]}
+  aciklama="Ani trafik kuyrukları doldurur ve gecikme zaman aşımını geçer. İstemciler yeniden dener ve trafik katlanır. Belleği dolan sunucular düşer, trafikleri kalanlara biner; kalanların kuyrukları daha da dolar. Döngü kendi kendini besler ve trafik normale dönse bile sistem kendiliğinden toparlanamaz."
+/>
+
+## Savunma 1: yük atmak
+
+Kapasitenin üstünde gelen isteğe en iyi cevap, onu **hızlıca reddetmektir**. "503, şu an meşgulüz, 2 saniye sonra dene" cevabı birkaç mikrosaniyede üretilir ve sunucunun kapasitesini, işleyebileceği isteklere bırakır. Buna **load shedding** (yük atma) denir.
+
+- **Eşzamanlı istek sınırı:** sunucu aynı anda en fazla N isteği işler; fazlası anında reddedilir. N, sunucunun gecikmeyi artırmadan işleyebildiği sayıdır.
+- **Kuyruk süresi sınırı:** kuyrukta belirli bir süreden fazla bekleyen istek, işlenmeden atılır. Sahibi zaten gitmiştir.
+- **Sınırı kendiliğinden ayarlamak:** sabit bir N yerine, gecikme artmaya başladığında eşzamanlılığı azaltan ve azaldığında artıran uyarlamalı sınırlar.
+
+Yük atan bir sistem, kapasitesinin iki katı yük alsa bile isteklerin **yarısını başarıyla** işlemeye devam eder; atmayan sistem ise sıfıra iner.
+
+### Önceliklendirme
+
+Bütün istekler eşit değildir. Yük atılacaksa önce en az değerli olanlar atılır:
+
+1. **Kritik:** sipariş verme, ödeme.
+2. **Önemli:** menü görüntüleme, sipariş durumu.
+3. **Ertelenebilir:** öneriler, analitik olayları, önceden yükleme istekleri.
+
+İsteğin önceliği bir başlıkla taşınır ve her servis, yük altında önce düşük öncelikli istekleri reddeder. Senaryoda öneriler ve analitik reddedilseydi, sipariş akışı ayakta kalabilirdi.
+
+## Savunma 2: yeniden denemeleri evcilleştirmek
+
+- **Üstel bekleme ve rastgelelik:** her denemeden önce giderek artan ve rastgele bir süre beklemek, istemcilerin aynı anda geri dönmesini önler ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+- **Yeniden deneme bütçesi:** bir istemci, isteklerinin en fazla **%10**'u kadar yeniden deneme yapar. Hataların çoğu başarısız oluyorsa, sorun geçici değildir ve yeniden denemek yalnızca yükü artırır.
+- **Yalnızca tek katmanda yeniden dene:** zincirin her katmanında deneme yapılırsa denemeler çarpılır. Genellikle yalnızca en dıştaki istemci ya da yalnızca hatayı ilk alan katman dener.
+- **Reddedilene saygı:** "503 meşgulüm" cevabını alan istemci hemen tekrar denemez; sunucunun önerdiği süre kadar bekler.
+- **İstemci tarafında kısma:** bir istemci, son dakikada isteklerinin ne kadarının reddedildiğini izler ve reddedilme oranı yüksekse yeni isteklerin bir kısmını **kendisi** sunucuya göndermeden reddeder. Böylece aşırı yükteki sunucu reddetmek için bile zaman harcamaz.
+
+## Savunma 3: son tarihleri taşımak
+
+Bir istek, kullanıcının bekleyeceği süre dolduktan sonra işlenirse boşa gider. Bu yüzden istek bir **son tarih** (deadline) taşır: "bu cevap 12:04:31,500'e kadar gerekli." Her servis isteği aldığında kalan süreye bakar:
+
+- Süre dolmuşsa isteği hiç işlemez.
+- Bağımlılıklara giden çağrılara **kalan süreyi** aktarır; alt servis de aynı kuralı uygular.
+
+Böylece kullanıcı vazgeçtikten sonra zincirin derinlerinde boşa çalışan iş kalmaz.
+
+## Savunma 4: kademeli bozulma ve kapasite
+
+- **Kademeli bozulma:** yük altında pahalı özellikler kapatılır. Kişiselleştirilmiş öneriler yerine önceden hesaplanmış popüler liste, canlı stok yerine birkaç dakikalık cache ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)).
+- **Yedek kapasite:** sunucular normalde %50-60 doluluğun üstüne çıkarılmaz; bir bölgenin ya da birkaç sunucunun kaybı kalanların kapasitesini aşmamalıdır (N+2 planlama).
+- **Otomatik ölçekleme ve sınırları:** yeni sunucu eklemek dakikalar sürer; ani yükü karşılamaz, ama uzun süren yükü karşılar. Ölçeklemenin de bir üst sınırı olmalı ki hatalı bir döngü sınırsız kaynak açmasın.
+- **Toparlanma planı:** sistem çöktükten sonra trafiği bir anda açmak, soğuk sunucuları yeniden düşürür. Trafik kademeli olarak açılır; önce bir bölge, önce kritik istekler.
+
+## Aşırı yükü test etmek
+
+Sistemin kapasitesini ve aşırı yükteki davranışını öğrenmenin tek yolu denemektir:
+
+- **Kapasite testi:** trafiği kademeli olarak artırıp gecikmenin hangi noktada yükseldiğini bul.
+- **Aşırı yük testi:** kapasitenin 2 katını gönder. Sistem isteklerin bir kısmını hızla reddedip kalanını iyi işliyor mu, yoksa tamamen mi çöküyor?
+- **Toparlanma testi:** aşırı yük kalktıktan sonra sistem kendiliğinden normale dönüyor mu?
+
+<Takas title="Kapasitenin üstündeki istekle ne yapmalı?">
+| | Kuyrukta beklet | Anında reddet | Önceliğe göre reddet | Bozulmuş cevap ver |
+|---|---|---|---|---|
+| Kısa sıçramada | İyi, kimse reddedilmez | Gereksiz ret | Düşük öncelikliler reddedilir | Biraz eski ya da sade cevap |
+| Uzun aşırı yükte | Gecikme patlar, yararlı iş sıfıra iner | Kapasite kadar iş yapılır | Kritik akışlar korunur | Pahalı işler kapatılır |
+| Uygulama zorluğu | Kolay | Kolay | Öncelik başlıkları, servisler arası uzlaşma | Her özellik için yedek davranış |
+</Takas>
+
+<Zihin title="hastane acil servisi">
+Bir felaket gecesi acil servise kapasitesinin üç katı hasta gelir. Hastane gelen herkesi sıraya sokarsa, sıra o kadar uzar ki kritik hastalar beklerken kaybedilir ve doktorlar artık sırada olmayan hastalar için dosya açar (kuyrukta bekletmek).
+
+Bunun yerine kapıda bir triyaj yapılır: hayati durumdakiler hemen alınır (önceliklendirme), hafif yaralılara "yarın aile hekiminize gidin" denir (yük atma). Hafif yaralılar beş dakikada bir kapıyı tekrar çalmamalıdır (yeniden deneme bütçesi). Ve bir doktor yorulup çıktığında, onun hastaları diğer doktorlara eklenince onlar da çökmesin diye, hastane hiçbir zaman tam kapasitede çalışmaz (yedek kapasite).
+</Zihin>
+
+<Tuzak>
+**Sınırsız kuyruklar.** Aşırı yükte gecikmeyi zaman aşımının ötesine iter ve sunucuyu sahibi gitmiş isteklere çalıştırır. Kuyrukları ve beklenme süresini sınırla.
+
+**Her katmanda ve beklemeden yeniden denemek.** Denemeler çarpılır ve aşırı yükü bir fırtınaya çevirir. Üstel bekleme, rastgelelik, deneme bütçesi ve tek katmanda deneme kullan.
+
+**Sağlık kontrolünü aşırı yüke bağlamak.** Meşgul bir sunucuyu "sağlıksız" sayıp devreden çıkarmak, yükünü diğerlerine bindirip çöküşü hızlandırır. Sağlık kontrolü sunucunun canlı olup olmadığını ölçmeli, meşgul olup olmadığını değil.
+
+**Kapasiteyi tam sınıra kadar kullanmak.** Bir sunucu ya da bölge kaybı kalanları aşırı yüke sokar. N+2 için pay bırak.
+
+**Çöküşten sonra trafiği bir anda açmak.** Soğuk sunucular bekleyen yığının altında tekrar düşer. Kademeli aç.
+</Tuzak>
+
+<KendiniSina soru="Senaryoda TV programı bittikten sonra bile sistem neden 40 dakika toparlanamadı?">
+Çünkü çöküş kendi kendini besleyen bir döngüye girmişti. İstemciler zaman aşımına uğrayıp tekrar tekrar denediği için bekleyen istek yığını trafik azalsa da büyük kalıyordu. Yeni açılan sunucuların cache'leri boştu ve bağlantıları kurulmamıştı; normal kapasitelerinin altında çalışıyorlardı ve load balancer bütün yığını onlara yönlendiriyordu. Her açılan sunucu saniyeler içinde yeniden belleği doldurup düşüyordu. Toparlanmak için yük atma, istemci tarafında deneme bütçesi ve trafiğin kademeli açılması gerekirdi.
+</KendiniSina>
+
+<KendiniSina soru="Yük atmak neden kuyrukta bekletmekten daha fazla kullanıcıya hizmet ettirir?">
+Kuyrukta bekletmede kapasitenin üstündeki her istek kuyruğu büyütür ve bütün isteklerin bekleme süresi uzar; süre zaman aşımını geçince sunucunun işlediği her istek boşa gider ve yararlı iş sıfıra iner. Yük atmada fazla istekler mikrosaniyeler içinde reddedilir ve sunucu kapasitesini işleyebildiği isteklere harcar. Kapasitenin iki katı yük altında bile isteklerin yarısı normal gecikmeyle başarılı olur.
+</KendiniSina>
+
+<KendiniSina soru="Üç katmanlı bir servis zincirinde her katman 3 kez yeniden deniyor. En alttaki veritabanı yavaşladığında ne olur, nasıl düzeltirsin?">
+Her katman alt katmanın hatasında üç deneme yaptığı için en alttaki veritabanına giden istek sayısı 3 × 3 × 3 = 27 katına kadar çıkabilir; zaten yavaşlamış veritabanı tamamen çöker. Yeniden denemeyi tek bir katmana, genellikle en dıştaki istemciye bırakırım; diğer katmanlar hatayı hemen yukarı iletir. Denemelere üstel ve rastgele bekleme ve isteklerin %10'u gibi bir deneme bütçesi eklerim. İsteklere son tarih taşıtarak süresi dolmuş isteklerin alt katmanlara inmesini engellerim ve veritabanı önünde bir devre kesici kullanırım.
+</KendiniSina>
+
+<Ozet>
+- Kapasitenin biraz üstünde bile **sınırsız kuyruk** gecikmeyi patlatır ve **yararlı iş sıfıra iner**.
+- **Zincirleme çöküş**: sunucu kayıpları, yeniden denemeler, bekleyen bağımlılıklar ve soğuk başlangıç birbirini besler.
+- **Yük atma**: fazla istekleri hızla reddet; **önceliğe** göre önce ertelenebilir olanları at.
+- Yeniden denemeler: **üstel bekleme**, rastgelelik, **deneme bütçesi**, tek katmanda deneme, istemci tarafında kısma.
+- İstekler **son tarih** taşır; süresi dolan iş yapılmaz, kalan süre aşağı aktarılır.
+- **Kademeli bozulma**, **yedek kapasite** (N+2), kademeli toparlanma ve **aşırı yük testleri**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Load shedding nedir?"**
+
+"Bir sunucunun kapasitesinin üstünde istek geldiğinde, fazla istekleri işlemeye çalışmak yerine hızlıca reddetmesidir; örneğin '503, şu an meşgulüz' cevabı döner. Böylece sunucu kapasitesini işleyebileceği isteklere harcar ve hepsi yavaşlayıp zaman aşımına uğramak yerine isteklerin bir kısmı normal hızda başarılı olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Yeniden denemeler bir sistemi nasıl çökertebilir ve bunu nasıl önlersin?"**
+
+"Sistem yavaşladığında istemciler zaman aşımına uğrar ve isteği tekrar gönderir; bu, zaten aşırı yüklü sisteme ek yük bindirir ve yavaşlığı artırır, bu da daha fazla denemeye yol açar. Katmanlı sistemlerde her katman ayrıca denerse yük çarpılarak büyür. Bunu önlemek için üstel ve rastgele bekleme kullanırım, isteklerin küçük bir yüzdesiyle sınırlı bir deneme bütçesi koyarım, yeniden denemeyi tek bir katmanda yaparım, sunucunun 'meşgulüm' cevabına ve önerdiği bekleme süresine uyarım ve isteklere son tarih ekleyerek süresi dolan isteklerin tekrar denenmesini engellerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemi zincirleme çöküşlere karşı nasıl tasarlarsın?"**
+
+"Her sunucuda eşzamanlılık ve kuyruk süresi sınırlarıyla yük atarım; sınırları gecikmeye göre uyarlamalı yaparım. İsteklere öncelik ve son tarih taşıtırım; yük altında önce ertelenebilir istekleri atar, süresi dolan işi yapmam. Yeniden denemeleri tek katmanda, üstel bekleme ve bütçeyle sınırlarım; istemcilerde reddedilme oranına göre kısma uygularım. Bağımlılıkların önüne devre kesiciler ve bölmeler koyarak yavaş bir bağımlılığın bütün iş parçacıklarını tüketmesini engellerim. Sağlık kontrollerini meşguliyetten ayırırım. Kapasiteyi bir bölge kaybına dayanacak şekilde planlar, pahalı özellikler için kademeli bozulma davranışları tanımlarım. Bunların hepsini düzenli kapasite, aşırı yük ve toparlanma testleriyle doğrular, çöküş sonrası trafiği kademeli açan bir toparlanma prosedürü hazırlarım."
+</Mulakat>
+
+<Gezinti ders="asiri-yuk" />

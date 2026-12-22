@@ -1,0 +1,148 @@
+export const metadata = {
+  title: "9.23 Makale: ZooKeeper",
+  description: "ZooKeeper makalesini okumaya hazırlık: kilit servisi yerine beklemesiz bir koordinasyon çekirdeği, znode'lar, geçici ve sıralı düğümler, tek seferlik izleyiciler, doğrusallaştırılabilir yazmalar ve istemci başına FIFO sırası, yerel okumalar ve sync, Zab ile atomik yayın, tekrar edilebilir işlemler ve bulanık anlık görüntüler, bu çekirdekle kurulan kilit ve grup üyeliği tarifleri; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-zookeeper"
+  lead="Bu ders bir makale okuma rehberi. ZooKeeper'ın en ilginç kararı, kilit sunmamasıdır: bunun yerine küçük ve beklemesiz bir çekirdek sunar ve kilitleri, liderlik seçimini, grup üyeliğini istemcilerin bu çekirdekle kurmasını sağlar. Makaleyi okurken bu 'çekirdek ve tarifler' ayrımını takip et."
+/>
+
+## Makale hakkında
+
+Patrick Hunt, Mahadev Konar, Flavio P. Junqueira ve Benjamin Reed (Yahoo!), "ZooKeeper: Wait-free coordination for Internet-scale systems", USENIX ATC 2010. Yaklaşık 14 sayfa. Hadoop, HBase ve Kafka'nın uzun yıllar boyunca koordinasyon katmanı oldu.
+
+Kavramları ve tarifleri [8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)'de anlattık; Chubby ile karşılaştırma için bir sonraki rehbere ([9.24](/ileri-seviye/makale-chubby/)) bak.
+
+## Hangi problemi çözüyordu
+
+Büyük dağıtık uygulamalar sürekli koordinasyona ihtiyaç duyar: yapılandırmayı dağıtmak, hangi sunucuların canlı olduğunu bilmek, bir lider seçmek, kilitlemek. Her uygulamanın bunları kendisinin yazması hem zor hem de hataya açıktı. Mevcut çözümler ya belirli bir koordinasyon biçimini (örneğin kilitleri) dayatıyordu ya da yavaştı.
+
+Makalenin önerisi: koordinasyon **ilkellerini** değil, onları kurmaya yetecek kadar güçlü, **beklemesiz** (wait-free) bir API sunmak ve bunu yüksek okuma hızıyla yapmak.
+
+## Ana fikirler
+
+1. **Beklemesiz API.** ZooKeeper'ın hiçbir işlemi başka bir istemcinin işlemini beklemez; kilit yoktur. Bloklayan ilkeller gerekiyorsa istemciler onları kurar. Böylece yavaş ya da arızalı bir istemci diğerlerini yavaşlatamaz.
+2. **Dosya sistemine benzeyen veri modeli.** Hiyerarşik **znode**'lar; her birinde küçük veri ve sürüm numarası. **Geçici** (ephemeral) znode'lar oturumla birlikte silinir; **sıralı** (sequential) znode'lar artan bir numara alır.
+3. **İki sıra garantisi.** Bütün yazmalar **doğrusallaştırılabilir**; her istemcinin istekleri gönderdiği **FIFO** sırada uygulanır.
+4. **Okumalar yereldir.** Okumalar istemcinin bağlı olduğu sunucudan, sıralama protokolüne girmeden servis edilir; bu yüzden okumalar çok hızlıdır ama biraz eski olabilir. Güncel okuma gerektiğinde `sync` kullanılır.
+5. **İzleyiciler (watch).** İstemci bir znode'daki değişiklik için tek seferlik bir bildirim bırakabilir; sürekli sorgulamaya gerek kalmaz.
+
+<Diyagram
+  baslik="Yazmalar liderden, okumalar yerelden"
+  ipucu="[Zab] ile sıralı yazmalar"
+  kutular={[
+    { id: "i1", ad: "İstemci A", alt: "yazma", tur: "istemci", x: 0, y: 0.3 },
+    { id: "i2", ad: "İstemci B", alt: "okuma + izleyici", tur: "istemci", x: 0, y: 1.9 },
+    { id: "tak", ad: "Takipçi sunucu", tur: "sunucu", x: 1.5, y: 1.1 },
+    { id: "lid", ad: "Lider", alt: "yazmaları sıralar", tur: "sunucu", x: 3, y: 0.3 },
+    { id: "tk2", ad: "Diğer takipçiler", alt: "çoğunluk onayı", tur: "sunucu", x: 3, y: 1.9 },
+  ]}
+  oklar={[
+    { den: "i1", e: "tak" },
+    { den: "i2", e: "tak", etiket: "yerel" },
+    { den: "tak", e: "lid", etiket: "yaz" },
+    { den: "lid", e: "tk2", etiket: "öneri" },
+  ]}
+  vurgu={["lid"]}
+  aciklama="İstemciler herhangi bir sunucuya bağlanır. Okumalar ve izleyiciler o sunucunun yerel kopyasından servis edilir. Yazmalar lidere iletilir; lider onları Zab protokolüyle sıralayıp çoğunluğa kopyalar ve bütün sunucular aynı sırayla uygular."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** "Kilit servisi değil, koordinasyon çekirdeği" kararını ve beklemesizliğin neden önemli olduğunu not et. Garantilerin (doğrusallaştırılabilir yazmalar ve FIFO istemci sırası) ilk geçtiği yer burası.
+
+**2. ZooKeeper servisi.** Makalenin en çok okunan kısmı.
+
+- Genel bakış: znode türleri, oturumlar ve izleyiciler.
+- İstemci API'si: `create`, `delete`, `exists`, `getData`, `setData`, `getChildren`, `sync`; her işlemin sürüm numarası alan koşullu biçimi ([8.11](/dagitik-sistemler/optimistic-concurrency/)).
+- **Garantiler:** iki sıra garantisinin birlikte neden yeterli olduğunu anlatan "yeni lider yapılandırmayı değiştiriyor" örneğini dikkatle oku. "ready" znode'u hilesi çok öğreticidir.
+- **İlkel tarifleri:** yapılandırma yönetimi, buluşma (rendezvous), grup üyeliği, basit kilitler, **sürü etkisi olmayan kilitler**, okuma-yazma kilitleri ve çift bariyer. Her tarifi kâğıt üzerinde iki üç istemciyle canlandır.
+
+**3. Uygulamalar.** Yahoo! içindeki kullanım örnekleri (tarayıcı, mesajlaşma sistemi); iş yükündeki okuma-yazma oranına bak.
+
+**4. Uygulama.** İstek işlemcisi (isteklerin **tekrar edilebilir** işlemlere dönüştürülmesi), atomik yayın (Zab), kopyalanmış veritabanı ve **bulanık anlık görüntüler**, istemci-sunucu etkileşimi (sunucunun en son gördüğü işlem kimliği, `zxid`). Bulanık anlık görüntünün neden işlemler tekrar edilebilir olduğu için doğru olduğunu anla.
+
+**5. Değerlendirme.** Okuma oranı arttıkça hızın nasıl arttığını ve sunucu sayısı arttıkça yazma hızının nasıl düştüğünü gösteren grafikler. Arızalar sırasında hız grafiği de önemli.
+
+**6-7. İlgili çalışmalar ve sonuç.** Chubby ile karşılaştırma burada.
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| wait-free | Hiçbir işlemin başka bir istemcinin işlemini beklemediği |
+| znode | ZooKeeper'daki veri düğümü; hiyerarşik ad alanında bir yol |
+| regular / ephemeral znode | Açıkça silinene kadar kalan / oturum bitince otomatik silinen düğüm |
+| sequential flag | Düğüm adına artan bir sayaç ekleyen seçenek |
+| watch | Bir değişiklik için bırakılan tek seferlik bildirim |
+| session | İstemcinin sunucuyla bağlantısı ve zaman aşımı |
+| linearizable writes | Bütün yazmaların gerçek zamanla tutarlı tek bir sırası olması |
+| FIFO client order | Bir istemcinin isteklerinin gönderdiği sırayla uygulanması |
+| sync | Ardından gelen okumanın, sync'ten önceki bütün yazmaları görmesini sağlayan işlem |
+| Zab | ZooKeeper'ın atomik yayın protokolü |
+| zxid | Her yazmaya verilen, artan işlem kimliği |
+| fuzzy snapshot | Durumu kilitlemeden, işlemler sürerken alınan anlık görüntü |
+| herd effect | Bir kilit bırakıldığında bütün bekleyenlerin aynı anda uyanması (sürü etkisi) |
+| idempotent transaction | Birden çok kez uygulansa da sonucu değişmeyen işlem |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Hiyerarşik anahtarlar, geçici düğümler, izleyiciler | etcd'de düz anahtarlar, kiralar (lease) ve izleyiciler; aynı fikirler |
+| Zab ile atomik yayın | etcd ve Consul Raft kullanır ([8.7](/dagitik-sistemler/raft/)) |
+| Yerel, hafif eski okumalar | etcd varsayılan olarak doğrusallaştırılabilir okuma sunar, isteğe bağlı olarak yerel okuma |
+| Koordinasyonu ayrı bir servise vermek | Kafka, ZooKeeper'ı bırakıp koordinasyonu kendi içine aldı (KRaft) |
+| Tarifler (kilit, lider seçimi) | Kütüphaneler hâlinde paketlendi; elle yazılmaları önerilmez |
+
+<Tuzak>
+**ZooKeeper'ı bir kilit servisi sanmak.** ZooKeeper kilit sunmaz; kilitler istemci tarafında znode'larla kurulan tariflerdir.
+
+**Okumaların her zaman güncel olduğunu düşünmek.** Okumalar yereldir ve biraz eski olabilir; güncel okuma için önce `sync` gerekir.
+
+**İzleyicilerin kalıcı olduğunu sanmak.** İzleyiciler tek seferliktir; bildirim geldikten sonra yeniden kurulmaları ve arada kaçırılan değişikliklerin okunarak telafi edilmesi gerekir.
+
+**Bir kilidi tutmanın 'kritik bölgede tek olduğun' anlamına geldiğini düşünmek.** Oturumun düşmesi ile istemcinin bunu fark etmesi arasında başka biri kilidi alabilir; güvenlik için sahiplik numarası (fencing) gerekir ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: sürü etkisi olmayan kilit tarifi nasıl çalışır?">
+Her istemci kilit dizininin altında geçici ve sıralı bir znode oluşturur. Çocuk düğümleri listeler; kendi düğümü en küçük numaralıysa kilidi almıştır. Değilse yalnızca kendisinden hemen önceki düğüme izleyici bırakır. Kilit sahibi düğümünü silince ya da oturumu düşünce yalnızca bir sonraki istemci uyanır, yine en küçük olup olmadığını kontrol eder. Böylece kilit bırakıldığında bütün bekleyenler aynı anda uyanıp sunucuyu boğmaz.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: yazmalar doğrusallaştırılabilir ama okumalar yerelse, yeni lider yapılandırmayı değiştirirken diğerleri yarım bir yapılandırmayı nasıl okumaz?">
+Makalenin 'ready' znode'u örneği bunu çözer. Yeni lider önce 'ready' düğümünü siler, sonra yapılandırma düğümlerini günceller ve en son 'ready' düğümünü yeniden oluşturur. FIFO istemci sırası sayesinde bu işlemler sırayla uygulanır. Diğer istemciler 'ready' varsa yapılandırmayı okur; 'ready'yi gördüklerinde, ondan önce yapılan bütün yapılandırma yazmaları da görünür olmak zorundadır. Bir istemci okurken lider değişiklik başlatırsa, 'ready' üzerine bıraktığı izleyicinin bildirimi yeni yapılandırmayı okumadan önce ulaşır.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: bulanık anlık görüntü neden doğru bir kurtarma noktasıdır?">
+Anlık görüntü alınırken durum kilitlenmez; bu sırada uygulanan bazı işlemler görüntüye girer, bazıları girmez, yani görüntü hiçbir gerçek ana karşılık gelmeyebilir. Ama ZooKeeper her isteği, sonucu belirli değerlere ayarlayan tekrar edilebilir bir işleme dönüştürür. Kurtarmada görüntü yüklenir ve görüntünün başladığı andan itibaren bütün işlemler yeniden uygulanır; zaten görüntüye girmiş işlemleri tekrar uygulamak sonucu değiştirmez. Böylece sonuç doğru duruma ulaşır.
+</KendiniSina>
+
+<Ozet>
+- 2010, Yahoo!: dağıtık uygulamalar için **beklemesiz** bir koordinasyon çekirdeği.
+- **Znode**'lar: normal, **geçici** ve **sıralı**; tek seferlik **izleyiciler**.
+- Garantiler: **doğrusallaştırılabilir yazmalar** ve **istemci başına FIFO**; okumalar **yerel**, güncel okuma için **sync**.
+- Kilitler, lider seçimi, grup üyeliği ve bariyerler istemci tarafında **tariflerle** kurulur.
+- Yazmalar **Zab** ile sıralanır; işlemler tekrar edilebilir, anlık görüntüler bulanık.
+- En önemli bölüm: 2 (servis, garantiler, tarifler); bugünkü karşılığı etcd ve Raft tabanlı servisler.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"ZooKeeper ne için kullanılır?"**
+
+"Dağıtık sistemlerdeki koordinasyon işleri için: yapılandırmayı merkezi bir yerde tutmak, hangi sunucuların canlı olduğunu izlemek, bir lider seçmek ve dağıtık kilitler kurmak. Veriler hiyerarşik, dosya sistemine benzeyen küçük düğümlerde tutulur. Geçici düğümler bir istemcinin bağlantısı koptuğunda otomatik silinir; bu, canlılık takibi için çok kullanışlıdır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"ZooKeeper'da lider seçimi nasıl yapılır?"**
+
+"Her aday, seçim dizini altında geçici ve sıralı bir düğüm oluşturur. En küçük numaralı düğümün sahibi lider olur. Diğer adaylar yalnızca kendilerinden hemen önceki düğümü izler; o düğüm silinirse, yani önceki aday ölürse ya da bağlantısı koparsa, sıradaki aday uyanır ve kendisinin en küçük olup olmadığını kontrol eder. Geçici düğümler sayesinde ölen liderin düğümü otomatik silinir. Liderin eski bir lider olmadığından emin olmak için düğümün sıra numarası, korunan kaynaklara sahiplik numarası olarak iletilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"ZooKeeper neden okumaları yerel servis eder ve bunun bedeli nedir?"**
+
+"Koordinasyon iş yükleri genellikle okuma ağırlıklıdır; makaledeki ölçümlerde okuma oranı çok yüksekti. Okumaları sıralama protokolünden geçirmek liderin yükünü artırır ve sunucu eklemek okuma kapasitesini artırmaz. Yerel okumalarla her yeni sunucu okuma kapasitesi ekler. Bedeli, okumanın lider tarafından henüz o sunucuya ulaşmamış yazmaları görmeyebilmesidir; yani okumalar doğrusallaştırılabilir değildir. ZooKeeper bunu iki şekilde telafi eder: her istemcinin kendi yazmalarından sonra okumaları o yazmaları görür, çünkü istemci daha eski bir sunucuya bağlanamaz; gerektiğinde sync işlemi bir okumayı bütün önceki yazmalardan sonraya sıralar. Tasarımcı, kritik kararları yalnızca koşullu yazmalara ya da sync'li okumalara dayandırmalıdır."
+</Mulakat>
+
+<Gezinti ders="makale-zookeeper" />

@@ -1,0 +1,166 @@
+export const metadata = {
+  title: "4.5 Partitioning ve sharding",
+  description: "Tek bir tabloyu satırlarına göre birçok makineye bölmek: shard anahtarı seçimi, aralığa göre, hash'e göre ve dizinle bölme, sıcak noktalar, birden çok parçaya yayılan sorgular ve işlemler, parçaları yeniden dengelemek.",
+};
+
+<Baslik
+  ders="partitioning-ve-sharding"
+  lead="Bir tablo o kadar büyür ya da o kadar çok yazma alır ki en büyük makine bile yetmez. O noktada tek seçenek kalır: tabloyu satırlarına göre parçalara bölüp her parçayı ayrı bir makineye koymak. Bu ders bölmenin nasıl yapıldığını ve neden büyümenin en pahalı adımı sayıldığını anlatıyor."
+/>
+
+<Senaryo>
+Fincan üç ülkede çalışıyordu. Sipariş veritabanı federation ile ayrılmış, okuma kopyaları eklenmiş, piyasadaki en büyük makineye taşınmıştı. Yine de yoğun saatlerde lider saniyede **20.000** yazma almaya çalışıyor ve geride kalıyordu. Tablo **2 TB** olmuştu; yedeklemek bir gece, yeni bir takipçi kurmak bir gün sürüyordu.
+
+Okuma kopyaları yazmalara yardım etmiyordu: her kopya da aynı 20.000 yazmayı uygulamak zorundaydı. Bir sonraki adım belliydi ama kimse atmak istemiyordu.
+</Senaryo>
+
+## Bölmek ne demek?
+
+**Partitioning** (bölümleme), bir tabloyu satırlarına göre parçalara ayırmaktır. Her satır **tam olarak bir** parçadadır. Parçalar aynı makinede de durabilir; bu bile işe yarar, çünkü eski siparişlerin parçası ayrı tutulup kolayca arşivlenebilir.
+
+**Sharding**, bu parçaların **farklı makinelere** dağıtılmasıdır. Her makine (shard) verinin yalnızca bir kısmını tutar ve yalnızca o kısmın okumalarını ve **yazmalarını** taşır. Replikasyondan farkı budur: replikasyonda her kopya bütün veriyi tutar ve bütün yazmaları uygular; sharding'de her parça yükün yalnızca bir dilimini görür.
+
+İkisi birlikte kullanılır: her shard'ın kendi lideri ve takipçileri vardır ([4.3](/veri-katmani/replikasyon/)).
+
+<Diyagram
+  baslik="[Sharding]"
+  ipucu="her satır tek bir parçada"
+  kutular={[
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 0, y: 1 },
+    { id: "yon", ad: "Yönlendirme", alt: "anahtar → parça", tur: "sunucu", x: 1.5, y: 1 },
+    { id: "s1", ad: "Parça 1", alt: "kullanıcıların 1/3'ü", tur: "veri", x: 3, y: 0 },
+    { id: "s2", ad: "Parça 2", alt: "kullanıcıların 1/3'ü", tur: "veri", x: 3, y: 1 },
+    { id: "s3", ad: "Parça 3", alt: "kullanıcıların 1/3'ü", tur: "veri", x: 3, y: 2 },
+  ]}
+  oklar={[
+    { den: "app", e: "yon", etiket: "kullanıcı 42" },
+    { den: "yon", e: "s1" },
+    { den: "yon", e: "s2" },
+    { den: "yon", e: "s3" },
+  ]}
+  vurgu={["s2"]}
+  aciklama="Her istek, verinin anahtarına bakılarak doğru parçaya yönlendirilir. Yönlendirme uygulamanın içindeki bir kütüphane, ayrı bir yönlendirici servis ya da veritabanının kendisi olabilir."
+/>
+
+<Hesap title="Kaç parça?">
+1. Yoğun saatte saniyede **20.000** yazma. Bir veritabanı liderinin rahatça taşıdığı yazma sayısının, ölçümlere göre **5.000** civarında olduğunu varsayalım.
+2. En az 20.000 / 5.000 = **4** parça. Ama her parçanın %50-70 dolulukta çalışmasını isteriz ([3.1](/buyume/dikey-ve-yatay-olcekleme/)) ve büyüme sürüyor.
+3. Veri yılda iki katına çıkıyorsa iki yıl sonra saniyede 80.000 yazma: en az 16 parça.
+4. Bugün **8** fiziksel makineyle başlayıp veriyi **daha fazla sayıda mantıksal parçaya** bölmek (örneğin 256), ileride makine eklendiğinde yalnızca parçaları taşımayı sağlar. Bunu aşağıda göreceğiz.
+5. Depolama: 2 TB / 8 = parça başına **250 GB**. Yedek ve yeni takipçi kurmak da sekiz kat hızlanır.
+</Hesap>
+
+## En önemli karar: shard anahtarı
+
+Bir satırın hangi parçaya gideceği, **shard anahtarı** denen bir sütuna göre belirlenir. Bu, sharding'in en önemli ve en zor geri alınan kararıdır. İyi bir anahtar:
+
+1. Yükü parçalara **eşit** dağıtır.
+2. En sık sorguların **tek bir parçaya** gitmesini sağlar.
+3. Birlikte yazılması gereken verileri **aynı parçaya** koyar.
+
+Fincan için `kullanici_id` iyi bir seçimdir: "Siparişlerim" sayfası ve sipariş vermek tek bir kullanıcının verisine dokunur, kullanıcılar da çok sayıda olduğu için yük dağılır. `kahveci_id` ise kahvecinin sipariş ekranı için daha iyi olurdu; ama popüler bir kahveci tek bir parçayı ezerdi. Seçim, **hangi sorguların en önemli olduğuna** göre yapılır.
+
+## Bölmenin üç yolu
+
+- **Aralığa göre** (range): anahtarın değer aralıkları parçalara verilir: kullanıcı 1-1.000.000 birinci parçada, 1.000.001-2.000.000 ikincide. Aralık sorguları kolaydır, çünkü sıralı komşular aynı parçadadır. Ama yük eşit dağılmayabilir: anahtar zamana göre artıyorsa (sipariş numarası, tarih) bütün **yeni** yazmalar son parçaya gider. Buna **sıcak nokta** (hot spot) denir.
+- **Hash'e göre:** anahtar bir hash fonksiyonundan geçirilir ve sonuca göre parça seçilir. Hash değerleri rastgele dağıldığı için yük eşitlenir. Ama sıralı komşular farklı parçalara dağılır; "1-100 arası siparişler" sorgusu bütün parçalara gitmek zorunda kalır.
+- **Dizinle** (directory): hangi anahtarın hangi parçada olduğu ayrı bir tabloda tutulur. En esnek yöntemdir: tek bir büyük müşteri kendi parçasına taşınabilir. Ama her istek önce dizine bakar ve dizin de çok erişilebilir olmalıdır.
+
+<Takas title="Hangi bölme yöntemi?">
+| | Aralığa göre | Hash'e göre | Dizinle |
+|---|---|---|---|
+| Yük dağılımı | Anahtara bağlı; sıcak noktalara açık | Eşit | İstendiği gibi ayarlanır |
+| Aralık sorgusu | Kolay | Bütün parçalara gider | Dizine bağlı |
+| Yönlendirme | Aralık tablosu | Hesaplanır | Her istekte dizine sorulur |
+| Uygun yer | Zaman serileri, sıralı okumalar | Kullanıcı, oturum gibi bağımsız kayıtlar | Büyüklükleri çok farklı müşteriler |
+</Takas>
+
+### Basit hash'in tuzağı
+
+Hash'e göre bölmenin ilk akla gelen yolu `parça = hash(anahtar) mod N`'dir. N değişene kadar çalışır.
+
+<Hesap title="Bir parça eklemek neyi taşır?">
+1. 4 parça var: parça = hash mod 4. Bir parça eklenip mod 5'e geçiliyor.
+2. Bir anahtarın parçası, yalnızca hash mod 4 ile hash mod 5 aynı çıkarsa değişmez. 0-19 arasındaki hash değerlerini düşün: bu koşulu yalnızca 0, 1, 2 ve 3 sağlar ve bu desen her 20 değerde bir tekrar eder. Yerinde kalanlar değerlerin **beşte biri**.
+3. Yani anahtarların yaklaşık **%80'i** başka bir parçaya taşınmak zorunda. 2 TB'lık veride 1,6 TB.
+4. Bu taşıma sürerken veritabanları hem normal yükü hem taşıma yükünü taşır. Bir parça eklemek bir felakete dönüşür.
+5. Çözüm iki yoldan biridir: **consistent hashing** ([4.6](/veri-katmani/consistent-hashing/)) ya da baştan çok sayıda mantıksal parça açıp bu parçaları makineler arasında bütün halinde taşımak.
+</Hesap>
+
+İkinci yol pratikte çok yaygındır: veri baştan 256 mantıksal parçaya bölünür, 8 makinenin her biri 32 tanesini tutar. Yeni bir makine eklenince diğerlerinden birkaç parça **olduğu gibi** ona taşınır; anahtarların parçası hiç değişmez, yalnızca parçaların makinesi değişir.
+
+## Sıcak anahtarlar
+
+Hash bile her şeyi çözmez. Yük tek bir **anahtarda** toplanıyorsa, o anahtar hangi parçada olursa olsun o parçayı ezer. Festival günü bütün siparişlerin %20'si tek bir kahveciye geliyorsa ve anahtar `kahveci_id` ise, bir parça diğer hepsinden fazla iş yapar.
+
+Çözümlerden biri, sıcak anahtarı yapay olarak bölmektir: o kahvecinin siparişleri `kahveci_id` ile `0-9` arası rastgele bir ekin birleşimiyle yazılır ve on parçaya dağılır. Bedeli: okurken on parçaya birden sormak gerekir. Bu yüzden yalnızca bilinen birkaç sıcak anahtara uygulanır.
+
+## Birden çok parçaya yayılan işler
+
+Sharding'in asıl bedeli, birden çok parçaya dokunan her şeyin zorlaşmasıdır:
+
+- **Yayılan sorgular** (scatter-gather): "bugün en çok satan 10 kahveci" sorgusu bütün parçalara gönderilir ve sonuçlar birleştirilir. Bu sorgular yavaştır ve en yavaş parçayı bekler.
+- **Parçalar arası işlemler:** iki kullanıcı arasında para aktarmak, iki farklı parçaya "ya hepsi ya hiçbiri" yazmak demektir. Tek bir veritabanı işlemi yetmez ([8.9](/dagitik-sistemler/dagitik-islemler/)).
+- **İkincil indeksler:** kullanıcıya göre bölünmüş bir tabloda "bu e-postaya sahip kullanıcı" araması hangi parçaya gideceğini bilemez. Ya her parçanın kendi indeksine sorulur (yayılan sorgu) ya da e-postaya göre ayrıca bölünmüş **global** bir indeks tutulur; o da her yazmada ayrıca güncellenmek zorundadır.
+
+<Hesap title="Yayılan sorgu neden yavaştır?">
+1. Her parça bir sorguya istekleri **%99** oranında 10 ms içinde cevaplıyor; isteklerin **%1**'i bir sebeple 200 ms sürüyor.
+2. Tek parçalı bir sorgu yalnızca %1 ihtimalle yavaştır.
+3. Bir sorgu **16** parçaya birden gidiyor ve hepsinin cevabını bekliyor. Hiçbirinin yavaş olmama ihtimali: 0,99¹⁶ ≈ 0,85.
+4. Yani yayılan sorguların yaklaşık **%15**'i 200 ms sürer. Parça sayısı arttıkça "en yavaş parça" hemen her sorguyu yavaşlatır.
+5. Ders: en sık sorgular tek parçaya gitmeli. Yayılan sorgular nadir olmalı ya da önceden hesaplanmış bir özetten okunmalı.
+</Hesap>
+
+<Zihin title="postanenin sıralama rafları">
+Küçük bir postanede bütün mektuplar tek bir rafa konur. Postane büyüdükçe tek raf yetmez; mektuplar posta koduna göre ayrı raflara, sonra ayrı binalara dağıtılır. Posta kodu shard anahtarıdır: her mektubun hangi binaya gideceğini o belirler.
+
+Posta kodunu iyi seçersen her bina eşit iş yapar ve bir mektubu bulmak için tek bir binaya gidersin. Kötü seçersen, örneğin yeni açılan bir sitenin bütün adresleri aynı koddaysa, bir bina taşar, diğerleri boş kalır. "Şehirdeki bütün mektuplar arasında en ağırı hangisi?" sorusu ise her binayı dolaşmayı gerektirir. Posta kodlarını sonradan değiştirmek, şehirdeki her zarfı yeniden yazmak kadar zordur.
+</Zihin>
+
+<Tuzak>
+**Erken sharding.** Sharding geri dönüşü en zor adımdır: join'leri, işlemleri, benzersizlik kısıtlarını ve basit raporları zorlaştırır. Önce sorgu iyileştirme, indeks ([4.2](/veri-katmani/indeks-btree-lsm/)), cache, okuma kopyaları, daha büyük makine ve federation tükenmelidir.
+
+**Her parçada kendi kendine artan numaralar.** Her parça kendi `1, 2, 3...` sayacını kullanırsa iki farklı siparişin numarası aynı çıkar. Parçalar arasında benzersiz numara üretmek ayrı bir iştir ([6.3](/tasarim-yontemi/benzersiz-id/)).
+
+**Zamana göre artan bir anahtarla aralık bölme.** Bütün yeni yazmalar son parçaya gider; diğer parçalar boşta beklerken biri yanar.
+</Tuzak>
+
+<KendiniSina soru="Bir mesajlaşma uygulamasında mesajlar tablosu bölünecek. Shard anahtarı olarak mesaj numarasını mı, sohbet numarasını mı seçersin?">
+Sohbet numarasını. En sık sorgu "bu sohbetin son mesajları"dır ve sohbet numarasıyla bölünürse bir sohbetin bütün mesajları aynı parçada olur; sorgu tek parçaya gider ve mesajlar sırayla okunur. Mesaj numarasıyla bölünse bir sohbetin mesajları bütün parçalara dağılır ve her sohbet açılışı yayılan bir sorgu olur. Çok büyük grup sohbetlerinin sıcak anahtar olabileceğini de hesaba katarım.
+</KendiniSina>
+
+<KendiniSina soru="Ekip veriyi hash(kullanici_id) mod 10 ile 10 makineye böldü. Bir yıl sonra 15 makineye çıkmaları gerekiyor. Ne olur ve baştan ne yapmaları gerekirdi?">
+Mod 10'dan mod 15'e geçince anahtarların büyük çoğunluğunun parçası değişir ve verinin çoğu makineler arasında taşınmak zorunda kalır. Baştan, makine sayısından çok daha fazla mantıksal parçaya (örneğin 1.024) bölüp her makineye birkaç mantıksal parça vermeleri gerekirdi; makine eklendiğinde yalnızca bazı parçalar bütün halinde taşınırdı. Ya da consistent hashing kullanabilirlerdi.
+</KendiniSina>
+
+<KendiniSina soru="Kullanıcıya göre bölünmüş bir sistemde 'kayıt olurken e-posta benzersiz olmalı' kuralını nasıl sağlarsın?">
+Her parça yalnızca kendi kullanıcılarını bildiği için tek bir parçadaki benzersizlik kısıtı yetmez. E-postaya göre bölünmüş ayrı bir tablo tutarım: kayıt olurken önce bu tabloya e-postayı eklemeye çalışırım; o tabloda e-posta birincil anahtar olduğu için ikinci kayıt reddedilir. Bu ekleme başarılı olursa kullanıcıyı kendi parçasına yazarım; ikinci adım başarısız olursa e-posta kaydını geri alırım.
+</KendiniSina>
+
+<Ozet>
+- **Partitioning** tabloyu satırlarına göre böler; **sharding** parçaları farklı makinelere dağıtır. Replikasyondan farkı: her parça yazmaların yalnızca bir dilimini taşır.
+- **Shard anahtarı** en önemli karardır: yükü eşit dağıtmalı, en sık sorguları tek parçaya göndermeli, birlikte yazılanları bir arada tutmalıdır.
+- **Aralığa göre** bölme aralık sorgularında iyidir ama sıcak noktalara açıktır; **hash'e göre** bölme yükü eşitler ama aralık sorgularını dağıtır; **dizin** en esnek yöntemdir.
+- `hash mod N` parça eklenince verinin çoğunu taşıtır: consistent hashing ya da çok sayıda mantıksal parça kullan.
+- Bedeli: yayılan sorgular, parçalar arası işlemler, ikincil indeksler, benzersiz numaralar. Sharding büyümenin **son** adımıdır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sharding nedir?"**
+
+"Büyük bir tabloyu satırlarına göre parçalara bölüp her parçayı ayrı bir veritabanı sunucusuna koymaktır. Örneğin kullanıcıların bir kısmı bir sunucuda, bir kısmı diğerinde. Böylece hem veri hem de okuma ve yazma yükü sunuculara dağılır ve tek bir makinenin sınırına takılmayız."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Shard anahtarını nasıl seçersin?"**
+
+"En sık ve en önemli sorgulara bakarım ve bunların tek bir parçaya gitmesini sağlayan sütunu ararım. Aynı zamanda değerleri çok çeşitli olmalı ki yük eşit dağılsın; zamana göre artan bir değer ya da az sayıda değeri olan bir sütun sıcak noktalar yaratır. Birlikte, tek işlemde yazılması gereken veriler de aynı anahtarı paylaşmalı. Örneğin bir e-ticaret sisteminde siparişleri müşteri numarasına göre bölerim: müşterinin siparişleri aynı parçada olur, müşteri sayısı çok olduğu için yük dağılır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Çalışan bir sistemi kesinti olmadan sharding'e nasıl geçirirsin?"**
+
+"Önce uygulamada veri erişimini bir katmanın arkasına toplarım ki hangi parçaya gidileceği tek bir yerde karar verilsin. Shard anahtarını seçer, parçalar arası benzersiz numaralara geçer, parçalar arası join ve işlem gerektiren kod yollarını bulup yeniden tasarlarım. Geçişte yeni parçalara hem çift yazarım hem de eski veriyi arka planda kopyalarım; ardından okumaların bir kısmını yeni düzenden yapıp sonuçları eskisiyle karşılaştırırım. Farklar sıfırlanınca okumaları kademeli olarak yeni düzene geçirir, en sonda eski yazma yolunu kapatırım. Baştan makine sayısından çok daha fazla mantıksal parça açarım ki sonraki büyümeler yalnızca parça taşıma olsun. Her adımın geri dönüş yolu ve ölçümü hazır olmadan bir sonrakine geçmem."
+</Mulakat>
+
+<Gezinti ders="partitioning-ve-sharding" />

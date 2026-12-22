@@ -1,0 +1,237 @@
+export const metadata = {
+  title: "9.17 Dijital cüzdan",
+  description: "Milyonlarca kullanıcının bakiye tuttuğu ve birbirine para gönderdiği bir cüzdan tasarlamak: çift girişli defter ve bakiyenin defterden türetilmesi, tekrar edilebilir transferler, aynı cüzdana eşzamanlı harcamalar ve eksi bakiye, cüzdanlara göre bölümleme ve bölümler arası transferler, olay kaynaklı durum ve anlık görüntüler, mutabakat, denetim izi ve yüksek hacimli tek bir hesabın darboğazı.",
+};
+
+<Baslik
+  ders="dijital-cuzdan"
+  lead="7.11'de bir ödeme sistemini, yani dışarıdaki bankalar ve kart ağlarıyla konuşan bir sistemi tasarladık. Dijital cüzdan bir adım daha ileri gider: para artık sistemin kendi içinde, kullanıcıların bakiyelerinde durur ve kullanıcılar birbirine saniyede binlerce kez para gönderir. Her kuruşun nereden gelip nereye gittiği her zaman açıklanabilmeli, hiçbir bakiye eksiye düşmemeli ve hiçbir transfer iki kez ya da yarım yapılmamalıdır."
+/>
+
+<Senaryo>
+Fincan, kullanıcıların uygulamaya para yükleyip kahve alırken ve arkadaşlarına "bir kahve ısmarlarken" kullanabileceği bir cüzdan başlattı. İlk tasarımda her kullanıcının bir `bakiye` sütunu vardı; transfer, bir bakiyeyi azaltıp diğerini artıran iki güncellemeydi.
+
+Bir ay sonra muhasebe şu soruyu sordu: "Sistemdeki bütün bakiyelerin toplamı, bankadaki emanet hesabındaki paradan 18.400 TL fazla. Bu para nereden geldi?" Kimse cevaplayamadı. Bakiyeler yalnızca son değeri tutuyordu; hangi işlemin hangi bakiyeyi nasıl değiştirdiğine dair güvenilir bir iz yoktu. Bazı transferlerin yeniden denendiği, bazılarının yarıda kaldığı tahmin ediliyordu ama kanıtlanamıyordu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Cüzdana para **yükleme** (karttan) ve cüzdandan **çekme** (banka hesabına).
+- Kullanıcıdan kullanıcıya **transfer**; kahveciye **ödeme**.
+- **Bakiye** ve **hareket geçmişi** görüntüleme.
+- Bakiye **eksiye düşmemeli**.
+
+**Fonksiyonel olmayan:**
+
+- **Doğruluk:** her kuruş açıklanabilir; para yoktan var olmaz ve kaybolmaz.
+- **Tekrar edilebilirlik:** aynı transfer isteği iki kez gelse bile bir kez uygulanır.
+- **Denetlenebilirlik:** her bakiye, geçmişteki her an için yeniden hesaplanabilir.
+- **Ölçek:** 50 milyon cüzdan, tepe anda saniyede **10.000** transfer.
+- **Gecikme:** transfer p99 **500 ms** altında.
+
+**Kapsam dışı:** kart ağları ve banka entegrasyonunun ayrıntıları ([7.11](/orta-problemler/odeme-sistemi/)), dolandırıcılık modelleri, döviz.
+
+## 2. Kabaca hesap
+
+<Hesap title="Defter büyüklüğü ve yük">
+1. Günde **50 milyon** transfer; her transfer çift girişli defterde **2** satır: günde **100 milyon** defter satırı.
+2. Satır başına ~**200 bayt**: günde **20 GB**, yılda **7,3 TB**. Defter satırları hiçbir zaman silinmez; yasal saklama süresi yıllardır.
+3. Tepe anda saniyede **10.000** transfer = saniyede **20.000** satır yazması, ayrıca bakiye güncellemeleri.
+4. 50 milyon cüzdan × bakiye kaydı ~100 bayt = **5 GB**; sıcak veri belleğe sığar.
+5. Tek bir veritabanı birincili saniyede birkaç bin işlemi rahat kaldırır, on binleri zorlar: cüzdanlara göre **bölümleme** gerekir.
+</Hesap>
+
+## 3. API
+
+```
+POST /transferler
+  Tekrar-Anahtari: 7f3c9a...
+  { kaynak_cuzdan, hedef_cuzdan, tutar_kurus: 4500, aciklama }
+  → 201 { transfer_id, durum: tamamlandi }  | 409 yetersiz_bakiye
+
+GET  /cuzdanlar/{id}/bakiye                → { bakiye_kurus, surum }
+GET  /cuzdanlar/{id}/hareketler?sonra=...  → sayfalı liste
+```
+
+Tutarlar her zaman **kuruş cinsinden tam sayı** olarak tutulur; kayan noktalı sayılar yuvarlama hatası üretir. `Tekrar-Anahtari`, istemcinin her transfer için ürettiği benzersiz bir anahtardır; aynı anahtarla gelen ikinci istek, ilkinin sonucunu döner ([2.8](/ag-ve-api/api-tasarimi/)).
+
+## 4. Veri modeli
+
+**Çift girişli defter:** her para hareketi, toplamı **sıfır** olan en az iki satırdır. Para hiçbir zaman bir yerde belirip bir yerde kaybolmaz; bir hesaptan çıkar, başka bir hesaba girer.
+
+```
+transferler:  transfer_id, tekrar_anahtari (benzersiz), durum, olusturma
+
+defter:       satir_id, transfer_id, cuzdan_id, tutar_kurus (+/-), zaman
+              örnek transfer T812:
+                cuzdan A    -4500
+                cuzdan B    +4500       toplam: 0
+
+bakiyeler:    cuzdan_id → { bakiye_kurus, surum, son_satir_id }
+```
+
+Sistemin dışıyla olan hareketler de **iç hesaplar** üzerinden yazılır. Karttan 100 TL yükleme iki satırdır: "kart tahsilat hesabı −100, kullanıcının cüzdanı +100". Kart tahsilat hesabındaki eksi bakiye, "kart ağından gelmesi beklenen 100 TL" anlamına gelir; para bankadaki emanet hesabına ulaştığında bu bekleyen tutar mutabakatla kapatılır. Böylece her an **iç hesapların toplamı sıfırdır** ve kullanıcı bakiyelerinin toplamı, emanet hesabına gelmiş ve gelmesi beklenen paranın toplamına eşit olmalıdır.
+
+**Bakiye defterden türetilir:** bir cüzdanın bakiyesi, defterdeki satırlarının toplamıdır. `bakiyeler` tablosu bu toplamın **cache'idir**: her transferle aynı işlemde güncellenir, ama her zaman defterden yeniden hesaplanabilir ve düzenli olarak bununla karşılaştırılır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Defter ve türetilen bakiyeler"
+  ipucu="toplamı sıfır olan satırlar"
+  kutular={[
+    { id: "ist", ad: "Uygulama", tur: "istemci", x: 0, y: 1 },
+    { id: "trf", ad: "Transfer servisi", alt: "tekrar anahtarı", tur: "sunucu", x: 1, y: 1 },
+    { id: "def", ad: "Defter", alt: "yalnızca eklenir", tur: "veri", x: 2, y: 0.2 },
+    { id: "bak", ad: "Bakiyeler", alt: "defterin özeti", tur: "veri", x: 2, y: 1.8 },
+    { id: "mut", ad: "Mutabakat", alt: "defter = banka?", tur: "sunucu", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "ist", e: "trf" },
+    { den: "trf", e: "def", etiket: "2 satır" },
+    { den: "trf", e: "bak", etiket: "aynı işlem" },
+    { den: "def", e: "mut", kesikli: true },
+  ]}
+  vurgu={["def"]}
+  aciklama="Transfer servisi tekrar anahtarını kontrol eder, bakiyeyi koşullu olarak düşer ve toplamı sıfır olan iki defter satırını bakiye güncellemeleriyle aynı işlemde yazar. Defter yalnızca eklenir ve hiçbir zaman değiştirilmez. Mutabakat servisi defteri, bakiyeleri ve bankadaki emanet hesabını düzenli olarak karşılaştırır."
+/>
+
+**Bir transferin adımları (iki cüzdan aynı bölümdeyse):**
+
+1. Tekrar anahtarı `transferler` tablosunda var mı? Varsa önceki sonucu dön.
+2. Tek bir veritabanı işleminde:
+   - `transferler`'e kaydı ekle (tekrar anahtarı benzersiz kısıtlı; eşzamanlı ikinci istek burada başarısız olur).
+   - A'nın bakiyesini **koşullu** düş: `bakiye = bakiye - 4500 WHERE cuzdan = A AND bakiye >= 4500`. Etkilenen satır 0 ise yetersiz bakiye.
+   - B'nin bakiyesini artır.
+   - İki defter satırını ekle.
+3. Commit; cevabı dön.
+
+Koşullu düşme, senaryodaki gibi eşzamanlı iki harcamanın bakiyeyi eksiye düşürmesini önler: iki istek aynı anda gelirse, veritabanı satır kilidi ikisini sıraya koyar ve ikincisinin koşulu artık sağlanmaz ([4.1](/veri-katmani/acid-ve-izolasyon/)).
+
+## 6. Derinleşme
+
+### Bölümleme ve bölümler arası transferler
+
+Cüzdanlar `cuzdan_id`'ye göre bölümlere ayrılır. A ve B farklı bölümlerdeyse tek bir veritabanı işlemi yetmez ([8.9](/dagitik-sistemler/dagitik-islemler/)). Seçenekler:
+
+- **Dağıtık işlem (2PC):** atomiktir ama her transfere iki aşama ve kilit süresi ekler; koordinatör arızaları kilitleri takabilir.
+- **Saga ve ara hesap:** transfer iki yerel adıma bölünür ve aradaki para bir **ara (transit) hesapta** durur:
+  1. A'nın bölümünde: "A −4500, transit +4500" (koşullu düşme ile, yerel işlem). Transfer durumu: `cekildi`.
+  2. Bir olay B'nin bölümüne iletilir (outbox ile, [5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+  3. B'nin bölümünde: "transit −4500, B +4500" (tekrar edilebilir: transfer kimliğiyle). Durum: `tamamlandi`.
+  4. 3. adım kalıcı olarak başarısız olursa (B'nin cüzdanı kapatılmış): telafi olarak "transit −4500, A +4500".
+
+Saga'da para hiçbir an kaybolmaz: arada transit hesaptadır ve her yerel adım çift girişlidir. Bedeli, kısa bir süre A'nın parası düşmüşken B'nin henüz almamış olmasıdır; uygulama bunu "gönderiliyor" olarak gösterir ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)).
+
+### Tekrarlar ve belirsiz sonuçlar
+
+İstemci isteği gönderdi, ağ koptu ve cevap gelmedi. Transfer yapıldı mı? İstemci **aynı tekrar anahtarıyla** yeniden dener; sunucu ya önceki sonucu döner ya da transferi ilk kez yapar. Anahtar yoksa iki kez transfer yapılır; senaryodaki fazla paranın bir kısmı buradan gelmişti.
+
+Aynı kural iç adımlar için de geçerlidir: saga'nın her adımı transfer kimliğiyle tekrar edilebilirdir; aynı olay iki kez gelirse ikinci kez uygulanmaz ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+### Sıcak hesaplar
+
+Büyük bir kahveci zinciri saniyede yüzlerce ödeme alıyorsa, onun cüzdan satırı her ödemede kilitlenir ve bütün ödemeler sıraya girer.
+
+<Hesap title="Tek bir sıcak hesabın sınırı">
+1. Bir bakiye güncellemesi işleminin satır kilidini tuttuğu süre: ~**2 ms** (koşul kontrolü, defter satırları, commit).
+2. Aynı satıra en fazla 1 / 0,002 = saniyede **500** transfer.
+3. Kahveci zinciri tepe saatte saniyede **2.000** ödeme alıyor: kapasitenin **4 katı**; kuyruklar ve zaman aşımları.
+4. Hesap **16 alt hesaba** bölünürse (her ödeme rastgele birine yazılır), her alt hesap saniyede 125 ödeme alır: rahat. Kahvecinin bakiyesi 16 alt hesabın toplamıdır.
+5. Para yalnızca **gelen** bir hesapta bu kolaydır; çıkan para için (alt hesapların toplamından harcama) alt hesaplar arasında dengeleme ya da tek bir harcama hesabı gerekir.
+</Hesap>
+
+Alternatif olarak sıcak hesabın gelen hareketleri bir kuyrukta toplanıp birkaç saniyede bir **toplu** olarak tek bir defter girişiyle yazılabilir; bedeli, bakiyenin birkaç saniye geriden gelmesidir ([9.4](/ileri-seviye/asiri-yuk/)).
+
+### Mutabakat
+
+Doğruluğun son güvencesi, bağımsız kaynakların düzenli olarak karşılaştırılmasıdır:
+
+- **İç tutarlılık:** her transferin defter satırlarının toplamı sıfır mı? Her cüzdanın cache'teki bakiyesi, defter satırlarının toplamına eşit mi? Bütün hesapların toplamı sıfır mı?
+- **Dış tutarlılık:** kullanıcı bakiyelerinin toplamı, bankadaki emanet hesabının bakiyesine eşit mi? Kart ağının günlük raporundaki tahsilatlar, defterdeki yüklemelerle eşleşiyor mu?
+- **Takılan durumlar:** `cekildi` durumunda saatlerdir bekleyen saga'lar, transit hesapta kalmış para var mı?
+
+Her fark bir **iş** olarak açılır ve açıklanana kadar kapanmaz. Senaryodaki 18.400 TL'lik farkın sebebi, çift girişli bir defter ve günlük mutabakatla ilk gün bulunurdu.
+
+### Denetim izi ve düzeltmeler
+
+Defter satırları **hiçbir zaman** güncellenmez ya da silinmez. Hatalı bir transfer, yeni bir **ters kayıtla** düzeltilir: "B −4500, A +4500, sebep: T812'nin iadesi". Böylece geçmişteki her an için bakiye yeniden hesaplanabilir ve her değişikliğin kim tarafından, neden yapıldığı görülür. Bakiye cache'i bozulsa bile defterden yeniden kurulur; defter, sistemin tek gerçeğidir.
+
+## 7. Darboğazlar ve takaslar
+
+- **Bölümler arası transferler** saga ile yapılır; çoğu transferin aynı bölümde kalması için ilişkili cüzdanlar (bir kahvecinin ana ve alt hesapları) aynı bölüme konur.
+- **Sıcak hesaplar** alt hesaplara bölünür ya da toplu yazılır.
+- **Defter büyümesi:** eski defter satırları değiştirilmeden daha ucuz depolamaya taşınır; bakiye cache'i ve periyodik anlık görüntüler eski satırları okuma ihtiyacını azaltır.
+- **Okuma yükü:** hareket geçmişi okumaları replikalardan ya da ayrı bir okuma modelinden yapılır; bakiye kontrolü ise her zaman birincilden.
+
+<Takas title="Bölümler arası transfer">
+| | Dağıtık işlem (2PC) | Saga ve transit hesap | İki cüzdanı aynı bölüme taşımak |
+|---|---|---|---|
+| Atomiklik | Tam | Adım adım, telafiyle | Tam (yerel işlem) |
+| Ara durum görünür mü | Hayır | Evet ("gönderiliyor") | Hayır |
+| Gecikme | Yüksek (iki aşama, kilitler) | Düşük (yerel adımlar, eşzamansız) | Düşük |
+| Arıza davranışı | Koordinatör arızasında kilitler takılabilir | Takılan saga'lar mutabakatla bulunur | Basit |
+| Uygun yer | Az sayıda, kritik çok bölümlü işlem | Kullanıcıdan kullanıcıya transferler | Sık birlikte işlem gören ilişkili hesaplar |
+</Takas>
+
+<Zihin title="eski usul defter tutmak">
+Bir mahalle bakkalının veresiye defterini düşün. Bakkal her alışverişi iki kez yazar: "Ahmet'in borcu +45, kasaya girecek +45"; ödeme gelince "Ahmet'in borcu −45, kasa +45" (çift giriş). Hiçbir satırın üzeri çizilmez; yanlış bir kayıt, altına yazılan bir düzeltme satırıyla düzeltilir (ters kayıt).
+
+Bakkal her akşam iki şeyi karşılaştırır: defterdeki kasa toplamı ile çekmecedeki gerçek para (mutabakat). Tutmuyorsa, defterin her satırı elinde olduğu için farkın nereden geldiğini bulabilir. Ama bakkal yalnızca "Ahmet'in şu anki borcu 120" diye bir not tutsaydı ve her seferinde üzerini çizip yenisini yazsaydı, fark çıktığında hiçbir şey açıklayamazdı (yalnızca bakiye tutmak).
+</Zihin>
+
+<Tuzak>
+**Yalnızca bakiye tutmak.** Bir fark çıktığında açıklanamaz. Her hareketi çift girişli bir deftere yaz, bakiyeyi defterden türet.
+
+**Tutarları kayan noktalı sayılarla tutmak.** Yuvarlama hataları birikerek kuruş farklarına dönüşür. Kuruş cinsinden tam sayı kullan.
+
+**Bakiyeyi okuyup sonra ayrı bir işlemle düşmek.** Eşzamanlı harcamalar bakiyeyi eksiye düşürür. Koşullu güncelleme ya da satır kilidiyle aynı işlemde kontrol et ve düş.
+
+**Tekrar anahtarı olmadan transfer kabul etmek.** Ağ kopmalarından sonra yapılan yeniden denemeler çift transfer yaratır.
+
+**Defter satırlarını güncellemek ya da silmek.** Denetim izi kaybolur ve geçmişteki bakiyeler yeniden kurulamaz. Düzeltmeleri ters kayıtlarla yap.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki 18.400 TL'lik farkı bulmak için yeni tasarım nasıl yardım eder?">
+Çift girişli defterde her transfer toplamı sıfır olan satırlardan oluşur ve sistemin dışıyla olan her hareket iç hesaplar üzerinden yazılır. Mutabakat, kullanıcı bakiyelerinin toplamını emanet hesabının bakiyesiyle ve defterdeki yüklemeleri kart ağının raporuyla her gün karşılaştırır. Fark çıktığında, hangi gün başladığı ve hangi hesap türünde olduğu hemen görülür; defter satırları hiç değiştirilmediği için farkı oluşturan transferler tek tek bulunabilir. Tekrar anahtarları sayesinde yeniden denenen transferler de zaten bir kez uygulanmış olur.
+</KendiniSina>
+
+<KendiniSina soru="A ile B farklı bölümlerde. Saga sırasında B'nin bölümü 10 dakika kapalı kalırsa para nerededir?">
+A'nın bölümündeki ilk yerel adım tamamlanmıştır: A'dan 4500 kuruş düşülmüş ve transit hesaba yazılmıştır. Para kaybolmamıştır, transit hesapta durur ve transfer 'çekildi' durumundadır. B'nin bölümüne gidecek olay outbox'ta bekler ve bölüm geri geldiğinde iletilir; B'deki adım transfer kimliğiyle tekrar edilebilir olduğu için birden fazla teslim sorun yaratmaz. Bu sırada kullanıcıya transfer 'gönderiliyor' olarak gösterilir. Mutabakat, uzun süre transit hesapta kalan paraları izler; B'nin cüzdanı kalıcı olarak kapanmışsa telafi adımı parayı A'ya geri yazar.
+</KendiniSina>
+
+<KendiniSina soru="Bakiye tablosu bir hata yüzünden bozuldu. Nasıl düzeltirsin?">
+Bakiye tablosu defterin cache'idir; asıl gerçek defterdir. Önce bakiyeleri bozan hatayı durdururum. Sonra her cüzdanın bakiyesini defter satırlarının toplamından yeniden hesaplarım; büyük ölçekte bunu bölümler halinde ve son anlık görüntüden başlayarak yaparım. Yeniden hesaplanan değerleri mevcut bakiyelerle karşılaştırıp farklı olanları düzeltirim. Defter hiç değiştirilmediği için bu işlem güvenlidir ve tekrarlanabilir. Bu hatanın daha önce fark edilmesi için bakiye ile defter toplamı karşılaştırmasını düzenli bir mutabakat işine eklerim.
+</KendiniSina>
+
+<Ozet>
+- Her para hareketi **çift girişli defterde** toplamı sıfır olan satırlardır; bakiye defterden **türetilir**, bakiye tablosu bir cache'tir.
+- Tutarlar **kuruş cinsinden tam sayı**; her transfer bir **tekrar anahtarı** taşır.
+- Eksi bakiyeyi önlemek için bakiye **koşullu** olarak, defter satırlarıyla **aynı işlemde** düşülür.
+- Bölümler arası transferler **saga** ve **transit hesap** ile; her adım tekrar edilebilir, başarısızlıkta telafi.
+- **Sıcak hesaplar** alt hesaplara bölünür ya da toplu yazılır.
+- **Mutabakat**: iç toplamlar, bakiye ile defter, kullanıcı bakiyeleri ile banka; farklar açıklanana kadar kapanmaz.
+- Defter satırları **değişmez**; düzeltmeler **ters kayıtla** yapılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Çift girişli defter nedir?"**
+
+"Her para hareketinin en az iki kayıtla yazıldığı bir muhasebe yöntemidir: bir hesaptan çıkan para başka bir hesaba girer ve kayıtların toplamı her zaman sıfırdır. Örneğin A'dan B'ye 45 TL transfer, 'A −45' ve 'B +45' olarak yazılır. Böylece para hiçbir zaman yoktan var olmaz ya da kaybolmaz; bir fark çıktığında hangi işlemden kaynaklandığı bulunabilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir cüzdan bakiyesinin eşzamanlı harcamalarla eksiye düşmesini nasıl önlersin?"**
+
+"Bakiyeyi önce okuyup sonra ayrı bir adımda düşmem; çünkü iki istek aynı bakiyeyi okuyup ikisi de yeterli sanabilir. Bunun yerine tek bir işlem içinde koşullu bir güncelleme yaparım: bakiyeyi yalnızca bakiye tutardan büyük ya da eşitse düşerim. Veritabanı satır kilidi eşzamanlı güncellemeleri sıraya koyar ve ikinci isteğin koşulu artık sağlanmazsa güncelleme hiçbir satırı etkilemez; bunu yetersiz bakiye olarak dönerim. Defter satırlarını da aynı işlemde yazarım, böylece bakiye ve defter her zaman tutarlı kalır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Milyonlarca cüzdanı olan bir sistemi doğruluktan ödün vermeden nasıl ölçeklersin?"**
+
+"Cüzdanları bölümlere ayırır, ilişkili hesapları aynı bölüme koyarak transferlerin çoğunu yerel tutarım. Yerel transferleri tek bir veritabanı işleminde, koşullu bakiye düşme ve çift girişli defter satırlarıyla yaparım. Bölümler arası transferleri transit hesaplı, outbox ile ilerleyen ve her adımı tekrar edilebilir bir saga ile yürütürüm. Sıcak hesapları alt hesaplara böler ya da gelen hareketleri toplu yazarım. Tekrar anahtarlarını uçtan uca zorunlu kılarım. Doğruluğu sürekli mutabakatla güvenceye alırım: her transferin toplamı sıfır mı, bakiye defterle tutuyor mu, kullanıcı bakiyelerinin toplamı bankadaki parayla eşit mi, transitte takılan para var mı. Defteri değiştirilemez tutar, düzeltmeleri ters kayıtlarla yapar ve her hareketi bir denetim iziyle ilişkilendiririm. Ölçekleme değişikliklerinin her birini, mutabakat farklarını izleyerek ve önce küçük bir kullanıcı grubunda deneyerek yaparım."
+</Mulakat>
+
+<Gezinti ders="dijital-cuzdan" />

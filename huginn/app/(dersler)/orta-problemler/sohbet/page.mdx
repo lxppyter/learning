@@ -1,0 +1,236 @@
+export const metadata = {
+  title: "7.3 Sohbet uygulaması",
+  description: "Birebir ve grup sohbeti tasarlamak: kalıcı WebSocket bağlantıları ve durumlu sohbet sunucuları, kullanıcının hangi sunucuya bağlı olduğunu bilmek, konuşma içinde sıra numaraları, iletildi ve okundu bilgisi, birden çok cihaz, çevrimdışı kullanıcılar, çevrimiçi durumu, yazma ağırlıklı mesaj deposu ve sesli ile görüntülü aramanın yeri.",
+};
+
+<Baslik
+  ders="sohbet"
+  lead="Sohbet, şimdiye kadarki problemlerin çoğunun tersidir: okuma değil yazma ağırlıklıdır, bağlantılar kısa değil saatlerce açık kalır ve sunucular durumsuz değil, kimin kendilerine bağlı olduğunu bilen durumlu makinelerdir. Bir mesajın kaybolmaması, sırasının karışmaması ve iki kez görünmemesi, kullanıcının bir sohbet uygulamasından beklediği en temel şeylerdir."
+/>
+
+<Senaryo>
+Fincan, müşterilerin kahvecilere doğrudan yazabileceği bir sohbet ekledi: "Siparişime şeker koymayın", "Kapınızın önündeyim". İlk sürüm uygulamanın her 5 saniyede bir sunucuya "yeni mesaj var mı?" diye sormasıyla çalışıyordu ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)).
+
+İki sorun çıktı. Birincisi, 2 milyon açık uygulama saniyede 400.000 boş soru soruyordu ve cevapların neredeyse hepsi "hayır"dı. İkincisi, kahveciler mesajların **sırasının karıştığından** şikâyet etti: müşteri önce "şekersiz olsun", sonra "aslında bir şeker koyun" yazmıştı; kahvecinin ekranında mesajlar ters sırada göründü ve kahve şekersiz gitti.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- **Birebir** sohbet ve **grup** sohbeti (en fazla 500 kişi).
+- Mesajlar karşı tarafa **anında** (çevrimiçiyse) ulaşır; çevrimdışıysa bir mobil bildirim gider ve bağlandığında mesajları alır.
+- **İletildi** ve **okundu** bilgisi.
+- Bir kullanıcı **birden çok cihazdan** (telefon, tablet, web) aynı sohbetleri görür.
+- **Sohbet geçmişi** kalıcıdır; kullanıcı yukarı kaydırdıkça eski mesajlar yüklenir.
+- **Çevrimiçi** durumu: "şu an çevrimiçi" ya da "son görülme 14:32".
+
+**Kapsam dışı:** dosya paylaşımının ayrıntıları (fotoğraflar nesne depolamaya gider, [4.10](/veri-katmani/nesne-depolama/)), mesaj arama, uçtan uca şifrelemenin ayrıntıları.
+
+**Fonksiyonel olmayan:**
+
+- Çevrimiçi iki kullanıcı arasında mesaj **200 ms** içinde ulaşmalı.
+- Bir mesaj, gönderene "gönderildi" denildikten sonra **asla kaybolmamalı**.
+- Bir konuşmadaki mesajlar **herkeste aynı sırada** görünmeli.
+- Aynı mesaj **iki kez** görünmemeli.
+
+## 2. Kabaca hesap
+
+<Hesap title="Bağlantılar, mesajlar ve depolama">
+1. **5 milyon** günlük aktif kullanıcı; her biri günde ortalama **40** mesaj gönderiyor: günde **200 milyon** mesaj, ortalama saniyede ~2.300, tepe anda **10.000**.
+2. Aynı anda bağlı kullanıcı: **1,5 milyon** kalıcı bağlantı. Bir sunucu, bağlantı başına ~20 KB bellekle **100.000** bağlantı tutabiliyorsa: **15** sunucu, yedek payıyla 20-25.
+3. Mesaj başına ortalama **200 bayt** (metin, kimlikler, zaman): günde 200 milyon × 200 bayt = **40 GB**, yılda **15 TB**. Yazma ağırlıklı ve sürekli büyüyen bir veri.
+4. Polling ile karşılaştırma: 1,5 milyon bağlı kullanıcı 5 saniyede bir sorarsa saniyede **300.000** istek; neredeyse hepsi boş. Kalıcı bağlantıyla yalnızca gerçek mesajlar kadar trafik: saniyede ~10.000.
+</Hesap>
+
+## 3. Bağlantı ve API
+
+Sohbette istemci ile sunucu arasında **kalıcı, çift yönlü** bir **WebSocket** bağlantısı açılır ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)). Mesajlar HTTP istekleri olarak değil, bu bağlantı üzerinden giden küçük çerçeveler olarak akar:
+
+```
+istemci → sunucu   gonder    { istemci_mesaj_id, konusma_id, metin }
+sunucu → istemci   kabul     { istemci_mesaj_id, mesaj_id, sira }
+sunucu → istemci   yeni      { konusma_id, mesaj_id, sira, gonderen, metin }
+istemci → sunucu   alindi    { konusma_id, sira }
+istemci → sunucu   okundu    { konusma_id, sira }
+```
+
+Geçmiş, ilk açılış ve giriş gibi işler ise normal HTTP API'leriyle yapılır:
+
+```
+GET /konusmalar/{id}/mesajlar?once=sira&boyut=50
+GET /konusmalar?degisenler_sonra=zaman
+```
+
+## 4. Veri modeli
+
+```
+konusmalar     konusma_id, tur (birebir/grup), uyeler, son_sira
+mesajlar       konusma_id, sira, mesaj_id, gonderen_id, metin, zaman
+               (bölme anahtarı: konusma_id; sıralama: sira)
+okundu         konusma_id, kullanici_id, son_okunan_sira
+```
+
+Erişim deseni çok belirgindir: "**bir konuşmanın son 50 mesajı**" ve "**bir konuşmaya yeni mesaj ekle**". Konuşma kimliğine göre bölünmüş ve konuşma içinde sıraya göre dizilmiş bir **geniş sütunlu** NoSQL deposu bu desene tam uyar: bir konuşmanın mesajları diskte yan yana durur, ekleme ucuzdur ([4.7](/veri-katmani/nosql-turleri/)). Yazma ağırlıklı olduğu için LSM tabanlı motorlar avantajlıdır ([4.2](/veri-katmani/indeks-btree-lsm/)).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Bir mesajın yolu"
+  ipucu="durumlu sunucular, kayıtlı bağlantılar"
+  kutular={[
+    { id: "a", ad: "Müşteri", tur: "istemci", x: 0, y: 0 },
+    { id: "s1", ad: "Sohbet sunucusu 1", tur: "sunucu", x: 1, y: 0 },
+    { id: "s2", ad: "Sohbet sunucusu 2", tur: "sunucu", x: 2, y: 0 },
+    { id: "b", ad: "Kahveci", tur: "istemci", x: 3, y: 0 },
+    { id: "kayit", ad: "Bağlantı kaydı", alt: "kim hangi sunucuda", tur: "cache", x: 1, y: 1.3 },
+    { id: "depo", ad: "Mesaj deposu", tur: "veri", x: 2, y: 1.3 },
+    { id: "bil", ad: "Bildirim servisi", alt: "çevrimdışıysa", tur: "sunucu", x: 3, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "a", e: "s1", cift: true },
+    { den: "s1", e: "depo", etiket: "kaydet" },
+    { den: "s1", e: "kayit", etiket: "nerede?", kesikli: true },
+    { den: "s1", e: "s2", etiket: "ilet" },
+    { den: "s2", e: "b", cift: true },
+    { den: "s1", e: "bil", kesikli: true },
+  ]}
+  vurgu={["depo"]}
+  aciklama="Müşteri 1 numaralı sunucuya bağlı, kahveci 2 numaralıya. Mesaj önce depoya yazılır, sonra bağlantı kaydına bakılarak kahvecinin bağlı olduğu sunucuya iletilir ve oradan kahvecinin bağlantısına gönderilir. Kahveci hiçbir sunucuya bağlı değilse bildirim servisi bir mobil bildirim gönderir."
+/>
+
+Bir mesajın yolculuğu:
+
+1. Müşteri uygulaması mesaja kendi ürettiği bir `istemci_mesaj_id` verip bağlantısından gönderir.
+2. Sohbet sunucusu konuşma için bir sonraki **sıra numarasını** alır, mesajı depoya yazar ve **ancak ondan sonra** müşteriye `kabul` gönderir. Müşteri ekranında tek tik görünür.
+3. Sunucu konuşmanın üyelerinin bağlı oldukları sunucuları **bağlantı kaydından** öğrenir. Kayıt, "kullanıcı 42'nin cihazı 7 numaralı sunucuda" bilgisini tutan hızlı bir bellek içi depodur; kullanıcı bağlanınca yazılır, kopunca silinir.
+4. Mesaj kahvecinin sunucusuna iletilir (sunucular arası doğrudan çağrı ya da sunucu başına bir abonelik kanalı, [5.2](/asenkron-ve-mimari/pub-sub/)); o sunucu mesajı kahvecinin bağlantısına yazar.
+5. Kahvecinin uygulaması `alindi` gönderir; bu bilgi müşteriye iletilir: çift tik. Kahveci sohbeti açınca `okundu` gider.
+6. Kahveci hiçbir cihazdan bağlı değilse, bildirim servisi bir mobil bildirim gönderir ([7.1](/orta-problemler/bildirim-sistemi/)).
+
+Sohbet sunucuları **durumludur**: her biri belirli kullanıcıların bağlantılarını tutar. Load balancer yeni bağlantıları en az yüklü sunucuya dağıtır; bağlantı açıldıktan sonra o sunucuda kalır ([3.2](/buyume/load-balancer/)).
+
+## 6. Derinleşme
+
+### Sıra: konuşma içinde tek bir sayaç
+
+Senaryodaki karışıklık, mesajların sunucuya **varış sırasıyla** ya da gönderen cihazın **saatiyle** sıralanmasından doğar. İki mesaj farklı ağ yollarından farklı hızlarda gelebilir; cihaz saatleri yanlış olabilir.
+
+Çözüm: her konuşmanın **kendi sayacı** vardır ve her mesaj depoya yazılırken bu sayaçtan bir **sıra numarası** alır (1, 2, 3...). Bütün cihazlar mesajları bu numaraya göre gösterir; varış sırası önemsizdir. Sayaç atomik olarak artırılır ([6.4](/tasarim-yontemi/rate-limiter/)'teki atomik işlemler gibi); konuşmaya göre bölündüğü için her konuşmanın sayacı tek bir yerde durur ve sistem genelinde bir darboğaz yoktur.
+
+Sıra numaraları bir şey daha kazandırır: **boşlukları fark etmek**. Bir cihaz 41'den sonra 43'ü aldıysa, 42'nin eksik olduğunu bilir ve onu ister.
+
+Aynı kullanıcının art arda gönderdiği iki mesajın sırası da korunmalıdır: uygulama bir mesajın `kabul`ünü almadan bir sonrakini göndermez ya da mesajları aynı bağlantıdan sırayla gönderir; sunucu da bir bağlantıdan gelenleri sırayla işler.
+
+### Kaybolmamak ve iki kez görünmemek
+
+- **Gönderen tarafında:** uygulama mesajı `kabul` gelene kadar kendi yerel kuyruğunda tutar. Bağlantı koparsa yeniden bağlanınca **aynı `istemci_mesaj_id` ile** yeniden gönderir. Sunucu bu kimliği daha önce gördüyse yeni bir mesaj yaratmaz, ilk kabulü tekrar döner ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+- **Sunucu tarafında:** `kabul`, mesaj **kalıcı olarak yazıldıktan sonra** gönderilir. Sunucu yazdıktan sonra ama iletmeden önce çökerse mesaj kaybolmaz; alıcı bağlanınca depodan alır.
+- **Alıcı tarafında:** her cihaz her konuşmada **en son aldığı sıra numarasını** bilir. Yeniden bağlandığında "41'den sonrasını ver" der. Aynı mesaj iki kez gelse bile sıra numarasından tanınır ve bir kez gösterilir.
+
+### Birden çok cihaz
+
+Bir kullanıcının üç cihazı bağlıysa bağlantı kaydında üç kayıt vardır ve mesaj üçüne de gönderilir. Kullanıcının **kendi** gönderdiği mesaj da diğer iki cihazına iletilir. Kapalı olan bir cihaz açıldığında, her konuşmadaki son sıra numarasından itibaren eksiklerini çeker. Okundu bilgisi de cihazlar arası senkronlanır: telefonda okunan sohbet, tablette de okunmuş görünür.
+
+### Grup sohbetleri
+
+Grup mesajı, gruptaki herkese iletilmesi gereken tek bir mesajdır; bir dağıtım (fan-out) problemidir ([7.2](/orta-problemler/news-feed/)). Mesaj depoya **bir kez** yazılır; iletim aşamasında üyelerin bağlı oldukları sunucular bulunur ve mesaj **sunucu başına bir kez** gönderilir; her sunucu kendi üzerindeki üyelere dağıtır. 500 üyelik bir grupta üyeler 20 sunucuya dağılmışsa, sunucular arası 500 değil 20 iletim olur.
+
+Grup boyutunun sınırlı olması (500) bilinçli bir karardır: on binlerce kişilik "gruplar" artık sohbet değil yayındır ve farklı bir tasarım ister.
+
+### Çevrimiçi durumu
+
+"Çevrimiçi" bilgisi, bağlantının açık olmasından anlaşılır; ama mobil bağlantılar sessizce kopabilir. Uygulama her **30 saniyede** bir küçük bir **kalp atışı** gönderir; sunucu bir süre kalp atışı alamazsa kullanıcıyı çevrimdışı sayar ve "son görülme" zamanını yazar ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+Durum değişikliklerini **herkese** yaymak pahalıdır: 500 kişilik bir grubun her üyesinin her bağlanıp kopuşu 499 kişiye bildirim demektir. Bu yüzden durum yalnızca **o an açık olan** sohbet ekranlarına gönderilir ya da istemci gerektiğinde sorar; küçük gecikmeler kabul edilir.
+
+<Hesap title="Bir sohbet sunucusu çökerse">
+1. Bir sunucuda **100.000** bağlantı var ve sunucu çöküyor.
+2. 100.000 uygulama bağlantının koptuğunu fark eder ve **yeniden bağlanmaya** çalışır. Hepsi aynı saniyede denerse load balancer'a ve diğer sunuculara saniyede 100.000 bağlantı açma isteği gelir; her biri TLS el sıkışması ve kimlik doğrulama ister ([5.11](/asenkron-ve-mimari/sifreleme-ve-parolalar/)).
+3. Uygulamalar yeniden bağlanmayı **rastgele bir gecikmeyle** (0-30 saniye arası) yaparsa yük saniyede ~3.300'e yayılır ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+4. Her bağlanan cihaz eksik mesajlarını depodan çeker. Mesaj kaybı yoktur: kabul edilmiş her mesaj depodadır.
+5. Bağlantı kaydında çöken sunucuya ait kayıtlar kalmıştır; kısa ömürlü (TTL ile) yazıldıkları ve kalp atışıyla yenilendikleri için kendiliğinden temizlenir.
+</Hesap>
+
+### Sesli ve görüntülü arama
+
+Sohbet uygulamalarının çoğu arama da sunar. Arama trafiği mesajlardan çok farklıdır: saniyede yüzlerce kilobitlik **sürekli** bir ses ve görüntü akışı. Bu akış sohbet sunucularından geçmez:
+
+- Sohbet sunucuları yalnızca **sinyal** işini yapar: "Ayşe seni arıyor", bağlantı bilgilerinin değiş tokuşu.
+- Ses ve görüntü, mümkünse iki cihaz arasında **doğrudan** akar (**WebRTC**); ağlar izin vermezse bir **TURN** sunucusu üzerinden aktarılır ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)). TURN trafiği pahalıdır ve bant genişliğine göre ayrıca boyutlandırılır.
+- Birkaç kişiden fazla katılımcı olan aramalarda herkesin herkese göndermesi yerine görüntü bir **medya sunucusunda** toplanıp dağıtılır; bunu video platformunda göreceğiz ([7.6](/orta-problemler/video-platformu/)).
+
+## 7. Darboğazlar ve takaslar
+
+- **Durumlu sunucular:** ölçeklemek ve sürüm çıkarmak zorlaşır; bir sunucuyu kapatmak 100.000 kullanıcıyı yeniden bağlanmaya zorlar. Sürümlerde sunucular **yavaşça boşaltılır**: yeni bağlantı almayı bırakır, mevcut bağlantılara "başka sunucuya bağlan" mesajı gönderir.
+- **Sıcak konuşmalar:** çok aktif bir grup, tek bir depo parçasına ve tek bir sayaca yük bindirir; grup boyutu sınırı bu yüzden de vardır.
+- **Depolama büyümesi:** yılda 15 TB; eski mesajlar daha ucuz depolama katmanına taşınır, çok eski olanlar ürün kuralına göre silinir.
+- **Yaptığımız takaslar:** durumsuz sunucuların kolaylığından vazgeçip kalıcı bağlantıların hızını aldık; sıra için konuşma başına bir sayaç ekledik, karşılığında sıralama kesinleşti; çevrimiçi durumunda kesinlikten verip yayılma maliyetini düşürdük.
+
+<Takas title="Mesajları istemciye ulaştırmanın yolları">
+| | Kısa polling | Uzun polling | WebSocket |
+|---|---|---|---|
+| Gecikme | Polling aralığı kadar | Düşük | Çok düşük |
+| Boş istek | Çok | Az | Yok |
+| Sunucu | Durumsuz | Bekleyen istekleri tutar | Kalıcı bağlantıları tutar |
+| Mobil pil | Kötü | Orta | İyi (tek bağlantı) |
+| Uygun yer | Seyrek güncellemeler | WebSocket'in engellendiği ağlar | Sohbet, canlı uygulamalar |
+</Takas>
+
+<Zihin title="santral ve numaralı fişler">
+Eski telefon santralini düşün. Her abonenin hattı belirli bir santrale bağlıdır (durumlu sunucu). Ayşe kahveciyi aramak istediğinde, onun santrali kahvecinin hangi santrale bağlı olduğunu bir rehberden bulur (bağlantı kaydı) ve çağrıyı oraya aktarır.
+
+Mesajların sırası ise bankadaki numaratör gibidir: her konuşmanın bir numaratörü vardır ve her mesaj bir numara alır. Gişe görevlisi müşterileri kapıdan girdikleri sıraya göre değil, numaralarına göre çağırır. 41'den sonra 43 numara çağrıldıysa, herkes 42'nin bir yerde kaldığını anlar.
+
+Kahveci dükkânda değilse, santral telesekretere bırakır ve cebine bir not gönderir (bildirim); kahveci döndüğünde telesekreteri en son dinlediği mesajdan itibaren dinler.
+</Zihin>
+
+<Tuzak>
+**Mesajları gönderen cihazın saatine göre sıralamak.** Cihaz saatleri yanlış ya da farklı olabilir; mesajlar karışır. Sırayı sunucu tarafında, konuşma başına bir sayaçla ver.
+
+**Mesajı depoya yazmadan "gönderildi" demek.** Sunucu bellekte tutup alıcıya iletmeye çalışırken çökerse mesaj kaybolur ve gönderen bunu hiç bilmez. Önce kalıcı yaz, sonra kabul et.
+
+**Kopan bağlantıların hepsinin aynı anda yeniden bağlanması.** Bir sunucu çöküşü, yüz bin istemcinin aynı saniyede yeniden bağlanmasıyla ikinci bir çöküşe dönüşebilir. Yeniden bağlanmayı rastgele gecikmeyle yay.
+</Tuzak>
+
+<KendiniSina soru="Müşteri bir mesaj gönderdi, sunucu mesajı depoya yazdı ama 'kabul' cevabı müşteriye ulaşmadan bağlantı koptu. Ne olur?">
+Müşterinin uygulaması kabul alamadığı için mesajı yerel kuyruğunda tutar ve yeniden bağlanınca aynı istemci mesaj kimliğiyle yeniden gönderir. Sunucu bu kimliği daha önce kaydettiğini görür, yeni bir mesaj oluşturmaz ve ilk mesajın kimliğini ve sıra numarasını içeren kabulü tekrar döner. Mesaj kahveciye bir kez ulaşır; müşteri de tek tik görür. Bu, tekrar edilebilir gönderimin sohbetteki karşılığıdır.
+</KendiniSina>
+
+<KendiniSina soru="Neden sıra numarası bütün sistem için tek bir sayaç değil de konuşma başına bir sayaç?">
+Tek bir küresel sayaç, saniyede on binlerce mesajın hepsinin aynı noktadan geçmesi demektir; hem darboğaz hem de tek hata noktası olur. Kullanıcıların ihtiyaç duyduğu sıralama ise yalnızca bir konuşmanın içindedir; iki farklı konuşmadaki mesajların göreli sırası kimsenin umurunda değildir. Konuşma başına sayaç, konuşmaya göre bölünmüş depoda o konuşmanın yanında durur ve yük bütün parçalara dağılır.
+</KendiniSina>
+
+<KendiniSina soru="Bir kullanıcının telefonu 3 gün kapalı kaldı. Açtığında 200 konuşmada yeni mesajları var. Bunları nasıl verimli getirirsin?">
+Uygulama önce sunucudan, son senkron zamanından beri değişen konuşmaların listesini ve her birinin son sıra numarasını ister. Kendi bildiği son sıra numaralarıyla karşılaştırıp hangi konuşmalarda eksik olduğunu bulur. Ekranda görünen ve en son güncellenen konuşmaların eksiklerini önce çeker; diğerlerini arka planda, sayfalı olarak getirir. Çok uzun süre kapalı kalmış konuşmalarda bütün mesajları değil, son birkaç sayfayı getirir; kullanıcı yukarı kaydırırsa gerisini yükler.
+</KendiniSina>
+
+<Ozet>
+- Sohbette istemci ile sunucu arasında **kalıcı WebSocket** bağlantısı; sohbet sunucuları **durumludur**.
+- **Bağlantı kaydı**, hangi kullanıcının hangi sunucuya bağlı olduğunu tutar; mesajlar oraya iletilir; çevrimdışı kullanıcıya **bildirim** gider.
+- **Konuşma başına sıra numarası** mesajların herkeste aynı sırada görünmesini ve eksiklerin fark edilmesini sağlar.
+- Önce **kalıcı yaz**, sonra kabul et; istemci mesaj kimliği tekrarları önler; her cihaz son aldığı sıradan itibaren eksiklerini çeker.
+- Grup mesajı bir kez yazılır, **sunucu başına bir kez** iletilir; grup boyutu sınırlıdır.
+- Çevrimiçi durumu **kalp atışlarıyla** izlenir ve yalnızca ilgilenenlere yayılır.
+- Arama trafiği sohbet sunucularından geçmez: sinyal sohbetten, ses ve görüntü **WebRTC** ve gerekirse **TURN** üzerinden.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sohbet uygulamasında neden polling yerine WebSocket kullanırız?"**
+
+"Polling'de istemci sürekli 'yeni mesaj var mı?' diye sorar; cevapların çoğu boştur ve mesajlar polling aralığı kadar gecikir. WebSocket ile istemci ve sunucu arasında kalıcı, çift yönlü bir bağlantı açılır; sunucu yeni bir mesaj geldiği anda onu doğrudan istemciye gönderir. Hem gecikme hem de gereksiz trafik büyük ölçüde azalır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir mesajın karşı tarafa kaybolmadan ve sırası karışmadan ulaşmasını nasıl sağlarsın?"**
+
+"Gönderen uygulama her mesaja kendi kimliğini verir ve kabul alana kadar yerelde tutar. Sunucu mesajı, konuşmanın atomik sayacından aldığı sıra numarasıyla birlikte kalıcı depoya yazar, ancak ondan sonra kabul gönderir; aynı istemci kimliği tekrar gelirse yeni mesaj yaratmaz. Sonra alıcının bağlı olduğu sunucuyu bağlantı kaydından bulup mesajı iletir. Alıcının her cihazı her konuşmada son aldığı sıra numarasını bilir; mesajları bu numaraya göre gösterir, boşluk görürse ya da yeniden bağlanırsa eksiklerini depodan ister."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Sohbet sunucularının durumlu olması işletmede hangi sorunları doğurur, nasıl yönetirsin?"**
+
+"Her sunucu yüz binlerce kalıcı bağlantı taşıdığı için bir sunucunun çökmesi ya da yeni sürüm için kapatılması bu kullanıcıların hepsinin yeniden bağlanması demektir. Yeniden bağlanmayı istemcilerde rastgele gecikmeyle yayar, sürümlerde sunucuları yavaşça boşaltırım: yeni bağlantı almayı keser, mevcut istemcilere dağınık zamanlarda başka sunucuya geçmelerini söylerim. Bağlantı kaydındaki kayıtlar TTL ile yazılır ve kalp atışıyla yenilenir, böylece çöken sunucunun kayıtları kendiliğinden temizlenir. Yük dengelemede bağlantı sayısını ve bellek kullanımını izler, yeni bağlantıları en az yüklü sunuculara yönlendiririm; uzun süre dengesiz kalırsa kontrollü olarak bağlantıları taşırım. Mesajların kalıcılığını sunuculara değil depoya bağladığım için, bir sunucunun kaybı yalnızca bağlantıların kaybıdır, verinin değil."
+</Mulakat>
+
+<Gezinti ders="sohbet" />

@@ -1,0 +1,153 @@
+export const metadata = {
+  title: "4.10 Nesne depolama ve erasure coding",
+  description: "Fotoğraf, video ve yedek gibi büyük dosyaların saklanması: blok, dosya ve nesne depolama farkı, nesne depolamanın özellikleri, dosyaları sunucudan geçirmeden yüklemek, depolama sınıfları ve veriyi üç kopya yerine çok daha ucuza koruyan erasure coding.",
+};
+
+<Baslik
+  ders="nesne-depolama"
+  lead="Veritabanları satırlar ve küçük değerler için tasarlanmıştır. Fotoğraflar, videolar, belgeler ve yedekler başka bir yerde yaşar: nesne depolamada. Bu ders nesne depolamanın neden bu kadar ucuz ve dayanıklı olduğunu ve bu dayanıklılığı üç kopyadan çok daha ucuza sağlayan erasure coding fikrini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın ilk yıllarında kahveci fotoğrafları uygulama sunucusunun diskinde duruyordu. İkinci bir sunucu eklenince ([3.1](/buyume/dikey-ve-yatay-olcekleme/)) fotoğrafların yarısı "bulunamadı" vermeye başladı: her fotoğraf yalnızca yüklendiği sunucudaydı. Ekip ortak bir ağ diski kurdu. Bir yıl sonra o disk doldu, büyütmek için bir gece sistem kapatıldı; ertesi ay disklerden biri bozuldu ve iki haftalık fotoğraflar kayboldu.
+
+Fotoğraflar sonunda nesne depolamaya taşındı ve bu sorunlar bitti. Ama birkaç yıl sonra yeni bir soru geldi: fotoğraf ve videolar **500 TB**'a ulaşmıştı ve depolama faturası her ay büyüyordu.
+</Senaryo>
+
+## Üç tür depolama
+
+- **Blok depolama:** bir makineye takılı bir disk gibi davranır. İşletim sistemi onu biçimlendirir ve sabit büyüklükteki bloklarını doğrudan okuyup yazar. Hızlıdır ve düşük gecikmelidir; veritabanlarının verisi burada durur. Ama genellikle aynı anda tek bir makineye bağlanır.
+- **Dosya depolama:** klasörler ve dosyalardan oluşan tanıdık hiyerarşi; ağ üzerinden birden çok makine tarafından paylaşılabilir. Senaryodaki ortak ağ diski buydu. Paylaşımı kolaydır ama çok büyük ölçeklerde dizinler ve kilitler darboğaz olur.
+- **Nesne depolama:** her dosya bir **nesnedir**: verinin kendisi, ona eklenmiş bilgiler (tür, boyut, sahibi) ve benzersiz bir **anahtar**. Nesneler klasörlerde değil, düz bir **kova** (bucket) içinde durur. Erişim HTTP üzerinden yapılır: `PUT` ile yükle, `GET` ile al, `DELETE` ile sil. Amazon S3, Google Cloud Storage, Azure Blob Storage ve açık kaynak MinIO buna örnektir.
+
+## Nesne depolamanın özellikleri
+
+- **Neredeyse sınırsız büyür.** Kapasite planlamazsın; yazdığın kadar ödersin.
+- **Çok dayanıklıdır.** Her nesne birden çok diskte, çoğu zaman birden çok veri merkezinde saklanır. Büyük sağlayıcılar yıllık "on bir dokuz" (%99,999999999) dayanıklılık hedefler: on milyon nesne saklarsan, ortalama on bin yılda bir nesne kaybetmeyi bekleyebilirsin.
+- **Nesne bütün olarak yazılır.** Bir nesnenin ortasındaki birkaç baytı değiştiremezsin; yeni halini baştan yüklersin. Bu yüzden veritabanının yerini tutmaz, ama fotoğraf gibi bir kez yazılıp çok okunan dosyalar için idealdir.
+- **Ucuzdur ama tek tek isteklerde yavaştır.** İlk baytın gelmesi onlarca milisaniye sürebilir. Bu yüzden kullanıcıya genellikle önündeki bir CDN üzerinden sunulur ([3.7](/buyume/cdn/)).
+
+### Dosyaları sunucudan geçirmeden yüklemek
+
+Kullanıcının yüklediği 20 MB'lık bir videoyu önce uygulama sunucusuna, oradan nesne depolamaya göndermek, sunucunun bant genişliğini ve belleğini boşa harcar. Bunun yerine **önceden imzalı adres** (pre-signed URL) kullanılır:
+
+<Diyagram
+  baslik="Doğrudan yükleme"
+  ipucu="dosya uygulama sunucusundan geçmez"
+  kutular={[
+    { id: "istemci", ad: "Uygulama (telefon)", tur: "istemci", x: 0, y: 0.5 },
+    { id: "app", ad: "Uygulama sunucusu", alt: "izin verir", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "depo", ad: "Nesne depolama", alt: "kova", tur: "veri", x: 3, y: 0.5 },
+    { id: "cdn", ad: "CDN", alt: "okumalar", tur: "cache", x: 1.5, y: 1 },
+  ]}
+  oklar={[
+    { den: "istemci", e: "app", etiket: "1. adres iste", cift: true },
+    { den: "istemci", e: "depo", etiket: "2. doğrudan yükle" },
+    { den: "cdn", e: "depo", etiket: "ıskada", kesikli: true },
+  ]}
+  aciklama="Uygulama sunucusu yalnızca kısa süre geçerli, tek bir anahtara yazma izni veren imzalı bir adres üretir. Telefon dosyayı doğrudan nesne depolamaya yükler. Okumalar CDN üzerinden yapılır; CDN yalnızca ıskaladığında depoya gider."
+/>
+
+1. Uygulama "bir fotoğraf yüklemek istiyorum" der. Sunucu yetkiyi kontrol eder ve **birkaç dakika geçerli**, yalnızca belirli bir anahtara yazmaya izin veren imzalı bir adres döner.
+2. Uygulama dosyayı bu adrese doğrudan yükler.
+3. Yükleme bitince nesne depolama bir olay yayınlayabilir; bir işçi küçük boyutlar üretir, içeriği kontrol eder ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+4. Veritabanında yalnızca nesnenin **anahtarı** ve bilgileri tutulur; dosyanın kendisi değil.
+
+### Depolama sınıfları
+
+Fotoğrafların çoğu ilk haftalarda çok okunur, sonra neredeyse hiç. Sağlayıcılar bu yüzden farklı **sınıflar** sunar: sık erişilen (pahalı saklama, ucuz okuma), seyrek erişilen ve **arşiv** (çok ucuz saklama, ama okuması pahalı ve saatler sürebilir). **Yaşam döngüsü kuralları** ile "90 günden eski nesneleri seyrek sınıfa, 2 yıldan eskileri arşive taşı" gibi taşımalar kendiliğinden yapılır.
+
+## Dayanıklılığın bedeli: üç kopya
+
+Bir disk bozulduğunda veriyi kaybetmemenin en basit yolu, her nesneyi **üç** farklı diskte, tercihen farklı makinelerde ve raflarda tutmaktır. Herhangi iki disk aynı anda giderse bile veri durur.
+
+Bedeli açıktır: 500 TB fotoğraf için **1.500 TB** disk. Saklanan her bayt için iki bayt daha. Petabaytlarca veri tutan bir sistemde bu, faturanın en büyük kalemidir.
+
+## Erasure coding: daha az fazlalıkla aynı koruma
+
+**Erasure coding** (silinme kodlaması), veriyi kopyalamak yerine **parçalara bölüp** bu parçalardan hesaplanan **eşlik parçaları** ekler. En yaygın düzende veri **k** parçaya bölünür ve **m** eşlik parçası hesaplanır; toplam k + m parçadan **herhangi k tanesi** veriyi yeniden kurmaya yeter.
+
+Fikrin en basit hali tek bir eşlik parçasıdır ve XOR işlemiyle hesaplanır. XOR, iki bit farklıysa 1, aynıysa 0 verir:
+
+| | Bitler |
+|---|---|
+| Parça A | 1 0 1 1 |
+| Parça B | 0 1 1 0 |
+| Eşlik = A XOR B | 1 1 0 1 |
+
+A'yı tutan disk bozulsun. Elimizde B ve eşlik var: B XOR eşlik = 0 1 1 0 XOR 1 1 0 1 = **1 0 1 1**. Bu tam olarak A'dır. Üç parçadan herhangi ikisi, kaybolan üçüncüyü geri getirir. Gerçek sistemler, birden çok parçanın aynı anda kaybını tolere eden daha gelişmiş matematik (Reed-Solomon kodları) kullanır, ama fikir aynıdır.
+
+<Hesap title="Üç kopya ile 6 + 3 karşılaştırması">
+1. **Üç kopya:** 500 TB veri için **1.500 TB** disk. Fazlalık %200. Herhangi **2** disk kaybına dayanır.
+2. **Erasure coding, k = 6, m = 3:** her nesne 6 veri parçasına bölünür, 3 eşlik parçası eklenir; 9 parça 9 farklı diske konur. Disk ihtiyacı 500 × 9 / 6 = **750 TB**. Fazlalık %50.
+3. Herhangi **3** disk kaybına dayanır, yani üç kopyadan **daha** dayanıklıdır.
+4. Kazanç: 1.500 − 750 = **750 TB** disk. Petabayt ölçeğinde bu, yüzlerce disk ve onların elektriği, soğutması, yeri demektir.
+5. Bedel: bir parça kaybolunca onu yeniden kurmak için diğer **6** parça okunur ve ağ üzerinden taşınır. Okumalar birden çok diske dağıldığı için küçük nesnelerde gecikme artar; parçaları hesaplamak işlemci harcar.
+</Hesap>
+
+Bu yüzden büyük sistemler çoğu zaman ikisini birlikte kullanır: yeni ve sık okunan veri hızlı erişim için kopyalarla, büyük ve soğumuş veri erasure coding ile saklanır. Büyük ölçekli bir nesne deposunun nasıl tasarlandığı [9.10](/ileri-seviye/s3-benzeri-depolama/)'da ayrıntılı ele alınacak.
+
+<Takas title="Kopyalama mı, erasure coding mi?">
+| | Üç kopya | Erasure coding (6 + 3) |
+|---|---|---|
+| Disk fazlalığı | %200 | %50 |
+| Dayanabildiği disk kaybı | 2 | 3 |
+| Okuma | Tek bir kopyadan, hızlı | Birden çok parçadan; normal okumada genellikle veri parçalarından |
+| Bozulan diski onarmak | Bir kopyayı okuyup yaz | 6 parçayı okuyup hesapla; ağ ve işlemci yükü |
+| Küçük nesneler | Uygun | Verimsiz; parçalar çok küçülür |
+| Uygun yer | Sıcak veri, küçük nesneler, veritabanları | Büyük, soğuk veri: arşiv, yedek, eski medya |
+</Takas>
+
+<Zihin title="vale otopark ve yap-boz">
+Nesne depolama bir **vale otoparktır**. Arabanı verirsin, bir fiş alırsın: o fiş anahtardır. Arabanın hangi katta, hangi köşede durduğunu bilmezsin ve umursamazsın; fişi gösterince araban gelir. Otoparkta arabanın lastiğini değiştiremezsin; arabayı bütün olarak alır, bütün olarak bırakırsın.
+
+Erasure coding ise değerli bir yap-bozun saklanmasıdır. Üç ayrı yap-boz satın alıp üç eve koymak (üç kopya) pahalıdır. Bunun yerine yap-bozu altı parçaya ayırıp üç de "ipucu kartı" hazırlarsın: altı parçanın herhangi biri kaybolursa, kalan parçalar ve ipucu kartlarından yeniden çizilebilir. Dokuz zarfı dokuz farklı eve bırakırsın; herhangi üç ev yansa bile yap-boz tamamlanır. Yalnızca, bir parçayı yeniden çizmek için altı zarfı birden toplaman gerekir.
+</Zihin>
+
+<Tuzak>
+**Dosyaları veritabanında saklamak.** Fotoğrafları ve videoları veritabanına ikili veri olarak koymak veritabanını şişirir, yedeklerini yavaşlatır, belleğini doldurur ve kopyalarını ağırlaştırır ([4.3](/veri-katmani/replikasyon/)). Dosya nesne depolamaya, anahtarı veritabanına.
+
+**Nesne depolamayı dosya sistemi gibi kullanmak.** Klasör gibi görünen yapılar aslında anahtarların ön ekleridir. Bir "klasörü" yeniden adlandırmak içindeki her nesneyi kopyalayıp silmek demektir. Milyonlarca küçük dosyayı tek tek yazmak da istek başına ücret ve gecikme yüzünden pahalıdır; küçük kayıtlar birleştirilip büyük nesneler halinde yazılır.
+
+**Herkese açık bırakılmış kovalar.** Yanlış bir izin ayarı yüzünden özel belgelerin herkese açılması, en sık yaşanan veri sızıntılarından biridir. Kovalar varsayılan olarak kapalı olmalı, erişim imzalı adreslerle ya da CDN üzerinden verilmelidir ([5.10](/asenkron-ve-mimari/kimlik-ve-yetki/)).
+</Tuzak>
+
+<KendiniSina soru="Bir uygulamada kullanıcılar 200 MB'a kadar video yüklüyor ve uygulama sunucularının ağ trafiği sürekli dolu. Ne değiştirirsin?">
+Yüklemeleri uygulama sunucularından geçirmeyi bırakırım. Sunucu yalnızca yetkiyi kontrol edip kısa süre geçerli, tek bir anahtara yazma izni veren imzalı bir adres üretir; telefon videoyu doğrudan nesne depolamaya yükler. Büyük dosyalar için parçalı yüklemeyi kullanırım ki bağlantı koparsa yalnızca kalan parçalar gönderilsin. Yükleme bitince bir olayla işleme işini başlatırım.
+</KendiniSina>
+
+<KendiniSina soru="Bir sistemde 2 PB yedek verisi var ve neredeyse hiç okunmuyor. Üç kopya mı, 10 + 4 erasure coding mi? Disk ihtiyacını karşılaştır.">
+Üç kopya 6 PB disk ister. 10 + 4 erasure coding 2 × 14 / 10 = **2,8 PB** ister ve herhangi 4 parça kaybına dayanır. Veri neredeyse hiç okunmadığı için erasure coding'in yavaş onarım ve okuma bedeli önemsizdir; 3,2 PB disk tasarrufu çok büyüktür. Erasure coding seçerim ve parçaları farklı raflara, mümkünse farklı veri merkezlerine dağıtırım.
+</KendiniSina>
+
+<KendiniSina soru="Neden her nesneyi erasure coding ile saklamıyoruz, kopyalamayı hâlâ kullanıyoruz?">
+Erasure coding okumayı ve onarımı pahalılaştırır: bir parçayı kurmak için birçok parçayı birden okumak, ağ üzerinden taşımak ve hesaplamak gerekir. Küçük nesnelerde parçalar o kadar küçülür ki istek sayısı ve ek yük kazancı yer. Sık okunan, gecikmesi önemli ya da küçük veri için kopyalama daha hızlı ve basittir. Bu yüzden sıcak veri kopyalarla, büyük ve soğuk veri erasure coding ile saklanır.
+</KendiniSina>
+
+<Ozet>
+- **Blok depolama** tek makinenin diski gibidir (veritabanları); **dosya depolama** paylaşılan klasörlerdir; **nesne depolama** anahtarla erişilen, HTTP üzerinden bütün olarak yazılıp okunan nesnelerdir.
+- Nesne depolama neredeyse sınırsız, çok dayanıklı ve ucuzdur; nesneler yerinde değiştirilmez. Okumalar genellikle bir CDN üzerinden yapılır.
+- Yüklemeler **önceden imzalı adreslerle** doğrudan depoya yapılır; veritabanında yalnızca anahtar tutulur.
+- **Depolama sınıfları** ve yaşam döngüsü kuralları, soğuyan veriyi kendiliğinden ucuz sınıflara taşır.
+- **Üç kopya** %200 fazlalık ister; **erasure coding** (örneğin 6 + 3) %50 fazlalıkla daha fazla disk kaybına dayanır, ama onarım ve okuma daha pahalıdır. Sıcak veri kopyalarla, soğuk ve büyük veri erasure coding ile saklanır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Kullanıcıların yüklediği fotoğrafları nerede saklarsın?"**
+
+"Nesne depolamada, örneğin S3 gibi bir serviste. Veritabanına yalnızca fotoğrafın anahtarını ve bilgilerini yazarım. Nesne depolama neredeyse sınırsız büyür, dayanıklıdır ve ucuzdur. Fotoğrafları kullanıcılara bir CDN üzerinden sunarım ki hızlı yüklensin."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanıcıların büyük dosyaları güvenli ve verimli biçimde yüklemesini nasıl tasarlarsın?"**
+
+"Uygulama sunucusu dosyayı taşımaz; kullanıcının yetkisini kontrol edip kısa süre geçerli ve yalnızca belirli bir anahtara yazma izni veren imzalı bir adres üretir. İstemci dosyayı bu adrese doğrudan, büyük dosyalarda parçalar halinde yükler. Yükleme tamamlanınca depolama bir olay yayınlar; bir işçi dosyanın türünü ve boyutunu doğrular, küçük boyutlar ya da farklı çözünürlükler üretir ve veritabanındaki kaydı 'hazır' olarak işaretler. Kova dışarıya kapalıdır, okumalar CDN üzerinden ya da imzalı okuma adresleriyle yapılır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Erasure coding'in parametrelerini seçerken neleri tartarsın?"**
+
+"k ve m'yi birlikte düşünürüm. m kaç parçanın aynı anda kaybına dayanacağımı belirler; bunu disk, makine ve raf arıza oranlarına ve bir parçanın yeniden kurulması ne kadar sürüyorsa o süre içinde başka arızaların gelme ihtimaline göre seçerim. k büyüdükçe fazlalık oranı düşer ama her onarım daha çok parçayı okur, ağ trafiği ve onarım süresi uzar, ayrıca parçaları farklı arıza alanlarına yerleştirmek için daha çok makine ve raf gerekir. Bölgeler arası dayanıklılık istiyorsam parçaları bölgelere dağıtırım ama o zaman her onarım bölgeler arası trafik demektir; bunu azaltmak için yerel eşlik parçaları kullanan düzenleri düşünürüm. Küçük nesneleri birleştirip büyük bloklar halinde kodlarım ve sıcak veriyi bir süre kopyalarla tutup soğuyunca erasure coding'e geçiririm."
+</Mulakat>
+
+<Gezinti ders="nesne-depolama" />

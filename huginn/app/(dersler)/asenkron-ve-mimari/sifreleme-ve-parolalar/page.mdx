@@ -1,0 +1,164 @@
+export const metadata = {
+  title: "5.11 Şifreleme, parola saklama ve TLS el sıkışması",
+  description: "Kodlama, hash ve şifreleme farkı; simetrik ve asimetrik şifreleme; parolaların neden şifrelenmeyip yavaş ve tuzlu bir hash ile saklandığı; TLS el sıkışmasının adımları; saklanan verinin şifrelenmesi ve anahtar yönetimi.",
+};
+
+<Baslik
+  ders="sifreleme-ve-parolalar"
+  lead="Veriyi korumanın üç durumu var: yolda giderken, diskte dururken ve en hassas hali olan parolalar. Her birinin doğru aracı farklıdır ve yanlış araç seçmek, şifrelediğini sanıp aslında korumasız bırakmak demektir. Bu ders araçları, parolaların nasıl saklanması gerektiğini ve HTTPS bağlantısının ilk milisaniyelerinde ne olduğunu anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın ilk yıllarında alınmış eski bir veritabanı yedeği, yanlış izinlerle açık kalmış bir depolama kovasından sızdı ([4.10](/veri-katmani/nesne-depolama/)). Yedekte kullanıcıların e-postaları, telefonları ve parolaları vardı.
+
+Parolalar düz metin değildi; ilk geliştirici onları hızlı bir hash fonksiyonuyla, **tuzsuz** olarak saklamıştı. Sızıntıdan bir gün sonra güvenlik ekibi bir rapor gördü: parolaların **%60'ı** çözülmüş ve internette paylaşılmıştı. Kullanıcıların çoğu aynı parolayı e-postalarında ve bankalarında da kullanıyordu.
+</Senaryo>
+
+## Üç farklı işlem
+
+Sık karıştırılan üç kavram:
+
+- **Kodlama** (encoding): veriyi başka bir biçimde yazmak. Base64 bunun örneğidir. Herkes geri çevirebilir; **hiçbir güvenlik sağlamaz**.
+- **Hash:** veriden sabit uzunlukta bir "parmak izi" üretir. **Tek yönlüdür**: parmak izinden veri geri elde edilemez. Aynı girdi hep aynı çıktıyı verir; en küçük değişiklik bambaşka bir çıktı üretir. SHA-256 yaygın bir örnektir. Bir dosyanın değişip değişmediğini anlamak için kullanılır.
+- **Şifreleme** (encryption): veriyi bir **anahtarla** okunamaz hale getirir; anahtarı olan geri çevirebilir. İki yönlüdür.
+
+## Simetrik ve asimetrik şifreleme
+
+- **Simetrik şifreleme:** aynı anahtar hem şifreler hem çözer. AES bunun standardıdır. **Çok hızlıdır**; modern işlemciler saniyede gigabaytlarca veriyi şifreleyebilir. Sorunu: iki tarafın aynı anahtara sahip olması gerekir. İnternet üzerinden hiç tanışmamış iki taraf bu anahtarı nasıl paylaşacak?
+- **Asimetrik şifreleme:** bir **anahtar çifti** vardır: herkese verilen **açık anahtar** ve yalnızca sahibinde duran **gizli anahtar**. Açık anahtarla şifrelenen yalnızca gizli anahtarla çözülür. Gizli anahtarla atılan bir **imza** ise açık anahtarla doğrulanır: "bunu gerçekten gizli anahtarın sahibi imzaladı". RSA ve eliptik eğri algoritmaları bunun örneğidir. Anahtar paylaşma sorununu çözer, ama simetrikten **yüzlerce, binlerce kat yavaştır**.
+
+Bu yüzden gerçek sistemler ikisini birlikte kullanır: asimetrik yöntemle bir kez **ortak bir simetrik anahtar üzerinde anlaşılır**, sonra bütün veri o simetrik anahtarla hızlıca şifrelenir. TLS tam olarak budur.
+
+<Takas title="Hangi araç ne için?">
+| | Hash | Simetrik şifreleme | Asimetrik şifreleme |
+|---|---|---|---|
+| Geri çevrilebilir mi | Hayır | Evet, aynı anahtarla | Evet, gizli anahtarla |
+| Hız | Çok hızlı (parola hash'leri bilerek yavaş) | Çok hızlı | Yavaş |
+| Anahtar | Yok | Tek, iki tarafta da | Açık ve gizli çift |
+| Kullanım | Bütünlük kontrolü, parola saklama | Diskteki ve yoldaki toplu veri | Anahtar anlaşması, imzalar, sertifikalar |
+</Takas>
+
+## Parolalar nasıl saklanır?
+
+Parolalar **şifrelenmez**. Şifrelenmiş bir parola, anahtar ele geçirildiğinde hepsiyle birlikte çözülür; ve sistemin parolayı geri çevirebilmesine hiç gerek yoktur. Giriş sırasında yalnızca "girilen parola, kayıtlı olanla aynı mı?" sorusu sorulur; bunun için hash yeterlidir.
+
+Ama her hash uygun değildir. Senaryodaki iki hata:
+
+1. **Hızlı hash.** SHA-256 gibi fonksiyonlar hızlı olmak için tasarlanmıştır. Parola için hız bir **kusurdur**: saldırgan, sızan hash'lerle eşleşen parolayı bulmak için saniyede milyarlarca tahmin deneyebilir.
+2. **Tuzsuz hash.** Aynı parola her zaman aynı hash'i verirse, "123456"nın hash'ini bir kez hesaplayan saldırgan, o parolayı kullanan bütün kullanıcıları bir anda bulur. Önceden hesaplanmış dev tablolar bu iş için hazır bekler.
+
+Doğrusu:
+
+- **Tuz** (salt): her kullanıcı için rastgele bir değer üretilir, parolaya eklenir ve hash ondan sonra alınır. Tuz gizli değildir, hash'in yanında saklanır. Ama aynı parolayı kullanan iki kullanıcının hash'leri artık farklıdır ve hazır tablolar işe yaramaz; her kullanıcı için ayrı ayrı tahmin yapmak gerekir.
+- **Bilerek yavaş hash:** parolalar için tasarlanmış, ayarlanabilir biçimde yavaş ve bellek tüketen fonksiyonlar: **Argon2**, **scrypt**, **bcrypt**. Bir hash hesaplamak örneğin 100 ms ve onlarca megabayt bellek ister. Giriş yapan kullanıcı bunu fark etmez; milyarlarca tahmin yapmak isteyen saldırgan ise duvara çarpar.
+
+<Hesap title="Bir parolayı kırmak ne kadar sürer?">
+1. Kullanıcı 8 karakterli, küçük harf ve rakamlardan oluşan bir parola seçmiş: 36⁸ ≈ **2,8 trilyon** olasılık.
+2. **Hızlı hash, tuzsuz:** tek bir güçlü ekran kartı saniyede yaklaşık **10 milyar** hızlı hash dener. Bütün olasılıklar: 2,8 × 10¹² / 10¹⁰ = 280 saniye, yaklaşık **5 dakika**. Tuzsuz olduğu için bu süre bütün kullanıcılar için **bir kez** harcanır.
+3. **Bilerek yavaş hash (örneğin bcrypt, yüksek maliyet ayarıyla):** aynı kart saniyede birkaç **bin** tahmin yapabilir; 10.000 diyelim. 2,8 × 10¹² / 10⁴ = 2,8 × 10⁸ saniye ≈ **9 yıl**. Üstelik tuz yüzünden bu süre **her kullanıcı için ayrı ayrı**.
+4. Kötü parolaları hiçbir şey kurtarmaz: "fincan123" gibi sözlükte olan bir parola, yavaş hash'le de ilk birkaç bin tahminde bulunur. Bu yüzden yaygın ve sızmış parolalar kayıt sırasında reddedilir ve iki adımlı doğrulama önerilir.
+</Hesap>
+
+Ek bir katman olarak, bütün hash'lere veritabanında değil ayrı bir gizli anahtar deposunda duran bir değer daha (pepper) eklenebilir; böylece yalnızca veritabanını ele geçiren saldırgan hiç tahmin yapamaz.
+
+## TLS el sıkışması
+
+HTTPS'in güvenliği, bağlantının ilk milisaniyelerinde yapılan bir anlaşmaya dayanır ([2.4](/ag-ve-api/http-ve-tls/)). TLS 1.3'te bu anlaşma kabaca şöyledir:
+
+| Adım | Kim | Ne olur |
+|---|---|---|
+| 1 | İstemci | "Merhaba": desteklediği algoritmalar ve anahtar anlaşması için kendi geçici açık değeri |
+| 2 | Sunucu | Seçtiği algoritma, kendi geçici açık değeri ve **sertifikası** |
+| 3 | Sunucu | Sertifikadaki açık anahtara karşılık gelen gizli anahtarla bu konuşmayı **imzalar** |
+| 4 | İki taraf | İki geçici değerden, ağda hiç dolaşmayan **ortak bir simetrik anahtar** hesaplar |
+| 5 | İstemci | Sertifikanın güvenilir bir sertifika otoritesince bu alan adı için verildiğini ve imzanın doğru olduğunu kontrol eder |
+| 6 | İki taraf | Bundan sonraki bütün veri ortak simetrik anahtarla şifrelenir |
+
+Üç önemli nokta:
+
+- **Sertifika kimliği kanıtlar.** Sertifika, "bu açık anahtar `fincan.com`'a aittir" diyen ve tarayıcının zaten güvendiği bir otoritenin imzaladığı bir belgedir. Araya giren biri kendi açık değerini koyabilir, ama `fincan.com` adına geçerli bir imza atamaz.
+- **Geçici anahtarlar geçmişi korur.** Her bağlantı için yeni geçici değerler üretildiği için, sunucunun gizli anahtarı yıllar sonra çalınsa bile kaydedilmiş eski konuşmalar çözülemez. Buna **ileriye dönük gizlilik** (forward secrecy) denir.
+- **El sıkışması zaman alır.** TLS 1.3 bunu **bir** gidiş dönüşe indirir (TLS 1.2'de iki); daha önce bağlanmış bir istemci için oturumu sürdürme ile daha da kısalır. Bağlantıların açık tutulup yeniden kullanılması ve sunucuya yakın uçlarda (CDN) sonlandırılması bu yüzden önemlidir ([3.7](/buyume/cdn/)).
+
+## Diskte duran veri ve anahtarlar
+
+Yoldaki veriyi TLS korur. **Diskte duran** veri (veritabanı dosyaları, yedekler, nesne depolama) de şifrelenmelidir; senaryodaki yedek şifreli olsaydı, sızan dosya anahtar olmadan anlamsız baytlar olurdu.
+
+Asıl zorluk şifrelemek değil, **anahtarları yönetmektir**. Anahtar, şifrelediği verinin yanında duruyorsa hiçbir şey korunmamıştır. Yaygın düzen **zarf şifrelemedir** (envelope encryption):
+
+<Diyagram
+  baslik="Zarf şifreleme"
+  ipucu="anahtarı da şifrele"
+  kutular={[
+    { id: "kms", ad: "Anahtar servisi", alt: "ana anahtar hiç çıkmaz", tur: "dis", x: 0, y: 0 },
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 1.5, y: 0.5 },
+    { id: "veri", ad: "Şifreli veri", alt: "veri anahtarıyla", tur: "veri", x: 3, y: 0 },
+    { id: "anahtar", ad: "Şifreli veri anahtarı", alt: "verinin yanında", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "app", e: "kms", etiket: "veri anahtarını çöz", cift: true },
+    { den: "app", e: "veri", etiket: "şifrele / çöz" },
+    { den: "app", e: "anahtar", kesikli: true },
+  ]}
+  aciklama="Her dosya ya da kayıt kendi veri anahtarıyla şifrelenir. Veri anahtarı da ana anahtarla şifrelenip verinin yanında saklanır. Ana anahtar, özel bir anahtar servisinden hiç dışarı çıkmaz; uygulama yalnızca 'şu veri anahtarını çöz' diye ister ve bu istek yetkiye bağlıdır ve kaydedilir."
+/>
+
+Bulut sağlayıcılarının anahtar yönetim servisleri (KMS) ve donanım güvenlik modülleri (HSM) bu ana anahtarları tutar. Anahtarlar düzenli olarak **döndürülür**; zarf düzeni sayesinde ana anahtarı değiştirmek, bütün veriyi yeniden şifrelemeyi değil, yalnızca küçük veri anahtarlarını yeniden şifrelemeyi gerektirir.
+
+Uygulamanın veritabanı parolası ve API anahtarları gibi **sırlar** da kodda ya da ayar dosyasında değil, bir sır yönetim servisinde tutulur ve çalışma anında okunur.
+
+<Zihin title="asma kilit, posta kutusu ve kasa">
+Simetrik şifreleme aynı anahtarla kilitlenip açılan bir **kasadır**. Hızlıdır; ama anahtarın bir kopyasını karşı tarafa nasıl ulaştıracağın sorundur.
+
+Asimetrik şifreleme bir **posta kutusudur**: ağzı herkese açıktır, herkes içine mektup atabilir (açık anahtar); ama kutuyu yalnızca anahtarı olan açabilir (gizli anahtar). TLS'te iki taraf, posta kutusu benzeri bir yöntemle bir kasa anahtarı üzerinde anlaşır ve sonrasında hızlı kasayı kullanır.
+
+Parola hash'i ise bir **parmak izidir**: parmak izinden kişi yeniden yaratılamaz, ama gelen kişinin parmak izi alınıp kayıtla karşılaştırılabilir. Tuz, her kişinin parmağına farklı bir mürekkep sürmektir; aynı parmak bile her kayıtta farklı iz bırakır. Yavaş hash ise iz almayı bilerek zahmetli hale getirmektir: kapıdaki kişi için bir saniye, bir milyar parmağı denemek isteyen için bir ömür.
+</Zihin>
+
+<Tuzak>
+**Kendi şifreleme yöntemini yazmak.** Şifreleme algoritmalarını ve protokollerini kendin tasarlamak ya da standart olanları kendin uygulamak, en deneyimli ekiplerin bile yaptığı ölümcül hatalardan biridir. Yaygın, denetlenmiş kütüphaneleri ve standart protokolleri kullan.
+
+**Parolaları hızlı bir hash'le ya da şifreleyerek saklamak.** MD5, SHA-1, SHA-256, hatta tuzlu olsalar bile parolalar için uygun değildir. Argon2, scrypt ya da bcrypt kullan ve maliyet ayarını donanım hızlandıkça artır.
+
+**Sırları koda ve kayıtlara koymak.** Depoya yanlışlıkla eklenmiş bir anahtar, depo geçmişinde sonsuza kadar kalır. Kayıt satırlarına düşen token'lar ve parolalar, kayıtlara erişen herkesin elindedir. Sırları ayrı bir depoda tut, kayıtlarda maskele, sızdığından şüphelenilen her anahtarı hemen döndür.
+</Tuzak>
+
+<KendiniSina soru="Bir ekip kullanıcı parolalarını AES ile şifreleyip saklıyor; anahtar ayrı bir anahtar servisinde duruyor. 'Anahtar ayrı olduğu için güvenli' diyorlar. Ne düşünürsün?">
+Gereksiz ve riskli. Parolanın geri çevrilmesine hiç ihtiyaç yok; şifrelemek, anahtar bir gün ele geçirilirse bütün parolaların bir anda düz metne dönmesi demek. Ayrıca uygulama anahtara erişebildiği için, uygulamayı ele geçiren saldırgan da erişebilir. Parolaları tuzlu ve bilerek yavaş bir parola hash fonksiyonuyla (Argon2, scrypt, bcrypt) saklamalarını öneririm; anahtar servisini isterlerse ek bir pepper için kullanabilirler.
+</KendiniSina>
+
+<KendiniSina soru="Biri ağ trafiğini dinleyip bir HTTPS bağlantısının bütün el sıkışmasını kaydetti. Daha sonra sunucunun gizli anahtarını da ele geçirdi. Kaydettiği konuşmayı çözebilir mi?">
+TLS 1.3'te hayır. Ortak simetrik anahtar, her bağlantı için yeni üretilen geçici değerlerden hesaplanır ve bu değerler bağlantı bitince atılır. Sunucunun uzun ömürlü gizli anahtarı yalnızca konuşmayı imzalamak için kullanılmıştır; onu ele geçirmek geçmiş oturum anahtarlarını vermez. Bu ileriye dönük gizliliktir. Ama saldırgan bu anahtarla bundan sonra sunucuyu taklit edebilir; bu yüzden sertifika hemen iptal edilip yenilenmelidir.
+</KendiniSina>
+
+<KendiniSina soru="Neden TLS bütün veriyi asimetrik şifrelemeyle değil de simetrik şifrelemeyle şifreliyor?">
+Asimetrik şifreleme simetriğe göre çok daha yavaştır ve büyük veri için pratik değildir. Asimetrik yöntemin asıl değeri, hiç tanışmamış iki tarafın güvenli olmayan bir ağ üzerinde ortak bir sırda anlaşmasını ve kimliğin imzayla kanıtlanmasını sağlamasıdır. TLS bunu el sıkışmasında bir kez yapar, sonra verinin tamamını hızlı simetrik anahtarla şifreler.
+</KendiniSina>
+
+<Ozet>
+- **Kodlama** güvenlik değildir; **hash** tek yönlü bir parmak izidir; **şifreleme** anahtarla geri çevrilebilir.
+- **Simetrik** şifreleme hızlıdır ama anahtar paylaşımı sorundur; **asimetrik** şifreleme anahtar anlaşması ve imza sağlar ama yavaştır. TLS ikisini birlikte kullanır.
+- Parolalar **şifrelenmez**; her kullanıcıya ayrı **tuz** ile, bilerek **yavaş** bir parola hash'iyle (Argon2, scrypt, bcrypt) saklanır.
+- **TLS el sıkışması:** geçici değerlerle ortak anahtar, sertifikayla kimlik, imzayla doğrulama; **ileriye dönük gizlilik**; TLS 1.3'te bir gidiş dönüş.
+- Diskteki veri de şifrelenir; anahtarlar **zarf şifreleme** ve bir anahtar servisiyle yönetilir, düzenli döndürülür. Sırlar kodda ve kayıtlarda durmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Hash ile şifreleme arasındaki fark nedir?"**
+
+"Hash tek yönlüdür: veriden sabit uzunlukta bir değer üretir ve bu değerden veri geri elde edilemez; bütünlük kontrolü ve parola saklama için kullanılır. Şifreleme ise iki yönlüdür: veri bir anahtarla okunamaz hale getirilir ve anahtarı olan geri çevirebilir; verinin gizliliğini korumak için kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanıcı parolalarını nasıl saklarsın?"**
+
+"Parolayı hiçbir zaman düz metin olarak ya da geri çevrilebilir şekilde saklamam. Her kullanıcı için rastgele bir tuz üretir ve parolayı Argon2, scrypt ya da bcrypt gibi parolalar için tasarlanmış, bilerek yavaş bir fonksiyonla hash'lerim; tuzu ve maliyet ayarlarını hash'in yanında saklarım. Girişte aynı işlemi girilen parolaya uygulayıp karşılaştırırım. Maliyet ayarını donanım hızlandıkça artırır, kullanıcı giriş yaptığında eski ayarla saklanmış hash'leri yenilerim. Ayrıca bilinen sızmış parolaları kayıtta reddeder, giriş denemelerini sınırlar ve iki adımlı doğrulama sunarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sistemde hassas verilerin şifrelenmesini ve anahtar yönetimini nasıl tasarlarsın?"**
+
+"Önce veriyi sınıflandırırım: hangi alanlar kişisel, hangileri finansal, hangileri yasal olarak özel koruma gerektiriyor. Bütün trafiği, iç trafik dahil, TLS ile şifrelerim. Diskte depolama katmanının şifrelemesini varsayılan olarak açarım; en hassas alanlar için uygulama düzeyinde, alan bazında şifreleme eklerim ki veritabanına erişen biri bile bu alanları okuyamasın. Anahtarları zarf şifreleme ile yönetirim: veri anahtarları verinin yanında şifreli durur, ana anahtarlar yönetilen bir anahtar servisinde ya da donanım modülünde kalır ve hiç dışarı çıkmaz. Anahtar kullanımını en az yetki ilkesiyle servislere ayırır, her kullanımı denetim kaydına yazarım. Anahtarları düzenli döndürür, bir anahtarın sızması durumunda hangi verinin etkileneceğini ve nasıl yeniden şifreleneceğini önceden planlarım. Yedeklerin de aynı şekilde şifreli olduğunu ve geri yüklemenin anahtarlarla birlikte denendiğini kontrol ederim."
+</Mulakat>
+
+<Gezinti ders="sifreleme-ve-parolalar" />

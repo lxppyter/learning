@@ -1,0 +1,143 @@
+export const metadata = {
+  title: "1.4 Gecikme sayıları ve 2'nin kuvvetleri",
+  description: "Bellek, disk ve ağ işlemlerinin kabaca ne kadar sürdüğü, bu sayıların insan ölçeğindeki karşılığı ve hesaplarda kullanılan 2'nin kuvvetleri ile birim kısaltmaları.",
+};
+
+<Baslik
+  ders="gecikme-sayilari"
+  lead="Bir tasarımı kâğıt üzerinde tartmak için bazı sayıları ezbere bilmek gerekir: bellekten okumak ne kadar sürer, diskten okumak ne kadar, okyanusun öbür yakasına bir paket göndermek ne kadar. Bu ders o sayıları ve her hesapta işe yarayan birimleri bir araya getiriyor."
+/>
+
+<Senaryo>
+Ayşe'nin yazılımcı arkadaşı Kerem bir öneriyle geldi: "Her sayfa açıldığında menüyü veritabanından okuyoruz. Menüyü sunucunun belleğinde tutalım, çok hızlanır."
+
+Ayşe'nin aklına bir soru takıldı: "Ne kadar hızlanır? İki kat mı, on kat mı? Uğraşmaya değer mi?"
+
+Kerem cevabı ölçmeden de kabaca biliyordu. Çünkü bilgisayarın yaptığı işlerin kabaca ne kadar sürdüğünü gösteren bir tablo vardı ve o tabloda bellek ile ağın arasında yüzlerce kat fark yazıyordu.
+</Senaryo>
+
+## Herkesin bilmesi gereken sayılar
+
+Aşağıdaki tablo, bilgisayarın sık yaptığı işlerin kabaca ne kadar sürdüğünü gösteriyor. Sayılar System Design Primer'daki tablodan alındı ve 2010'ların başındaki donanımı yansıtıyor. Bugünkü donanımda bazıları daha hızlı, ama sistem tasarımında önemli olan tek tek sayılar değil, **aralarındaki oranlar**: bellek diskten, disk de uzak ağdan kat kat hızlıdır.
+
+| İşlem | Yaklaşık süre |
+|---|---|
+| İşlemcinin L1 cache'inden (önbelleğinden) okuma | 0,5 ns |
+| L2 cache'ten okuma | 7 ns |
+| Ana bellekten (RAM) okuma | 100 ns |
+| 1 KB veriyi 1 Gbps ağ üzerinden gönderme | 10 µs |
+| SSD'den rastgele 4 KB okuma | 150 µs |
+| Bellekten sırayla 1 MB okuma | 250 µs |
+| Aynı veri merkezi içinde gidiş dönüş | 500 µs |
+| SSD'den sırayla 1 MB okuma | 1 ms |
+| Sabit diskte (HDD) arama | 10 ms |
+| Sabit diskten sırayla 1 MB okuma | 30 ms |
+| Kaliforniya → Hollanda → Kaliforniya paket | 150 ms |
+
+Birimler: **ns** nanosaniye (saniyenin milyarda biri), **µs** mikrosaniye (milyonda biri, 1.000 ns), **ms** milisaniye (binde biri, 1.000 µs).
+
+### İnsan ölçeğinde
+
+Bu sayılar o kadar küçük ki farkları sezmek zor. Her nanosaniyeyi bir saniyeye büyütelim:
+
+| İşlem | Gerçek süre | Bir ns = bir saniye olsaydı |
+|---|---|---|
+| L1 cache | 0,5 ns | yarım saniye |
+| Ana bellek | 100 ns | bir buçuk dakika |
+| SSD'den rastgele okuma | 150 µs | yaklaşık iki gün |
+| Veri merkezi içi gidiş dönüş | 500 µs | yaklaşık altı gün |
+| HDD'de arama | 10 ms | yaklaşık dört ay |
+| Kıtalar arası gidiş dönüş | 150 ms | yaklaşık beş yıl |
+
+<Zihin title="mutfak">
+Aşçı için bellek, tezgâhın üstündeki malzemedir: elini uzatır, alır. Disk, mutfağın arkasındaki kilerdir: birkaç adım yürür. Aynı veri merkezindeki başka bir sunucu, yan sokaktaki manavdır. Kıtalar arası bir istek ise malzemeyi başka bir ülkeden sipariş etmektir.
+
+İyi bir aşçı en sık kullandığı malzemeyi tezgâhta tutar. İyi bir sistem de en sık okunan veriyi belleğe yakın tutar. Cache'in bütün fikri budur.
+</Zihin>
+
+## Tablodan çıkan dersler
+
+Bu tabloyu ezberlemek gerekmez, ama şu sonuçları akılda tutmak gerekir:
+
+- **Bellek, diskten ve ağdan çok hızlıdır.** Sık okunan veriyi bellekte tutmak çoğu zaman en ucuz hızlanmadır.
+- **Sırayla okumak, rastgele okumaktan çok hızlıdır.** Özellikle sabit diskte bir arama 10 ms sürerken, aynı sürede yüzlerce kilobayt sırayla okunabilir. Veritabanlarının ve günlük dosyalarının (log) neden sona ekleyerek yazdığını [4.2 İndeks, B-Tree ve LSM-Tree](/veri-katmani/indeks-btree-lsm/) dersinde göreceğiz.
+- **Veri merkezi içi bir gidiş dönüş, bellekten binlerce kat yavaştır.** Bir sayfayı açmak için bir servise sırayla on istek atmak, tek bir istekte toplu veri almaktan çok daha yavaştır.
+- **Kıtalar arası gecikme fiziğe takılır.** Işık fiberde sonlu bir hızla ilerler; daha hızlı sunucu almak bunu kısaltmaz. Kullanıcıya yakın olmanın tek yolu, veriyi kullanıcıya yakın bir yere koymaktır ([3.7 CDN](/buyume/cdn/)).
+- **Ağdan göndermeden önce sıkıştırmak** çoğu zaman değer; sıkıştırma için harcanan işlemci zamanı, ağda kazanılan zamandan azdır.
+
+<Hesap title="Kerem'in önerisi ne kadar kazandırır?">
+1. Şu an her sayfa açılışında menü, aynı veri merkezindeki veritabanından okunuyor. Gidiş dönüş **0,5 ms**, veritabanının sorguyu hazırlaması da diyelim **1 ms**: toplam yaklaşık **1,5 ms**.
+2. Menüyü uygulamanın belleğinden okumak, menünün boyutuna göre birkaç **mikrosaniye** sürer; diyelim **0,01 ms**.
+3. Menü okuması yaklaşık **150 kat** hızlanır.
+4. Ama sayfanın tamamı 200 ms sürüyorsa, 1,5 ms'lik kazanç sayfayı yalnızca **%1 civarında** hızlandırır. Asıl kazanç başka yerde: veritabanına giden her istek kalkar ve veritabanı yükü azalır.
+</Hesap>
+
+Bu hesap, gecikme sayılarının nasıl kullanıldığını gösteriyor: bir öneri "çok hızlanır" diye değil, "ne kadar" sorusuyla tartılır. Bazen sonuç beklenen yerde değil, bambaşka bir yerde çıkar.
+
+## 2'nin kuvvetleri
+
+Kapasite hesaplarında boyutlar sürekli büyüyüp küçülür. Bilgisayarlar ikilik sistemde çalıştığı için birimler 2'nin kuvvetleriyle tanımlanır, ama hesapta 10'un kuvvetleri gibi kullanmak yeterince yakındır.
+
+| Kuvvet | Kesin değer | Yaklaşık | Birim |
+|---|---|---|---|
+| 2¹⁰ | 1.024 | bin (10³) | 1 KB |
+| 2²⁰ | 1.048.576 | milyon (10⁶) | 1 MB |
+| 2³⁰ | 1.073.741.824 | milyar (10⁹) | 1 GB |
+| 2⁴⁰ | yaklaşık 1,1 trilyon | trilyon (10¹²) | 1 TB |
+| 2⁵⁰ | yaklaşık 1,1 katrilyon | katrilyon (10¹⁵) | 1 PB |
+
+Kabaca hesapta işe yarayan birkaç sayı daha:
+
+| Ne | Değer | Hesapta |
+|---|---|---|
+| Bir gündeki saniye | 86.400 | yaklaşık **10⁵** |
+| Bir aydaki saniye | yaklaşık 2,6 milyon | yaklaşık **2,5 × 10⁶** |
+| Bir yıldaki saniye | yaklaşık 31,5 milyon | yaklaşık **3 × 10⁷** |
+| Bir ASCII karakter | 1 bayt | |
+| Bir Türkçe karakter (ç, ğ, ı, ö, ş, ü) UTF-8'de | 2 bayt | |
+| Bir tam sayı (64 bit) | 8 bayt | |
+| Bir UUID | 16 bayt | metin olarak 36 bayt |
+
+<Tuzak>
+Bir günü 10⁵ saniye almak işi kolaylaştırır, ama 10⁵, 86.400'den büyüktür. Günlük bir sayıyı 10⁵'e bölünce saniyelik değeri gerçeğinden yaklaşık **%14 küçük** bulursun. Kabaca hesapta bu fark önemsizdir, ama yön önemlidir: bu yaklaşım yükü hafife alır. Tepe yükü hesaplarken kullandığın çarpan bu farkı fazlasıyla kapatır; yine de sonucu yazarken "yaklaşık" demeyi unutma.
+</Tuzak>
+
+<KendiniSina soru="Bir servis, her istek için başka bir veri merkezindeki bir servise sırayla 5 istek atıyor. Her gidiş dönüş 40 ms. Bu servisin gecikmesi en az ne kadar olur? Nasıl kısaltırsın?">
+Sırayla 5 × 40 = **200 ms**, servisin kendi işi hiç sayılmadan. Kısaltmanın yolları: istekleri birbirinden bağımsızsa paralel atmak (en yavaşı kadar, yani yaklaşık 40 ms sürer), beş isteği tek bir toplu istekte birleştirmek ya da sık kullanılan veriyi yerel olarak saklamak.
+</KendiniSina>
+
+<KendiniSina soru="Neden 'daha hızlı bir sunucu' kıtalar arası gecikmeyi azaltmaz?">
+Çünkü o gecikmenin büyük kısmı sunucudaki işten değil, sinyalin binlerce kilometreyi fiberde kat etmesinden gelir. Işığın hızı sabit; mesafeyi kısaltmanın tek yolu veriyi ya da hizmeti kullanıcıya daha yakın bir yere taşımaktır.
+</KendiniSina>
+
+<KendiniSina soru="10 milyon kullanıcının her biri için 1 KB profil verisi tutuyorsun. Toplam kabaca ne kadar eder? Tek bir sunucunun belleğine sığar mı?">
+10⁷ × 10³ bayt = 10¹⁰ bayt = **10 GB**. Günümüzde tek bir sunucunun belleğine rahatça sığar. Kabaca hesabın ilk faydası budur: bazen "dağıtık bir sisteme ihtiyacımız var mı?" sorusunu tek satırda yanıtlar.
+</KendiniSina>
+
+<Ozet>
+- Önemli olan tek tek sayılar değil, oranlardır: **bellek ≫ SSD ≫ veri merkezi içi ağ ≫ HDD araması ≫ kıtalar arası ağ.**
+- Sık okunan veriyi belleğe yakın tut; sırayla oku ve yaz; ağ isteklerini birleştir ya da paralel at.
+- Kıtalar arası gecikmeyi yalnızca mesafeyi kısaltmak azaltır.
+- 2¹⁰ ≈ bin, 2²⁰ ≈ milyon, 2³⁰ ≈ milyar, 2⁴⁰ ≈ trilyon.
+- Bir gün ≈ 10⁵ saniye; bu yaklaşım kabaca hesabın temelidir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bellekten okumak ile diskten okumak arasında ne kadar fark vardır?"**
+
+"Büyüklük sırası olarak, ana bellekten bir okuma yaklaşık 100 nanosaniye sürer; bir SSD'den rastgele 4 KB okumak yaklaşık 150 mikrosaniye, yani bin kattan fazla. Sabit diskte bir arama 10 milisaniye civarındadır, bellekten yaklaşık yüz bin kat yavaş. Bu yüzden sık okunan veriyi bellekte tutmak en etkili hızlanmalardan biridir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir sayfa açılırken bir servise sırayla 20 istek atılıyor. Ne önerirsin?"**
+
+"Veri merkezi içinde bir gidiş dönüş yarım milisaniye civarındadır, ama 20 tanesi art arda olunca ve her birine servisin kendi işi eklenince sayfa onlarca milisaniye kaybeder. İsteklerin birbirine bağımlı olup olmadığına bakarım: bağımsızsa paralel atarım, aynı türden verilerse tek bir toplu istekte birleştiririm. Sık değişmeyen veriyi de cache'lerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kullanıcıların yarısı Avrupa'da, yarısı Amerika'da. Tek bir bölgede çalışan sistemin gecikmesini nasıl değerlendirirsin?"**
+
+"Kıtalar arası bir gidiş dönüş 100 milisaniyeyi aşabilir ve bunu sunucu gücüyle azaltamam. Bir sayfa açılırken birkaç gidiş dönüş gerekiyorsa uzak kıtadaki kullanıcı bunu katlanarak hisseder. Önce statik içeriği CDN ile kullanıcıya yaklaştırırım. Okumaların çoğu için ikinci bölgede okuma replikaları düşünürüm. Yazmaların da yakında olması gerekiyorsa çok bölgeli yazma gelir, ama bu tutarlılık açısından ciddi bir takastır; o yüzden önce gerçekten gerekip gerekmediğini ölçerim."
+</Mulakat>
+
+<Gezinti ders="gecikme-sayilari" />

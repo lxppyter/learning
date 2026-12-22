@@ -1,0 +1,195 @@
+export const metadata = {
+  title: "1.6 Erişilebilirlik, güvenilirlik ve tek hata noktası",
+  description: "Erişilebilirlik ile güvenilirliğin farkı, dokuzların yıllık kesinti karşılığı, seri ve paralel parçaların erişilebilirliği, tek hata noktası ve yedekliliğin gizli bağımlılıkları.",
+};
+
+<Baslik
+  ders="erisilebilirlik-ve-spof"
+  lead="Her sistem bir gün bozulur. Soru bozulup bozulmayacağı değil, ne sıklıkta ve ne kadar süreyle bozulacağıdır. Bu ders bir sistemin ne kadar ayakta olduğunu ölçmeyi, parçaları birleştirince bu ölçünün nasıl değiştiğini ve bütün sistemi tek başına durdurabilecek parçaları bulmayı anlatıyor."
+/>
+
+<Senaryo>
+Bir cumartesi sabahı Fincan'ın veritabanı sunucusunun diski bozuldu. Uygulama sunucuları çalışıyordu, dağıtıcı çalışıyordu, CDN çalışıyordu. Ama her istek bir noktada veritabanına uğradığı için uygulama dört saat boyunca hiçbir şey gösteremedi.
+
+Pazartesi toplantısında Ayşe bir soru sordu: "Üç uygulama sunucumuz var, biri çökse diğerleri devam etsin diye. Peki veritabanının neden yedeği yok?"
+
+Cevap basitti: kimse bütün sistemi tek başına durdurabilecek parçaların listesini çıkarmamıştı.
+</Senaryo>
+
+## İki ayrı soru
+
+**Erişilebilirlik** (availability): sistem, zamanın ne kadarında istekleri karşılıyor? Bir yılın %99,9'unda çalışan bir sistemin erişilebilirliği %99,9'dur.
+
+**Güvenilirlik** (reliability): sistem, doğru işi doğru yapıyor mu? Bir hata olduğunda bile yanlış sonuç vermeden, veriyi kaybetmeden çalışmayı sürdürüyor mu?
+
+İkisi farklıdır. Ayakta olan ama siparişleri yanlış hesaplayan bir sistem erişilebilirdir, güvenilir değildir. Kısa bir süre kapanan ama hiçbir veriyi kaybetmeyen bir sistem ise güvenilirdir, ama o süre boyunca erişilebilir değildir.
+
+## Dokuzlar
+
+Erişilebilirlik genellikle **dokuzlarla** söylenir: "üç dokuz" %99,9, "dört dokuz" %99,99 demektir. Her yeni dokuz, izin verilen kesintiyi on kat azaltır.
+
+| Erişilebilirlik | Yılda en fazla kesinti | Ayda (30 gün) en fazla kesinti |
+|---|---|---|
+| %99 (iki dokuz) | 3,65 gün | 7,2 saat |
+| %99,9 (üç dokuz) | 8,76 saat | 43,2 dakika |
+| %99,99 (dört dokuz) | 52,6 dakika | 4,3 dakika |
+| %99,999 (beş dokuz) | 5,3 dakika | 26 saniye |
+
+Beş dokuz, yılda beş dakikadan az kesinti demektir. Bu süre, bir insanın gece uyanıp bilgisayarını açması için bile yetmez. O düzeyde bir sistem, sorunları insan müdahalesi olmadan kendi kendine aşabilmelidir.
+
+<NedenOnemli>
+Daha çok dokuz her zaman daha iyi değildir. Her dokuz, maliyeti ve karmaşıklığı ciddi biçimde artırır. Bir kahvecinin sipariş sitesi için üç dokuz yeterlidir; bir ödeme sistemi için dört ya da beş dokuz gerekebilir. Doğru hedef, kesintinin işe maliyetiyle belirlenir.
+</NedenOnemli>
+
+## Parçalar birleşince
+
+Bir sistem tek bir parçadan oluşmaz. Parçaların erişilebilirliği birleşince bütünün erişilebilirliği nasıl değişir? İki temel durum var.
+
+### Seri: hepsi çalışmalı
+
+Bir istek sırayla birkaç parçadan geçiyorsa, isteğin başarılı olması için **hepsinin** çalışması gerekir.
+
+<Diyagram
+  baslik="Seri bağlı parçalar"
+  ipucu="biri durursa hepsi durur"
+  kutular={[
+    { id: "lb", ad: "Dağıtıcı", alt: "%99,9", tur: "sunucu", x: 0, y: 0 },
+    { id: "app", ad: "Uygulama", alt: "%99,9", tur: "sunucu", x: 1, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "%99,9", tur: "veri", x: 2, y: 0 },
+  ]}
+  oklar={[
+    { den: "lb", e: "app" },
+    { den: "app", e: "db" },
+  ]}
+/>
+
+<Hesap title="Üç parça seri bağlıysa">
+1. Bütünün erişilebilirliği, parçaların erişilebilirliklerinin **çarpımıdır**.
+2. 0,999 × 0,999 × 0,999 ≈ **0,997**, yani **%99,7**.
+3. Yılda kesinti: 8.760 saat × 0,003 ≈ **26 saat**. Tek bir parçanın kesintisinin (8,76 saat) yaklaşık üç katı.
+</Hesap>
+
+Seri bağlanan her parça bütünün erişilebilirliğini **düşürür**. Bir isteğin yolunda ne kadar çok parça varsa, sistem o kadar sık durur.
+
+### Paralel: biri çalışsa yeter
+
+Aynı işi yapan iki parça yan yana duruyorsa ve biri yetiyorsa, sistemin durması için **ikisinin birden** bozulması gerekir.
+
+<Diyagram
+  baslik="Paralel bağlı parçalar"
+  ipucu="biri durursa diğeri devam eder"
+  kutular={[
+    { id: "lb", ad: "Dağıtıcı", tur: "sunucu", x: 0, y: 0.5 },
+    { id: "a", ad: "Uygulama A", alt: "%99,9", tur: "sunucu", x: 2, y: 0 },
+    { id: "b", ad: "Uygulama B", alt: "%99,9", tur: "sunucu", x: 2, y: 1 },
+  ]}
+  oklar={[
+    { den: "lb", e: "a" },
+    { den: "lb", e: "b" },
+  ]}
+/>
+
+<Hesap title="İki parça paralel bağlıysa">
+1. Bir parçanın bozuk olma olasılığı: 1 − 0,999 = **0,001**.
+2. İkisinin birden bozuk olma olasılığı: 0,001 × 0,001 = **0,000001**.
+3. Bütünün erişilebilirliği: 1 − 0,000001 = **%99,9999**. Üç dokuzdan altı dokuza.
+</Hesap>
+
+Bu hesap, iki parçanın birbirinden **bağımsız** bozulduğunu varsayar. Gerçekte bu varsayım çoğu zaman tutmaz; aşağıdaki tuzağa bak.
+
+## Tek hata noktası
+
+**Tek hata noktası** (single point of failure, SPOF), bozulduğunda bütün sistemi durduran parçadır. Fincan'ın veritabanı tam olarak buydu: uygulama sunucuları paralel çalışıyordu, ama hepsi seri olarak tek bir veritabanına bağlıydı.
+
+<Diyagram
+  baslik="Fincan'ın cumartesi sabahı"
+  ipucu="tek hata noktası"
+  kutular={[
+    { id: "lb", ad: "Dağıtıcı", tur: "sunucu", x: 0, y: 1 },
+    { id: "s1", ad: "Uygulama 1", tur: "sunucu", x: 1, y: 0 },
+    { id: "s2", ad: "Uygulama 2", tur: "sunucu", x: 1, y: 1 },
+    { id: "s3", ad: "Uygulama 3", tur: "sunucu", x: 1, y: 2 },
+    { id: "db", ad: "Veritabanı", alt: "tek kopya", tur: "veri", x: 2, y: 1 },
+  ]}
+  oklar={[
+    { den: "lb", e: "s1" },
+    { den: "lb", e: "s2" },
+    { den: "lb", e: "s3" },
+    { den: "s1", e: "db" },
+    { den: "s2", e: "db" },
+    { den: "s3", e: "db" },
+  ]}
+  vurgu={["db", "lb"]}
+  aciklama="Vurgulanan iki kutu da tek hata noktası: dağıtıcı ve veritabanı. Üç uygulama sunucusu, bu ikisinden biri durunca hiçbir işe yaramaz."
+/>
+
+Tek hata noktalarını bulmak için her kutunun üzerine parmağını koyup sorarsın: "Bu şimdi dursa ne olur?" Cevap "her şey durur" ise o kutu bir tek hata noktasıdır.
+
+Çare **yedekliliktir** (redundancy): o parçanın ikinci bir kopyasını hazır tutmak. Veritabanı için bu, verinin sürekli kopyalandığı ikinci bir sunucu ve birincisi çökünce ona geçmek demektir ([4.3 Replikasyon](/veri-katmani/replikasyon/)). Dağıtıcı için de iki dağıtıcı ve aralarında otomatik geçiş gerekir ([3.2 Load balancer](/buyume/load-balancer/)). Bir parçadan ötekine bu geçişe **failover** denir.
+
+<Takas title="Yedek nasıl beklesin?">
+| | Aktif-pasif | Aktif-aktif |
+|---|---|---|
+| Nasıl çalışır | Biri işi yapar, öteki hazır bekler; birincisi çökünce devralır | İkisi birden iş yapar, yükü paylaşır |
+| Kazanırsın | Kurması ve anlaması daha kolay; veri tutarlılığı daha basit | Kaynakların hepsi kullanılır; geçiş için bekleme yoktur |
+| Kaybedersin | Yedek boşta bekler; geçiş birkaç saniye ya da dakika sürebilir | İki kopyanın aynı veriyi değiştirmesi tutarlılık sorunları doğurur |
+| Sık kullanım | Veritabanının birincil ve yedeği | Durumsuz uygulama sunucuları |
+</Takas>
+
+<Tuzak>
+Yedeklerin gizli bir ortak noktası olması. İki veritabanı sunucusu aynı rafta, aynı elektrik hattında ya da aynı veri merkezindeyse, o raf ya da hat bozulunca ikisi birden durur. İki sunucuya aynı anda hatalı bir yapılandırma ya da hatalı bir sürüm gönderilirse ikisi birden çöker.
+
+Paralel hesabındaki "altı dokuz" yalnızca bozulmalar gerçekten bağımsızsa geçerlidir. Gerçekte en büyük kesintilerin çoğu, yedeklerin hepsini aynı anda vuran ortak bir sebepten çıkar. En sık sebeplerden biri de insanların yaptığı değişikliklerdir.
+</Tuzak>
+
+<Derin title="SLI, SLO ve SLA">
+Büyük ekipler erişilebilirliği üç kavramla konuşur.
+
+**SLI** (service level indicator) ölçtüğün sayıdır: örneğin başarılı isteklerin oranı ya da p99 gecikme.
+
+**SLO** (service level objective) o sayı için koyduğun hedeftir: "Başarılı isteklerin oranı 30 günde %99,9'un altına düşmesin."
+
+**SLA** (service level agreement) bir müşteriye verilen, sözleşmeye bağlı sözdür. Tutulmazsa genellikle para iadesi gibi bir yaptırımı vardır. Bu yüzden SLA, iç hedef olan SLO'dan biraz daha gevşek tutulur.
+
+Bu kavramlara 9. aşamada geri döneceğiz: SLI, SLO ve SLA'ya [9.2](/ileri-seviye/sli-slo-sla/)'de, "hata bütçesi" fikrine [9.1](/ileri-seviye/error-budget/)'de.
+</Derin>
+
+<KendiniSina soru="Bir istek sırayla dört servisten geçiyor ve her birinin erişilebilirliği %99,9. İsteğin başarılı olma oranı kabaca nedir?">
+0,999⁴ ≈ 0,996, yani yaklaşık **%99,6**. Yılda yaklaşık 35 saat kesinti eder. Her yeni seri parça bütünün erişilebilirliğini biraz daha düşürür.
+</KendiniSina>
+
+<KendiniSina soru="Erişilebilirliği %99 olan iki sunucuyu paralel çalıştırıyorsun. Bozulmalar bağımsızsa bütünün erişilebilirliği nedir? Neden gerçekte bu kadar yüksek olmayabilir?">
+1 − 0,01 × 0,01 = 0,9999, yani **%99,99**. Ama iki sunucu aynı elektriğe, aynı ağ anahtarına ya da aynı yapılandırmaya bağlıysa birlikte bozulabilirler. O zaman bozulmalar bağımsız değildir ve gerçek erişilebilirlik bunun altında kalır.
+</KendiniSina>
+
+<KendiniSina soru="Ayakta olan ama siparişlerin bir kısmını sessizce kaybeden bir sistem için hangisi sorunludur: erişilebilirlik mi, güvenilirlik mi?">
+**Güvenilirlik.** Sistem istekleri karşılıyor, yani erişilebilir. Ama doğru işi yapmıyor ve veri kaybediyor. Bu tür sorunlar erişilebilirlik grafiklerinde görünmediği için çoğu zaman daha geç fark edilir ve daha pahalıya patlar.
+</KendiniSina>
+
+<Ozet>
+- **Erişilebilirlik:** sistem zamanın ne kadarında ayakta. **Güvenilirlik:** sistem doğru işi doğru yapıyor mu.
+- Her yeni dokuz izin verilen kesintiyi on kat azaltır; doğru hedef kesintinin işe maliyetine göre seçilir.
+- **Seri** parçalar erişilebilirliği düşürür (çarpım); **paralel** parçalar yükseltir (bozulma olasılıklarının çarpımı).
+- **Tek hata noktası** bütün sistemi tek başına durdurabilen parçadır; çaresi yedeklilik ve failover'dır.
+- Yedeklerin ortak bir bağımlılığı varsa paralel hesabı tutmaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Tek hata noktası nedir? Nasıl giderilir?"**
+
+"Bozulduğunda bütün sistemi durduran parçadır, örneğin tek bir veritabanı sunucusu. Tasarımdaki her parça için 'bu dursa ne olur?' diye sorarak bulunur. Giderilmesi için o parçanın yedeğini tutarım: veritabanı için sürekli güncellenen ikinci bir sunucu ve otomatik geçiş, uygulama sunucuları için bir dağıtıcının arkasında birden çok sunucu."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Üç dokuz ile dört dokuz arasındaki fark nedir? Hangisini hedeflersin?"**
+
+"Üç dokuz yılda yaklaşık 8,8 saat, dört dokuz yaklaşık 53 dakika kesintiye izin verir. Dört dokuz, insanın müdahale etmesine fırsat kalmadan otomatik failover, birden çok bölge ve çok dikkatli bir sürüm süreci gerektirir; maliyeti belirgin biçimde yüksektir. Hangisini hedefleyeceğimi kesintinin işe maliyetine bakarak seçerim. Ayrıca isteğin yolundaki seri parçaların her birinin hedeften daha yüksek erişilebilirliğe sahip olması gerektiğini unutmam."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Sistemin her parçası yedekli ama yine de büyük bir kesinti yaşadınız. Ne olmuş olabilir?"**
+
+"En olası sebep, yedeklerin bağımsız olmamasıdır. İki kopya aynı veri merkezinde, aynı ağ donanımında ya da aynı bağımlılığa, örneğin aynı DNS ya da aynı kimlik servisine bağlı olabilir. Çok sık görülen bir başka sebep de bütün kopyalara aynı anda gönderilen hatalı bir yapılandırma ya da sürümdür. Bunları önlemek için kopyaları farklı hata alanlarına yayarım, değişiklikleri önce küçük bir bölüme gönderip izlerim ve geri almayı hızlı tutarım. Failover'ın kendisini de düzenli olarak denerim; hiç denenmemiş bir yedek, gerçek bir kesintide çoğu zaman çalışmaz."
+</Mulakat>
+
+<Gezinti ders="erisilebilirlik-ve-spof" />

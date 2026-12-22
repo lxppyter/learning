@@ -1,0 +1,233 @@
+export const metadata = {
+  title: "7.1 Bildirim sistemi",
+  description: "Mobil bildirim, SMS ve e-postayı tek bir sistemden göndermek: kanal başına kuyruklar, kullanıcı tercihleri ve sessiz saatler, öncelikler (doğrulama kodu kampanyanın arkasında beklememeli), dış sağlayıcıların sınırları ve kesintileri, tekrar gönderimi ve çift bildirimi önlemek.",
+};
+
+<Baslik
+  ders="bildirim-sistemi"
+  lead="Bir ürünün kullanıcıya ulaşan sesi bildirimlerdir: 'siparişin yolda', 'doğrulama kodun 482913', 'bu akşam iki latte bir fiyatına'. Her biri farklı bir kanaldan, farklı bir aciliyetle gider ve neredeyse hepsi senin kontrolünde olmayan dış sağlayıcılardan geçer. Bu ders, bunları kaybetmeden, geciktirmeden ve iki kez göndermeden ileten sistemi tasarlıyor."
+/>
+
+<Senaryo>
+Fincan'ın pazarlama ekibi bir cuma akşamı **8 milyon** kullanıcıya kampanya bildirimi gönderdi. Bildirimler, sipariş durumu ve SMS doğrulama kodlarıyla **aynı kuyruktan** geçiyordu.
+
+Kampanya kuyruğa girdikten sonra, o sırada kayıt olmaya çalışan kullanıcıların doğrulama kodları milyonlarca kampanya bildiriminin **arkasına** düştü. Kod 40 dakika sonra geldi; kodun süresi 5 dakikaydı. O akşam yeni kayıtların yarısı yarıda kaldı.
+
+Ertesi hafta başka bir sorun çıktı: SMS sağlayıcısı bir saatliğine cevap vermeyi bıraktı. İşçiler her mesajı defalarca yeniden denedi; sağlayıcı toparlandığında bazı kullanıcılar aynı "siparişin yolda" mesajını **altı kez** aldı.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Üç kanal: **mobil bildirim** (iOS ve Android'in bildirim servisleri üzerinden), **SMS** ve **e-posta**.
+- Diğer servisler bildirimi tek bir API ile ister: "kullanıcı 42'ye, `siparis_yolda` şablonuyla, şu verilerle".
+- Kullanıcı tercihleri: bir kullanıcı pazarlama bildirimlerini kapatabilir, sessiz saatler belirleyebilir.
+- Zamanlanmış gönderim: "yarın 09:00'da gönder". Bu tür işleri kaybetmeden ve tekrarlamadan çalıştıran zamanlayıcıyı [9.16](/ileri-seviye/is-zamanlayici/)'da tasarlıyoruz.
+- Gönderimin durumu izlenebilsin: gönderildi mi, ulaştı mı, açıldı mı?
+
+**Kapsam dışı:** uygulama içi bildirim kutusu, kampanya hedefleme arayüzü.
+
+**Fonksiyonel olmayan:**
+
+- **Öncelik:** doğrulama kodları ve sipariş bildirimleri saniyeler içinde gitmeli; pazarlama dakikalar sürebilir.
+- **Kaybolmamalı:** istenen bir bildirim, sağlayıcı kesintisinde bile sonunda gönderilmeli (en az bir kez, [5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+- **Çift göndermemeli:** aynı bildirim kullanıcıya iki kez ulaşmamalı (pratikte "çok nadiren").
+- **Dış sağlayıcılara dayanıklı:** bir sağlayıcının yavaşlaması ya da çökmesi diğer kanalları etkilememeli.
+
+## 2. Kabaca hesap
+
+<Hesap title="Günlük yük ve kampanya dalgası">
+1. Günlük: **10 milyon** mobil bildirim, **1 milyon** SMS, **5 milyon** e-posta. Ortalama saniyede ~190 toplam; bu küçük bir yük.
+2. Asıl yük dalgalardadır: 8 milyonluk bir kampanya **10 dakikada** gönderilmek isteniyor: 8.000.000 / 600 ≈ saniyede **13.300** bildirim. Günlük ortalamanın 70 katı.
+3. Mobil bildirim servisleri birden çok cihaza tek istekte gönderime izin verir; örneğin 500'lük paketlerle 13.300 / 500 ≈ saniyede **27** istek.
+4. SMS pahalıdır ve sağlayıcılar saniyede gönderim sınırı koyar; örneğin saniyede **500**. 1 milyon günlük SMS bu sınırın çok altında; ama bir SMS kampanyası bu sınırla dakikalar değil **saatler** sürer.
+5. Kayıt: her bildirim için durum kaydı ~500 bayt; günde 16 milyon × 500 bayt = **8 GB/gün**. 90 gün saklanırsa ~720 GB.
+6. Sonuç: işlem yükü küçük ama **çok dalgalı**; darboğaz kendi sunucularımız değil, **dış sağlayıcıların sınırları**.
+</Hesap>
+
+## 3. API
+
+```
+POST /bildirimler
+{
+  "kullanici_id": 42,
+  "sablon": "siparis_yolda",
+  "veri": { "kahveci": "Moda Kahve Evi", "dakika": 12 },
+  "kanallar": ["mobil", "sms"],
+  "oncelik": "yuksek",
+  "tekrar_anahtari": "siparis-918273-yolda",
+  "gonderim_zamani": null
+}
+→ 202 { bildirim_id }
+```
+
+İki alan önemli:
+
+- **202 Accepted:** API bildirimi **göndermez**, kabul eder ve kuyruğa koyar ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)). Çağıran servis, SMS sağlayıcısının yavaşlığını beklemez.
+- **`tekrar_anahtari`:** sipariş servisi aynı isteği iki kez gönderirse (kendi yeniden denemesi yüzünden), ikincisi tanınır ve yok sayılır ([2.8](/ag-ve-api/api-tasarimi/)).
+
+## 4. Veri modeli
+
+```
+kullanici_tercihleri   kullanici_id, kanal, tur (islem/pazarlama), acik_mi,
+                       sessiz_baslangic, sessiz_bitis, saat_dilimi
+cihazlar               kullanici_id, cihaz_jetonu, platform, son_gorulme
+sablonlar              sablon_adi, kanal, dil, baslik, govde
+bildirimler            bildirim_id, kullanici_id, kanal, sablon, durum,
+                       tekrar_anahtari (benzersiz), olusturma, gonderim, teslim
+```
+
+**Cihaz jetonu**, mobil bildirim servisinin bir uygulama kurulumunu tanıdığı adrestir. Kullanıcının birden çok cihazı olabilir; uygulama silinince jeton geçersiz olur ve servis bunu bildirince kayıt temizlenmelidir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Kanal başına kuyruklar"
+  ipucu="bir kanalın sorunu diğerine geçmez"
+  kutular={[
+    { id: "kaynak", ad: "Diğer servisler", alt: "sipariş, kimlik...", tur: "sunucu", x: 0, y: 1 },
+    { id: "bs", ad: "Bildirim servisi", alt: "tercih, şablon, tekrar", tur: "sunucu", x: 1, y: 1 },
+    { id: "tercih", ad: "Tercihler, cihazlar", tur: "veri", x: 1, y: 2.3 },
+    { id: "km", ad: "Mobil kuyruğu", tur: "kuyruk", x: 2, y: 0 },
+    { id: "ks", ad: "SMS kuyruğu", tur: "kuyruk", x: 2, y: 1 },
+    { id: "ke", ad: "E-posta kuyruğu", tur: "kuyruk", x: 2, y: 2 },
+    { id: "dis", ad: "Dış sağlayıcılar", alt: "işçiler gönderir", tur: "dis", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "kaynak", e: "bs" },
+    { den: "bs", e: "tercih", kesikli: true },
+    { den: "bs", e: "km" },
+    { den: "bs", e: "ks" },
+    { den: "bs", e: "ke" },
+    { den: "km", e: "dis" },
+    { den: "ks", e: "dis" },
+    { den: "ke", e: "dis" },
+  ]}
+  vurgu={["ks"]}
+  aciklama="Bildirim servisi isteği doğrular, kullanıcının tercihlerine ve sessiz saatlerine bakar, şablonu doldurur ve her kanal için ayrı bir kuyruğa koyar. Her kuyruğun kendi işçileri kendi sağlayıcısına gönderir; SMS sağlayıcısı çökse bile mobil bildirimler ve e-postalar akmaya devam eder."
+/>
+
+Bir bildirimin yolculuğu:
+
+1. Sipariş servisi `POST /bildirimler` çağırır. Bildirim servisi tekrar anahtarını kontrol eder, kaydı `beklemede` olarak yazar ve 202 döner.
+2. Kullanıcının tercihlerine bakılır: SMS'i kapalıysa o kanal atlanır; sessiz saatteyse ve bildirim acil değilse sessiz saat bitimine zamanlanır.
+3. Şablon kullanıcının diline göre doldurulur; mobil kanal için kullanıcının bütün cihaz jetonları alınır.
+4. Kanal ve önceliğe göre doğru kuyruğa konur.
+5. İşçi kuyruktan alır, sağlayıcıya gönderir, sonucu kayda yazar ve ancak ondan sonra mesajı kuyruktan siler.
+
+## 6. Derinleşme
+
+### Öncelik: doğrulama kodu kampanyanın arkasında beklememeli
+
+Senaryodaki asıl hata tek kuyruktu. Her kanal için **en az iki** kuyruk tutulur: **işlem** bildirimleri (doğrulama kodu, sipariş durumu, ödeme) ve **toplu** bildirimler (kampanya, haber bülteni). İşlem kuyruklarının **ayrı işçileri** vardır; toplu kuyrukta milyonlarca mesaj birikse bile işlem kuyruğu boş ve hızlıdır. Bu, [5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)'deki bölmelere ayırmanın (bulkhead) bildirimlere uygulanmasıdır.
+
+Sağlayıcının sınırı da paylaşılır: SMS sağlayıcısı saniyede 500 kabul ediyorsa, örneğin 300'ü işlem, 200'ü toplu gönderime ayrılır; işlem kuyruğu boşken toplu taraf boş kapasiteyi kullanabilir.
+
+### Kampanya: 8 milyonu tek bir istekte değil
+
+Bir kampanyayı tek bir API çağrısıyla 8 milyon ayrı kuyruk mesajına çevirmek, bildirim servisini dakikalarca meşgul eder. Bunun yerine kampanya bir **iş** olarak kaydedilir; bir dağıtıcı kullanıcı listesini **1.000'lik dilimlere** böler ve her dilimi ayrı bir mesaj olarak toplu kuyruğa koyar. İşçiler dilimleri paralel işler ve mobil bildirimleri sağlayıcının izin verdiği paketlerle gönderir. Kampanya istenen süreye yayılır: 10 dakikada bitirmek için gerekli hız hesaplanır ve dağıtıcı bu hızla dilim üretir (sabit hızlı çıkış, [6.4](/tasarim-yontemi/rate-limiter/)'teki leaky bucket).
+
+### Sağlayıcı yavaşlar ya da çökerse
+
+- İşçiler sağlayıcı çağrılarına **zaman aşımı**, artan beklemeli ve rastgele **yeniden deneme** ve bir **circuit breaker** koyar ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)). Sağlayıcı çöktüğünde mesajlar kuyrukta bekler; kaybolmaz.
+- SMS gibi kritik kanallarda **ikinci bir sağlayıcı** tutulur. Birincinin kesici açıkken işlem SMS'leri ikinciye yönlendirilir.
+- Defalarca başarısız olan mesajlar ölü mesaj kuyruğuna ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)) ayrılır ve incelenir.
+- Doğrulama kodu gibi **süresi olan** bildirimler, süreleri geçtikten sonra gönderilmez: 40 dakika gecikmiş bir kod, kullanıcıyı yalnızca şaşırtır. Mesaja bir son geçerlilik zamanı konur; işçi süresi geçmiş mesajı atlar.
+
+### Altı kez aynı mesaj: çift gönderimi önlemek
+
+Senaryodaki tekrar, en az bir kez teslimin doğal sonucudur: işçi sağlayıcıya göndermiş, sağlayıcı mesajı almış ama cevabı zaman aşımına uğramış; işçi başarısız sanıp yeniden göndermiş.
+
+Katman katman önlem:
+
+1. **İstek tarafında:** `tekrar_anahtari` benzersizdir; aynı isteğin ikinci kopyası kayıt aşamasında reddedilir.
+2. **İşçi tarafında:** göndermeden önce kayda bakılır; durum zaten `gonderildi` ise tekrar gönderilmez.
+3. **Sağlayıcı tarafında:** pek çok sağlayıcı kendi tekrar anahtarını kabul eder; işçi her gönderimde **bildirim kimliğini** anahtar olarak verir. Zaman aşımından sonraki yeniden deneme, sağlayıcıda aynı mesaj olarak tanınır.
+
+Üçüncü adım olmadan "tam bir kez" garanti edilemez: işçi sağlayıcının mesajı alıp almadığını bilemez. Sağlayıcı anahtar desteklemiyorsa, belirsiz durumlar için çift göndermek ile hiç göndermemek arasında bilinçli bir seçim yapılır: doğrulama kodu için çift göndermek, pazarlama için hiç göndermemek daha az zararlıdır.
+
+<Hesap title="Kampanya ne kadar sürer, kaç işçi gerekir?">
+1. Mobil kampanya: 8 milyon cihaz, 500'lük paketler: **16.000** sağlayıcı isteği. Her istek ~**200 ms**.
+2. Bir işçi aynı anda 10 isteği paralel yürütüyorsa saniyede 10 / 0,2 = **50** istek, yani saniyede 25.000 bildirim gönderir.
+3. Tek işçi kampanyayı 16.000 / 50 = **320 saniyede** (~5 dakika) bitirir; hedef 10 dakikaydı. Hata payı ve yeniden denemeler için 3-4 işçi yeterli.
+4. Aynı kampanya SMS ile gönderilseydi: 8 milyon / saniyede 200 (toplu payı) = 40.000 saniye ≈ **11 saat**. SMS kampanyaları bu yüzden küçük hedef kitlelere ya da günlere yayılır; ayrıca 8 milyon SMS'in faturası ayrı bir onay gerektirir.
+</Hesap>
+
+### Ulaştı mı, açıldı mı?
+
+Sağlayıcılar teslim durumlarını sonradan, bir **webhook** ile bildirir ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)): "bu SMS teslim edildi", "bu jeton artık geçersiz". Bu çağrılar bir uç noktaya gelir, kuyruğa yazılır ve kayıtlar güncellenir. Geçersiz jetonlar cihaz tablosundan silinir; aksi halde her kampanyada ölü cihazlara boşuna gönderim yapılır.
+
+## 7. Darboğazlar ve takaslar
+
+- **Tek hata noktası:** bildirim servisi durumsuzdur ve çok kopyalıdır; kuyruklar kalıcı ve replikalıdır. Tercih veritabanı okunamazsa işlem bildirimleri **varsayılan tercihlerle** gönderilir (doğrulama kodu her zaman gider), pazarlama bildirimleri bekletilir.
+- **Kullanıcıyı boğmak:** kullanıcı başına kanal ve tür bazında sınırlar konur: günde en fazla 3 pazarlama bildirimi gibi ([6.4](/tasarim-yontemi/rate-limiter/)). Kötü bir kod döngüsü bir kullanıcıya yüz bildirim göndermesin.
+- **Kötüye kullanım:** SMS gönderen uç noktalar maliyet saldırılarına açıktır ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)); numara ve IP başına sıkı sınırlar ve ülke bazlı izinler gerekir.
+- **Yaptığımız takaslar:** gönderimi asenkron yaparak çağıran servisleri sağlayıcıların yavaşlığından kurtardık, karşılığında "gönderildi mi?" sorusu sonradan cevaplanır oldu. En az bir kez teslimi seçtik; çift gönderimi tekrar anahtarlarıyla azalttık ama sıfırlayamadık.
+
+<Takas title="Kanalların farkları">
+| | Mobil bildirim | SMS | E-posta |
+|---|---|---|---|
+| Maliyet | Neredeyse sıfır | Mesaj başına para | Çok düşük |
+| Hız | Saniyeler | Saniyeler | Saniyeler ile dakikalar |
+| Ulaşma | Uygulama kurulu ve izin verilmiş olmalı | Her telefon | Spam klasörüne düşebilir |
+| Sağlayıcı sınırı | Yüksek, paketli gönderim | Düşük, saniyede yüzler | Orta, alan adı itibarına bağlı |
+| Uygun içerik | Anlık durumlar, kampanyalar | Doğrulama kodu, kritik uyarı | Makbuz, özet, uzun içerik |
+</Takas>
+
+<Zihin title="postanenin ayrı gişeleri">
+Eski bir postanede tek bir kuyruk olsaydı, bir şirketin binlerce el ilanını göndermek için gelen çalışanı, arkasındaki acil bir telgrafı saatlerce bekletirdi. Bu yüzden postanelerde ayrı gişeler vardır: telgraf, taahhütlü mektup, toplu gönderi. Toplu gönderi gişesinde kuyruk ne kadar uzun olursa olsun, telgraf gişesi boştur.
+
+Her gişe kendi taşıyıcısıyla çalışır; kargo şirketi grevdeyse telgraflar yine gider. Taahhütlü mektubun bir alındı numarası vardır; görevli emin olamadığı bir mektubu yeniden göndermeden önce o numarayla "bu zaten gitti mi?" diye sorar. Ve "bayram tebriki" damgalı bir kart bayramdan sonra elinize geçecekse, postane onu hiç göndermez.
+</Zihin>
+
+<Tuzak>
+**Bütün bildirimleri tek kuyruktan geçirmek.** Bir kampanya ya da bir kanalın sağlayıcı kesintisi, kritik bildirimleri saatlerce bekletir. Kanalları ve öncelikleri ayır.
+
+**Bildirimi istek yolunda senkron göndermek.** Sipariş servisi SMS sağlayıcısının cevabını beklerse, sağlayıcının her yavaşlaması siparişleri yavaşlatır. Kabul et, kuyruğa koy, 202 dön.
+
+**Süresi geçmiş bildirimleri göndermek.** Geç gelen bir doğrulama kodu ya da bitmiş bir kampanyanın "son 10 dakika!" bildirimi, kullanıcıyı yalnızca rahatsız eder. Mesajlara son geçerlilik zamanı koy.
+
+**Geçersiz cihaz jetonlarını temizlememek.** Uygulamayı silen kullanıcıların jetonlarına gönderim yapmaya devam etmek, her kampanyayı yavaşlatır ve sağlayıcının gözünde itibarını düşürür.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcı sessiz saatlerini 23:00-08:00 olarak ayarlamış. Saat 02:00'de siparişiyle ilgili bir ödeme hatası bildirimi ve bir kampanya bildirimi oluştu. Ne yaparsın?">
+Önce kullanıcının saat dilimine göre gerçekten sessiz saatte olduğunu kontrol ederim. Kampanya bildirimini sessiz saatin bitimine, 08:00'e zamanlarım; o sırada kampanya bitmişse hiç göndermem. Ödeme hatası bir işlem bildirimidir ve kullanıcının bir işlemini doğrudan etkiler; ürün kuralına göre ya hemen ama sessiz (sesli uyarısız) gönderirim ya da e-posta gibi rahatsız etmeyen bir kanaldan iletirim. Bu kural önceden tanımlı olmalı; sessiz saat her bildirim türü için aynı anlama gelmez.
+</KendiniSina>
+
+<KendiniSina soru="SMS sağlayıcısı 30 dakika çöktü ve ikinci sağlayıcı yok. Sağlayıcı geri geldiğinde ne olur, nasıl yönetirsin?">
+Kuyrukta 30 dakikalık SMS birikmiştir. Sağlayıcı açılınca işçiler hepsini bir anda göndermeye çalışırsa sağlayıcının sınırına takılır ya da onu yeniden çökertir; bu yüzden gönderimi sağlayıcının sınırı içinde, işlem SMS'lerine öncelik vererek yaparım. Süresi geçmiş doğrulama kodlarını göndermeden atarım; bu kullanıcılar zaten yeni kod istemiştir. Circuit breaker'ın yarı açık durumunda önce birkaç deneme mesajıyla sağlayıcının gerçekten toparlandığını doğrularım. Sonra ikinci bir SMS sağlayıcısı eklemeyi öneririm.
+</KendiniSina>
+
+<KendiniSina soru="Neden bildirim API'si 200 yerine 202 dönüyor ve bu çağıran servis için ne anlama geliyor?">
+202, isteğin kabul edildiğini ama işin henüz yapılmadığını söyler. Bildirim servisi isteği doğrulayıp kuyruğa koyar ve hemen döner; asıl gönderim daha sonra, işçiler tarafından yapılır. Çağıran servis bu yüzden sağlayıcıların yavaşlığından etkilenmez, ama gönderimin başarılı olduğunu bu cevaptan bilemez. Durumu bildirim kimliğiyle sorgulayabilir ya da teslim olaylarını dinleyebilir. Yeniden deneme yapacaksa aynı tekrar anahtarını kullanmalıdır ki ikinci istek yeni bir bildirim yaratmasın.
+</KendiniSina>
+
+<Ozet>
+- Bildirim servisi isteği **kabul edip kuyruğa koyar** (202); gönderim işçilerle, asenkron yapılır.
+- **Kanal başına** ve **öncelik başına** ayrı kuyruklar ve işçiler: kampanya, doğrulama kodunu bekletmez; bir sağlayıcının kesintisi diğer kanalları etkilemez.
+- Darboğaz kendi sunucularımız değil, **sağlayıcıların sınırlarıdır**; kampanyalar dilimlere bölünüp bu sınırlara göre yayılır.
+- Sağlayıcılara zaman aşımı, yeniden deneme, circuit breaker; kritik kanallarda **ikinci sağlayıcı**.
+- Çift gönderim katman katman önlenir: istekte tekrar anahtarı, işçide durum kontrolü, sağlayıcıda tekrar anahtarı.
+- Kullanıcı tercihleri, sessiz saatler, kullanıcı başına sınırlar ve süresi geçmiş mesajların atlanması kullanıcıyı korur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir bildirim sisteminde neden kuyruk kullanırız?"**
+
+"Bildirimler dış sağlayıcılar üzerinden gider ve onlar yavaşlayabilir ya da çökebilir. Gönderimi kuyruğa koyarsak, bildirimi isteyen servis beklemez; işçiler mesajları kendi hızlarında gönderir, sağlayıcı çökerse mesajlar kuyrukta bekler ve kaybolmaz. Ayrıca kampanyalardaki ani yük kuyrukta emilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kampanya bildirimlerinin doğrulama kodlarını geciktirmesini nasıl önlersin?"**
+
+"İşlem bildirimleri ile toplu bildirimleri ayrı kuyruklara ve ayrı işçilere koyarım; toplu kuyrukta ne kadar mesaj birikirse biriksin işlem kuyruğu hızlı kalır. Sağlayıcının saniyelik sınırını da ikisi arasında paylaştırır, işlem tarafına bir pay ayırırım. Kampanyaları dağıtıcı bir işle dilimlere böler ve istenen süreye yayılacak sabit bir hızla gönderirim. Doğrulama kodlarına son geçerlilik zamanı koyar, süresi geçenleri göndermem."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bildirim sisteminde 'tam bir kez' gönderim mümkün mü? Nasıl yaklaşırsın?"**
+
+"Dış bir sağlayıcıya yapılan çağrı zaman aşımına uğradığında mesajın ulaşıp ulaşmadığını bilemem; bu yüzden kendi başıma tam bir kez garanti edemem. Mümkün olan en iyisini katmanlarla yaparım: çağıran servislerden tekrar anahtarı alır, kayıt aşamasında benzersizlikle tekrarları reddederim; işçi göndermeden önce durumu kontrol eder ve durumu atomik olarak günceller; sağlayıcı destekliyorsa her gönderimde bildirim kimliğini tekrar anahtarı olarak veririm, böylece belirsiz durumlardaki yeniden denemeler sağlayıcıda tekilleşir. Desteklemeyen sağlayıcılar için bildirim türüne göre bilinçli bir seçim yaparım: kritik ve süreli bildirimlerde çift göndermeyi, pazarlamada hiç göndermemeyi tercih ederim. Çift gönderim oranını teslim webhook'larından ölçer ve izlerim."
+</Mulakat>
+
+<Gezinti ders="bildirim-sistemi" />

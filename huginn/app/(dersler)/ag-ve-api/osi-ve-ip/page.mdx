@@ -1,0 +1,192 @@
+export const metadata = {
+  title: "2.1 OSI modeli ve IP adresleri",
+  description: "Bir isteğin katman katman nasıl paketlendiği, OSI ve TCP/IP modelleri, IPv4 ve IPv6 adresleri, özel adresler ve NAT, CIDR gösterimi, DHCP ve ARP, portlar.",
+};
+
+<Baslik
+  ders="osi-ve-ip"
+  lead="Telefonda bir fotoğrafa dokunmakla o fotoğrafın ekrana gelmesi arasında, veri birçok elden geçer. Bu ders o yolculuğu katmanlara ayırıyor ve yolun her noktasında kullanılan adresi, yani IP adresini anlatıyor."
+/>
+
+<Senaryo>
+İzmir'deki bir kullanıcı Fincan'ı açıp bir kahvecinin fotoğrafına dokundu. Fotoğraf İstanbul'daki bir veri merkezinde duruyor.
+
+Arada kullanıcının evindeki modem, internet sağlayıcısının binaları, şehirler arası fiber hatlar ve veri merkezinin ağ cihazları var. Bu cihazların hiçbiri Fincan'ın ne olduğunu bilmiyor. Fotoğraf nedir, kahveci nedir, kullanıcı nedir, hiçbirinden haberleri yok.
+
+Peki bu kadar habersiz cihaz, doğru veriyi doğru yere nasıl taşıyor?
+</Senaryo>
+
+## Katmanlar
+
+Ağ iletişimi, her biri tek bir işi yapan **katmanlara** bölünür. Her katman yalnızca kendi işini bilir ve bir alttaki katmanın hizmetini kullanır. Fincan uygulaması kabloyu düşünmez; kablo da Fincan'ı.
+
+Bu bölüşümü anlatmanın en bilinen yolu yedi katmanlı **OSI modelidir**:
+
+| Katman | Adı | Ne yapar | Örnek |
+|---|---|---|---|
+| 7 | Uygulama | Uygulamanın konuştuğu dil | HTTP, DNS |
+| 6 | Sunum | Verinin biçimi, sıkıştırma, şifreleme | TLS, UTF-8 |
+| 5 | Oturum | Bir konuşmayı başlatıp sürdürmek | |
+| 4 | Taşıma | Veriyi doğru programa, sağlam ya da hızlı ulaştırmak | TCP, UDP, portlar |
+| 3 | Ağ | Paketi bir ağdan ötekine doğru adrese yönlendirmek | IP, yönlendiriciler |
+| 2 | Veri bağlantısı | Aynı yerel ağdaki iki cihaz arasında iletim | Ethernet, Wi-Fi |
+| 1 | Fiziksel | Bitleri sinyale çevirmek | kablo, fiber, radyo dalgası |
+
+Gerçek internet bu yedi katmanı tam olarak bu biçimde kullanmaz. Günlük hayatta kullanılan **TCP/IP modeli** 5, 6 ve 7. katmanları tek bir "uygulama" katmanında birleştirir. OSI modeli yine de ortak bir dil olarak kullanılır: biri "4. katman load balancer" dediğinde TCP düzeyinde çalışan bir dağıtıcıdan, "7. katman" dediğinde HTTP'yi anlayan bir dağıtıcıdan söz ediyordur ([3.2 Load balancer](/buyume/load-balancer/)).
+
+<Zihin title="koli içinde zarf içinde mektup">
+Bir mektup yazıp zarfa koyuyorsun, zarfın üstüne alıcının adını yazıyorsun. Kargo şirketi o zarfı bir koliye koyup koliye şehir ve semt yazıyor. Kamyon şoförü yalnızca koliye bakıyor: "İstanbul, Kadıköy". İçindeki zarfı da mektubu da hiç görmüyor.
+
+Ağ da böyle çalışır. Uygulama mesajını yazar; taşıma katmanı onu bir zarfa koyup hangi programa gideceğini yazar (port); ağ katmanı bir koliye koyup hangi bilgisayara gideceğini yazar (IP adresi). Yoldaki yönlendiriciler yalnızca koliye bakar. Karşı tarafta her katman kendi ambalajını açar ve içini bir üsttekine verir. Buna **kapsülleme** (encapsulation) denir.
+</Zihin>
+
+<Diyagram
+  baslik="Fotoğrafın yolu"
+  ipucu="her durak yalnızca IP adresine bakar"
+  kutular={[
+    { id: "tel", ad: "Telefon", alt: "İzmir", tur: "istemci", x: 0, y: 0 },
+    { id: "modem", ad: "Ev modemi", alt: "NAT", tur: "dis", x: 1, y: 0 },
+    { id: "isp", ad: "İnternet sağlayıcı", alt: "yönlendiriciler", tur: "dis", x: 2, y: 0 },
+    { id: "dc", ad: "Veri merkezi", alt: "İstanbul", tur: "dis", x: 2, y: 1.3 },
+    { id: "sunucu", ad: "Fincan sunucusu", tur: "sunucu", x: 3, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "tel", e: "modem", etiket: "Wi-Fi" },
+    { den: "modem", e: "isp", etiket: "fiber" },
+    { den: "isp", e: "dc", etiket: "IP paketleri" },
+    { den: "dc", e: "sunucu" },
+  ]}
+  aciklama="Yoldaki cihazlar paketin içindeki HTTP isteğini okumaz. Her biri yalnızca hedef IP adresine bakar ve paketi bir sonraki durağa gönderir."
+/>
+
+## IP adresleri
+
+**IP adresi**, ağdaki bir cihazın adresidir. Paketin üstüne yazılan "kime" ve "kimden" bilgisi budur.
+
+**IPv4** adresleri 32 bittir ve noktalarla ayrılmış dört sayı olarak yazılır: `185.12.64.7`. Her sayı bir bayttır, yani 0 ile 255 arasındadır. 32 bit en fazla 2³² ≈ **4,3 milyar** farklı adres eder. Dünyadaki cihaz sayısı çoktan bunu geçti.
+
+**IPv6** bu sorunu çözmek için geliştirildi. Adresler 128 bittir ve onaltılık gruplar halinde yazılır: `2001:db8:85a3::8a2e:370:7334`. 2¹²⁸ adres, pratikte hiç tükenmeyecek kadar çoktur. IPv6 yaygınlaşıyor, ama internetin büyük kısmı hâlâ iki sürümü birlikte kullanıyor.
+
+### Özel adresler ve NAT
+
+IPv4 adresleri yetmediği için bazı aralıklar **özel** (private) kullanıma ayrıldı. Bu adresler internette yönlendirilmez; yalnızca bir evin, bir ofisin ya da bir veri merkezinin içinde kullanılır:
+
+| Aralık | Kabaca büyüklük |
+|---|---|
+| `10.0.0.0` – `10.255.255.255` | 16,7 milyon adres |
+| `172.16.0.0` – `172.31.255.255` | 1 milyon adres |
+| `192.168.0.0` – `192.168.255.255` | 65 bin adres |
+
+Evindeki telefon, bilgisayar ve televizyon büyük olasılıkla `192.168.x.x` biçiminde özel adresler kullanıyor. İnternete çıkarken modem hepsinin yerine **tek bir genel adres** kullanır ve hangi cevabın hangi cihaza ait olduğunu bir tabloda tutar. Buna **NAT** (network address translation) denir.
+
+Veri merkezlerinde de durum aynıdır: Fincan'ın veritabanı yalnızca özel bir adrese sahiptir ve internetten doğrudan ulaşılamaz. Dışarıya yalnızca önündeki dağıtıcı açıktır. Bu, en basit ve en etkili güvenlik önlemlerinden biridir.
+
+### CIDR: bir adres aralığını yazmak
+
+Bir ağdaki adres aralığı **CIDR** gösterimiyle yazılır: `10.0.1.0/24`. Eğik çizgiden sonraki sayı, adresin kaç bitinin **ağı** gösterdiğini söyler. Kalan bitler o ağdaki cihazlar içindir.
+
+<Hesap title="Bir ağda kaç adres var?">
+1. IPv4 adresi 32 bit. `/24`te 24 bit ağa ayrılmış, **8 bit** cihazlara kalıyor.
+2. 2⁸ = **256** adres. İlki ağın kendisi, sonuncusu yayın adresi olduğu için kullanılabilir olanlar **254**.
+3. `/16`: 32 − 16 = 16 bit kalır, 2¹⁶ = **65.536** adres.
+4. `/32`: hiç bit kalmaz, **tek bir adres**.
+</Hesap>
+
+Bulut sağlayıcılarında bir ağ kurarken ilk sorulan şey budur: "Bu ağa hangi CIDR aralığını vereyim?" Küçük seçersen ileride adres biter; iki ağı birbirine bağlamak istersen de aralıkların çakışmaması gerekir.
+
+## Adres nereden gelir, komşu nasıl bulunur?
+
+Şimdiye kadar her cihazın bir IP adresi olduğunu kabul ettik. Peki telefonun kafeye girip Wi-Fi'ye bağlandığında adresini kimden alıyor? Ve aynı ağdaki iki cihaz birbirini nasıl buluyor? Bu iki soruyu iki küçük protokol cevaplar.
+
+### DHCP: adresi kiralamak
+
+Telefon ağa ilk bağlandığında bir adresi yoktur. Ağa bir çağrı yayar: "Burada adres dağıtan biri var mı?" Ağdaki **DHCP sunucusu** (evde bu genellikle modemin kendisidir) cevap verir ve telefona dört bilgi verir:
+
+1. Kullanacağı **IP adresi**: `192.168.1.37`.
+2. Ağın aralığı: `/24`.
+3. Ağın dışına çıkmak için paketleri kime vereceği, yani **ağ geçidi** (gateway): `192.168.1.1`.
+4. Alan adlarını kime soracağı, yani **DNS sunucusu** ([2.2](/ag-ve-api/dns/)).
+
+Adres sonsuza kadar verilmez, **kiralanır**: örneğin 24 saatliğine. Telefon ağda kaldıkça kirayı yeniler; ağdan çıkarsa adres bir süre sonra başkasına verilir. Adreslerin elle dağıtılması gerekmez ve boşa çıkan adresler geri döner.
+
+Bulutta da aynısı olur: yeni bir sunucu açtığında ona özel bir IP adresini sen vermezsin, bulut sağlayıcının DHCP'si verir. Bir sunucunun adresinin hep aynı kalması gerekiyorsa (örneğin veritabanının) bu adres ayrıca **sabitlenir**.
+
+### ARP: aynı ağdaki komşuyu bulmak
+
+IP adresi bir paketin *nereye* gideceğini söyler. Ama aynı ağın içinde, kablo ya da Wi-Fi üzerinde paket asıl olarak cihazın ağ kartına gönderilir. Her ağ kartının fabrikadan gelen bir donanım adresi vardır: **MAC adresi** (`3c:22:fb:9a:10:4e` gibi).
+
+Telefon `192.168.1.1`e bir paket göndermek istediğinde önce bu IP adresinin hangi MAC adresine ait olduğunu bilmelidir. Ağa sorar: "`192.168.1.1` kimde?" O adrese sahip cihaz cevap verir: "Bende, MAC adresim şu." Bu soru cevaba **ARP** (address resolution protocol) denir. Cevap bir süre hafızada tutulur, her pakette yeniden sorulmaz.
+
+<Zihin title="kafede kiralık masa">
+DHCP, kafenin girişindeki görevlidir: "Sana 37 numaralı masayı verdim, kasa şurada, bir şey sormak istersen şu garsona sor." Masa senin değildir; kalktığında başkasına verilir.
+
+ARP ise salonda yüksek sesle sormaktır: "37 numaralı masada kim oturuyor?" Oturan kişi el kaldırır, sen de ona doğrudan yürürsün.
+</Zihin>
+
+Bu ikisi neden bir sistem tasarımcısını ilgilendirsin? Çünkü bir sunucu çöktüğünde yerine yedeğinin geçmesi çoğu zaman bu katmanda olur. Yedek sunucu, çöken sunucunun IP adresini üstlenir ve ağa "bu adres artık bende" diye bir ARP duyurusu yapar. Ağdaki cihazlar hafızalarını günceller ve paketler kesintisiz yedeğe akmaya başlar. Bu yöntemi [8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)'te failover konusunda yeniden göreceğiz.
+
+## Portlar
+
+IP adresi paketi doğru **bilgisayara** getirir. Ama o bilgisayarda aynı anda bir web sunucusu, bir veritabanı ve bir uzak bağlantı servisi çalışıyor olabilir. Paketin hangi **programa** gideceğini **port** numarası söyler.
+
+Port, 0 ile 65.535 arasında bir sayıdır. Bazı numaralar geleneksel olarak belli hizmetlere ayrılmıştır:
+
+| Port | Hizmet |
+|---|---|
+| 22 | SSH, uzak bağlantı |
+| 53 | DNS |
+| 80 | HTTP |
+| 443 | HTTPS |
+| 5432 | PostgreSQL |
+
+Bir bağlantı dört bilgiyle tanımlanır: kaynak IP, kaynak port, hedef IP, hedef port. Telefonun Fincan'a açtığı her bağlantı, telefonun tarafında farklı bir geçici port kullanır; böylece aynı sunucuyla aynı anda birçok bağlantı karışmadan sürer.
+
+<Tuzak>
+"Site açılmıyor" sorununa en üst katmandan başlamak. Uygulamanın kodunu incelemeden önce aşağıdan yukarı sormak çoğu zaman daha hızlıdır: Sunucu ağa bağlı mı? IP adresine ulaşılabiliyor mu? Doğru port açık mı? Ancak bunlar yerindeyse sorun uygulamadadır.
+</Tuzak>
+
+<KendiniSina soru="Bir yönlendirici, içinden geçen paketin bir HTTP isteği mi yoksa bir veritabanı sorgusu mu olduğunu bilmek zorunda mı?">
+Hayır. Yönlendirici 3. katmanda çalışır ve yalnızca paketin hedef IP adresine bakar. Paketin içindeki taşıma ve uygulama katmanı bilgileri onu ilgilendirmez. Katmanların ayrılmasının amacı da budur: her cihaz yalnızca kendi katmanını bilir.
+</KendiniSina>
+
+<KendiniSina soru="Fincan'ın arka uç sunucuları için 10.0.0.0/22 aralığı ayrıldı. Bu aralıkta kaç adres var?">
+32 − 22 = 10 bit cihazlara kalır. 2¹⁰ = **1.024** adres.
+</KendiniSina>
+
+<KendiniSina soru="Bir sunucu yeniden başlatıldıktan sonra uygulama sunucuları veritabanına bağlanamıyor. Ağda bir sorun yok, veritabanı da çalışıyor. Ne olmuş olabilir?">
+Veritabanının adresi sabitlenmemişti. Yeniden başlayınca DHCP ona yeni bir IP adresi verdi, uygulamalar ise hâlâ eski adrese bağlanmaya çalışıyor. Çözüm, veritabanının adresini sabitlemek ya da uygulamaların veritabanına IP yerine bir adla, örneğin bir iç DNS kaydıyla bağlanmasıdır; adres değişince yalnızca kayıt güncellenir.
+</KendiniSina>
+
+<KendiniSina soru="Veritabanı sunucusuna neden yalnızca özel bir IP adresi verilir?">
+Çünkü özel adresler internette yönlendirilmez; dışarıdan biri veritabanına doğrudan bağlanmayı deneyemez. Veritabanına yalnızca aynı özel ağdaki uygulama sunucuları ulaşır. Saldırı yüzeyi küçülür ve bir yapılandırma hatası veritabanını internete açmaz.
+</KendiniSina>
+
+<Ozet>
+- Ağ iletişimi katmanlara bölünür; her katman yalnızca kendi işini bilir. OSI modelinde 7, günlük kullanılan TCP/IP modelinde 4 katman vardır.
+- Her katman veriyi bir ambalaja sarar (**kapsülleme**); yoldaki cihazlar yalnızca kendi katmanlarının ambalajına bakar.
+- **IPv4** 32 bit, yaklaşık 4,3 milyar adres; **IPv6** 128 bit.
+- **Özel adresler** internette yönlendirilmez; **NAT** birçok cihazın tek bir genel adresle internete çıkmasını sağlar.
+- **CIDR:** `/24` 256 adres, `/16` 65.536 adres.
+- **DHCP** bir cihaza ağa girdiğinde adresini, ağ geçidini ve DNS sunucusunu kiralar; **ARP** aynı ağda bir IP adresinin hangi ağ kartına (MAC adresine) ait olduğunu bulur.
+- IP adresi bilgisayarı, **port** o bilgisayardaki programı bulur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"IP adresi ile port arasındaki fark nedir?"**
+
+"IP adresi ağdaki bir cihazı tanımlar, port ise o cihazda çalışan programı. Paket önce IP adresine göre doğru bilgisayara gider, sonra port numarasına göre doğru programa teslim edilir. Örneğin aynı sunucuda web sunucusu 443, PostgreSQL 5432 numaralı portu dinleyebilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"4. katman ve 7. katman load balancer arasındaki fark nedir?"**
+
+"4. katman load balancer TCP ya da UDP düzeyinde çalışır; yalnızca IP adreslerine ve portlara bakar, isteğin içeriğini okumaz. Bu yüzden hızlıdır ve her protokolle çalışır. 7. katman load balancer HTTP'yi anlar; adrese, başlıklara ya da çerezlere bakarak isteği farklı sunuculara gönderebilir, ama bunun için bağlantıyı açıp içeriği okuması gerekir, bu da daha fazla iş demektir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bulutta yeni bir ortam için ağ planı yapıyorsun. Adres aralıklarını seçerken nelere dikkat edersin?"**
+
+"Önce büyümeyi düşünürüm: aralığı küçük seçersem ileride adres biter ve ağı yeniden kurmak çok zahmetlidir. Sonra çakışmaları: bu ağı ileride ofis ağına, başka bir bölgeye ya da başka bir hesaba bağlayacaksam aralıkların çakışmaması gerekir. Ağı herkese açık ve özel alt ağlara bölerim; veritabanı gibi parçaları yalnızca özel alt ağa koyarım. Son olarak her bölge ya da ortam için önceden bir aralık ayıran bir plan yazarım, böylece ekipler birbirinin aralığına girmez."
+</Mulakat>
+
+<Gezinti ders="osi-ve-ip" />

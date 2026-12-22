@@ -1,0 +1,240 @@
+export const metadata = {
+  title: "9.13 Ortak belge düzenleme",
+  description: "Birçok kişinin aynı belgeyi aynı anda düzenleyebildiği bir editör tasarlamak: neden son yazan kazanır işe yaramaz, işlemleri göndermek, operational transformation (OT) ile eşzamanlı işlemleri dönüştürmek, CRDT ile sırasız birleştirme, belge başına tek bir oturum sunucusu, WebSocket, imleçler ve varlık bilgisi, işlem günlüğü ve anlık görüntüler, çevrimdışı düzenleme ve sürüm geçmişi.",
+};
+
+<Baslik
+  ders="ortak-belge"
+  lead="İki kişi aynı belgeyi aynı anda düzenlediğinde, ikisinin de yazdıkları kaybolmamalı, ikisi de birkaç milisaniye içinde diğerinin yazdığını görmeli ve sonunda iki ekranda da harfi harfine aynı belge olmalı. Bu, bir veritabanı satırını güncellemekten çok farklı bir problemdir: değişiklikler çok küçük, çok sık ve birbirinin konumunu sürekli kaydırır. Bu ders, bu problemi çözen iki temel yaklaşımı ve etraflarındaki sistemi anlatıyor."
+/>
+
+<Senaryo>
+Fincan kahvecilere ortak bir menü düzenleyici sundu: bir kahvecinin sahibi ve iki çalışanı menüyü aynı anda düzenleyebiliyordu. İlk sürüm, her birkaç saniyede bir belgenin tamamını sunucuya kaydediyordu ve son kaydeden kazanıyordu.
+
+Sahip açıklamaya "taze kavrulmuş" ekledi, aynı sırada çalışan bir fiyatı düzeltti. Sahibin kaydı önce, çalışanın kaydı sonra geldi; çalışanın ekranındaki belgede "taze kavrulmuş" yoktu ve sahibin eklemesi kayboldu ([8.11](/dagitik-sistemler/optimistic-concurrency/)). İyimser kilitle "belge değişti, yeniden yükleyin" uyarısı denendi; ama üç kişi aynı anda yazarken bu uyarı her birkaç saniyede bir çıkıyordu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Birden çok kullanıcı aynı belgeyi **aynı anda** düzenleyebilir.
+- Her kullanıcı diğerlerinin değişikliklerini **gerçek zamanlı** görür; diğerlerinin **imleçlerini** ve seçimlerini görür.
+- Hiçbir kullanıcının yazdığı **kaybolmaz**; sonunda herkes aynı belgeyi görür.
+- **Sürüm geçmişi:** belgenin geçmişteki hallerine bakmak ve geri dönmek.
+- Kısa süreli **çevrimdışı** düzenleme ve yeniden bağlanınca birleştirme.
+
+**Fonksiyonel olmayan:**
+
+- Kendi yazdığını görme gecikmesi **sıfır** (yerel olarak hemen uygulanır).
+- Diğerlerinin değişikliklerini görme gecikmesi **100-200 ms**.
+- Belge başına birkaç kişiden **yüzlerce** eşzamanlı düzenleyiciye kadar.
+- Belge verisi kaybolmamalı.
+
+**Kapsam dışı:** zengin biçimlendirmenin ayrıntıları, yorumlar, izinlerin ayrıntılı tasarımı.
+
+## 2. Kabaca hesap
+
+<Hesap title="İşlemler, bağlantılar ve depolama">
+1. **10 milyon** belge düzenleniyor; aynı anda açık **1 milyon** belge, belge başına ortalama **2** düzenleyici: **2 milyon** WebSocket bağlantısı.
+2. Yazan bir kullanıcı saniyede ~**5** işlem (tuş vuruşu) üretir; düzenleyicilerin %20'si aynı anda yazıyorsa saniyede 2 × 10⁶ × 0,2 × 5 = **2 milyon** işlem.
+3. Her işlem diğer düzenleyicilere iletilir; belge başına 2 düzenleyiciyle çıkış da ~2 milyon mesaj/s.
+4. İşlem başına ~**100 bayt** (tür, konum, karakter, sürüm, kullanıcı): saniyede 200 MB işlem günlüğü, günde ~**17 TB**. Günlük sonsuza kadar tutulmaz; düzenli anlık görüntüler alınır ve eski işlemler sıkıştırılır.
+5. Bir sunucu 50.000 bağlantı ve onların işlemlerini taşıyabiliyorsa: **40+** oturum sunucusu.
+</Hesap>
+
+## 3. API
+
+```
+WebSocket /belgeler/{id}/oturum
+  → istemci:  { tur: "islem", taban_surum: 812, islemler: [ekle(14, "taze ")] }
+  ← sunucu:   { tur: "onay", surum: 813 }
+  ← sunucu:   { tur: "islem", surum: 814, kullanici: "u2", islemler: [...] }
+  ↔           { tur: "imlec", kullanici: "u2", konum: 37 }
+
+GET /belgeler/{id}?surum=700        → o sürümdeki belge
+GET /belgeler/{id}/gecmis            → sürüm listesi
+```
+
+İstemci belgenin tamamını değil, **işlemleri** gönderir: "14. konuma 'taze ' ekle", "52. konumdan 3 karakter sil". İşlem, istemcinin hangi sürümü temel aldığını (`taban_surum`) taşır.
+
+## 4. Veri modeli
+
+```
+belgeler:       belge_id → { baslik, sahip, son_surum, son_goruntu_surumu }
+islem_gunlugu:  (belge_id, surum) → { kullanici, islemler, zaman }
+goruntuler:     (belge_id, surum) → belgenin o sürümdeki tam içeriği
+```
+
+Belgenin güncel hali = son anlık görüntü + ondan sonraki işlemler. Her N işlemde (örneğin 1.000) yeni bir anlık görüntü alınır; bir belgeyi açmak, son görüntüyü yükleyip en fazla 1.000 işlemi uygulamaktır ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Belge başına tek oturum sunucusu"
+  ipucu="sıra bir yerde belirlenir"
+  kutular={[
+    { id: "a", ad: "Kullanıcı A", alt: "yerel kopya", tur: "istemci", x: 0, y: 0.3 },
+    { id: "b", ad: "Kullanıcı B", alt: "yerel kopya", tur: "istemci", x: 0, y: 1.9 },
+    { id: "otr", ad: "Oturum sunucusu", alt: "belge 4812 burada", tur: "sunucu", x: 1.5, y: 1.1 },
+    { id: "log", ad: "İşlem günlüğü", alt: "kalıcı, sıralı", tur: "veri", x: 3, y: 0.3 },
+    { id: "gor", ad: "Anlık görüntüler", alt: "her 1.000 işlem", tur: "veri", x: 3, y: 1.9 },
+  ]}
+  oklar={[
+    { den: "a", e: "otr", etiket: "işlem", cift: true },
+    { den: "b", e: "otr", etiket: "işlem", cift: true },
+    { den: "otr", e: "log", etiket: "ekle" },
+    { den: "log", e: "gor", kesikli: true },
+  ]}
+  vurgu={["otr"]}
+  aciklama="Her belge için tek bir oturum sunucusu vardır; o belgenin bütün düzenleyicileri ona bağlanır. Sunucu gelen işlemleri sıraya koyar, gerekiyorsa dönüştürür, kalıcı işlem günlüğüne ekler ve diğer düzenleyicilere iletir. Arka planda günlükten düzenli anlık görüntüler üretilir."
+/>
+
+**Belge başına bir oturum sunucusu:** bir belgenin bütün düzenleyicileri **aynı** sunucuya bağlanır. Belge kimliğinden sunucuya eşleme tutarlı hash ya da bir koordinasyon servisi ile yapılır ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)). Böylece işlemlerin **sırası** tek bir yerde, kilitsiz ve hızlıca belirlenir. Sunucu durumu bellektedir; her işlem önce kalıcı günlüğe yazılır, sonra onaylanır ve yayınlanır.
+
+**Bağlantı:** WebSocket, iki yönlü ve düşük gecikmeli mesajlaşma için ([2.7](/ag-ve-api/gercek-zamanli-iletisim/)). Bağlantı koparsa istemci yeniden bağlanır ve "son gördüğüm sürüm 812" der; sunucu ondan sonraki işlemleri gönderir.
+
+## 6. Derinleşme
+
+### Asıl problem: konumlar kayar
+
+Belge "kahve" olsun. Aynı anda:
+
+- A, 0. konuma "taze " ekler: A'nın ekranı "taze kahve".
+- B, 1. konumdaki "a"yı siler: B'nin ekranı "khve".
+
+İşlemler birbirine iletilir ve **olduğu gibi** uygulanırsa:
+
+- A'nın ekranında: "taze kahve" üzerinde "1. konumu sil" → "tze kahve". **Yanlış**: B "a"yı silmek istemişti ama A'nın eklemesi konumları kaydırdı.
+- B'nin ekranında: "khve" üzerinde "0. konuma 'taze ' ekle" → "taze khve".
+
+İki ekran farklı ve biri yanlış. Çözüm, eşzamanlı işlemleri birbirine göre **dönüştürmek** ya da konumları kaymayan bir şekilde ifade etmektir.
+
+### Operational transformation (OT)
+
+OT'de bir işlem, kendisiyle eşzamanlı başka bir işlem önce uygulandıysa ona göre **dönüştürülür**:
+
+- B'nin "1. konumu sil" işlemi, A'nın "0. konuma 5 karakter ekle" işleminden sonra uygulanacaksa: silinecek konum 5 kayar → "**6.** konumu sil".
+- A'nın "0. konuma ekle" işlemi B'nin silmesinden sonra uygulanacaksa: ekleme konumu silmeden önce olduğu için değişmez.
+
+Sonuç iki ekranda da "taze khve" olur: ikisinin de niyeti korunmuştur.
+
+Merkezi sunucu ile OT pratikte şöyle işler:
+
+1. İstemci işlemi **hemen yerel olarak** uygular (kullanıcı beklemez) ve sunucuya `taban_surum` ile gönderir.
+2. Sunucu, istemcinin taban sürümünden bu yana kabul edilmiş işlemleri bilir; gelen işlemi onlara göre dönüştürür, yeni bir sürüm numarası verir, günlüğe yazar ve herkese yayınlar.
+3. İstemci, kendi gönderdiği ama henüz onaylanmamış işlemleri, sunucudan gelen işlemlere göre dönüştürür.
+
+Merkezi sunucu sırayı belirlediği için dönüştürme kuralları görece basittir. Zorluk, zengin metin, tablolar ve listeler gibi her işlem türü çifti için doğru dönüştürme kurallarını yazmaktır.
+
+### CRDT
+
+**CRDT** (conflict-free replicated data type) farklı bir yol izler: konumları sayılarla değil, **değişmeyen kimliklerle** ifade eder. Her karaktere eklendiği anda benzersiz bir kimlik verilir (örneğin `(kullanici, sayac)`) ve karakterler kimliklerine göre sıralanır:
+
+- "A'nın 7. karakterinden sonra 'x' ekle" işlemi, başka biri araya ne eklerse eklesin hep aynı yeri anlatır.
+- Silme, karakteri kaldırmaz; **mezar taşı** olarak işaretler; çünkü başka bir işlem hâlâ ona referans veriyor olabilir.
+
+İşlemler **herhangi bir sırayla** ve **birden fazla kez** uygulansa bile bütün kopyalar aynı sonuca ulaşır ([8.2](/dagitik-sistemler/tutarlilik-modelleri/)). Bu, merkezi bir sunucu gerektirmez: çevrimdışı düzenleme ve eşler arası senkron için çok uygundur.
+
+Bedeli **bellek ve boyuttur**: her karakter bir kimlik ve meta veri taşır, silinen karakterler mezar taşı olarak kalır. Bir belgenin iç yapısı, görünen metnin birkaç katı olabilir; mezar taşlarının temizlenmesi, bütün kopyaların onları gördüğünden emin olmayı gerektirir.
+
+<Hesap title="CRDT'nin bellek bedeli">
+1. 50 sayfalık bir belge: ~**150.000** karakter, UTF-8 ile ~**150 KB**.
+2. Karakter başına kimlik ve konum bilgisi: ~**16-32 bayt** (sıkıştırılmamış): **2,4-4,8 MB**.
+3. Belgenin ömrü boyunca **500.000** karakter yazılmış ve 350.000'i silinmişse, mezar taşlarıyla ~**8-16 MB**.
+4. Modern uygulamalar ardışık karakterleri tek bir blokta birleştirerek (aynı kullanıcının art arda yazdığı karakterler) bunu metin boyutunun birkaç katına indirir; ama ek yük sıfıra inmez.
+5. OT'de istemci yalnızca düz metni ve onaylanmamış birkaç işlemi tutar: ~**150 KB**.
+</Hesap>
+
+### İmleçler ve varlık
+
+Diğer kullanıcıların imleçleri ve seçimleri **geçici** bilgilerdir: kalıcı günlüğe yazılmaz, kaybolursa sorun olmaz. Oturum sunucusu bunları yalnızca yayınlar ve saniyede birkaç güncellemeyle sınırlar. İmleç konumları da belgenin değişiklikleriyle birlikte dönüştürülmelidir; yoksa başkasının yazması imleci yanlış yere kaydırır.
+
+### Oturum sunucusunun arızası
+
+Oturum sunucusu çökerse, belge başka bir sunucuya atanır. Yeni sunucu son anlık görüntüyü ve ondan sonraki işlemleri günlükten yükler; istemciler yeniden bağlanır ve onaylanmamış işlemlerini yeniden gönderir. İşlemler benzersiz kimlik taşıdığı için, çökmeden hemen önce günlüğe yazılmış ama onaylanamamış bir işlem iki kez uygulanmaz ([5.3](/asenkron-ve-mimari/teslim-garantileri/)). Yeni sunucunun "tek sahip" olduğundan emin olmak için atama bir kira ve sahiplik numarası ile yapılır ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+
+### Çevrimdışı düzenleme
+
+Kullanıcı bir saat çevrimdışı yazdıysa, yeniden bağlandığında yüzlerce işlemi, bu sürede diğerlerinin yaptığı yüzlerce işlemle birleştirmek gerekir. OT'de bu, uzun bir işlem zincirini dönüştürmektir ve hatalara açıktır. CRDT'de işlemler doğrudan birleştirilir. Bu yüzden çevrimdışı ağırlıklı uygulamalar CRDT'ye, sürekli çevrimiçi ve merkezi sunuculu uygulamalar OT'ye yönelir.
+
+Her iki yöntem de **niyet** çakışmalarını çözmez: iki kişi aynı cümleyi farklı şekilde yeniden yazdıysa sonuç iki yazımın birleşimi olabilir; anlamca tuhaf ama hiçbir şey kaybolmamıştır. Kullanıcıların bunu görüp düzeltebilmesi için değişiklikler kullanıcı rengiyle işaretlenir.
+
+### Sürüm geçmişi
+
+İşlem günlüğü ve anlık görüntüler sayesinde belgenin her sürümü yeniden kurulabilir. Kullanıcıya her tuş vuruşu değil, anlamlı noktalar gösterilir: birkaç dakikalık sessizliklerle ayrılan düzenleme oturumları, adlandırılmış sürümler. Eski bir sürüme geri dönmek, geçmişi silmek değil, **yeni bir sürüm** olarak eski içeriği yazmaktır.
+
+## 7. Darboğazlar ve takaslar
+
+- **Popüler belgeler:** yüzlerce eşzamanlı düzenleyicisi ve binlerce izleyicisi olan bir belge tek bir oturum sunucusunu zorlar. Düzenleyiciler oturum sunucusuna, salt okuyan izleyiciler ise bir yayın katmanına bağlanır; imleç güncellemeleri seyreltilir.
+- **Günlük büyümesi:** eski işlemler anlık görüntülere sıkıştırılır; ayrıntılı geçmiş belirli bir süre sonra yalnızca adlandırılmış sürümlerle sınırlanır.
+- **OT ile CRDT:** OT sunucuya bağlıdır ama istemci tarafı hafiftir; CRDT sunucusuz ve çevrimdışı dostudur ama bellek ve karmaşıklık bedeli vardır.
+
+<Takas title="OT ve CRDT">
+| | Operational transformation | CRDT |
+|---|---|---|
+| Merkezi sunucu | Pratikte gerekir (sırayı belirler) | Gerekmez |
+| Çevrimdışı düzenleme | Uzun dönüştürme zincirleri, zor | Doğal |
+| İstemci belleği | Düz metin kadar | Kimlikler ve mezar taşlarıyla birkaç kat |
+| Doğruluk | Her işlem çifti için kurallar, hata riski | Matematiksel olarak garanti, uygulaması karmaşık |
+| Uygun yer | Sürekli çevrimiçi, sunuculu editörler | Çevrimdışı öncelikli uygulamalar, eşler arası senkron |
+</Takas>
+
+<Zihin title="ortak bir alışveriş listesi">
+Bir ailenin buzdolabındaki alışveriş listesini düşün. Anne listenin başına "süt" yazarken, baba üçüncü satırdaki "ekmek"i siliyor. Baba "üçüncü satırı sil" derse, annenin eklemesinden sonra üçüncü satır artık "yumurta"dır ve yanlış şey silinir (konumlar kayar).
+
+İki çözüm var. Birincisi, bir kişi (anne) bütün değişiklikleri sırayla alıp "baba üçüncü satırı silmek istedi ama ben başa bir satır ekledim, demek ki dördüncü satırı kastetti" diye düzeltir (OT). İkincisi, her maddenin yanına değişmeyen bir etiket yazılır: "ekmek (#7)"; baba "#7'yi sil" der ve kim nereye ne eklerse eklesin yanlış madde silinmez (CRDT). İkincisinde etiketler listeyi kalabalıklaştırır ve silinen maddelerin üzeri çizili olarak kalması gerekir.
+</Zihin>
+
+<Tuzak>
+**Belgenin tamamını kaydetmek ve son yazana kazandırmak.** Eşzamanlı düzenlemeler sessizce kaybolur. İşlemleri gönder ve birleştir.
+
+**Konum tabanlı işlemleri dönüştürmeden uygulamak.** Eşzamanlı eklemeler ve silmeler konumları kaydırır; kopyalar farklılaşır ve yanlış karakterler silinir.
+
+**Aynı belgenin düzenleyicilerini farklı sunuculara dağıtmak.** Sıranın belirlenmesi dağıtık bir probleme dönüşür. OT kullanıyorsan belge başına tek bir oturum sunucusu kullan.
+
+**İmleçleri ve varlık bilgisini kalıcı günlüğe yazmak.** Günlüğü gereksiz yere şişirir. Geçici bilgiyi yalnızca yayınla.
+
+**CRDT'nin bellek bedelini hesaba katmamak.** Uzun ömürlü ve çok düzenlenmiş belgelerde iç yapı metnin çok üstüne çıkar. Blok birleştirme ve mezar taşı temizliği planla.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki 'taze kavrulmuş' eklemesi işlem tabanlı tasarımda neden kaybolmaz?">
+Çünkü istemciler belgenin tamamını değil, yalnızca yaptıkları değişiklikleri işlem olarak gönderir: sahip 'şu konuma taze kavrulmuş ekle', çalışan 'şu konumdaki fiyatı değiştir' gönderir. Oturum sunucusu iki işlemi sıraya koyar; ikincisi birinciden sonra uygulanacaksa konumunu birincinin eklemesine göre dönüştürür. İki işlem de uygulanır ve iki ekranda da aynı belge oluşur; hiçbir değişiklik diğerinin üzerine yazılmaz.
+</KendiniSina>
+
+<KendiniSina soru="Kendi yazdığın harfler neden sunucunun onayını beklemeden ekranda görünür?">
+İstemci işlemi hemen yerel kopyasına uygular ve sunucuya arka planda gönderir; kullanıcı ağ gecikmesini hiç hissetmez. Sunucudan başka kullanıcıların işlemleri geldiğinde, istemci henüz onaylanmamış kendi işlemlerini bunlara göre dönüştürür. Sunucu kendi işlemini kabul edip sıraya koyduğunda onay gelir. Bu iyimser yaklaşım, işlemlerin dönüştürülebilir ya da CRDT'de sırasız birleştirilebilir olması sayesinde güvenlidir.
+</KendiniSina>
+
+<KendiniSina soru="Uygulaman çoğunlukla uçakta ve tünelde, çevrimdışı kullanılıyor. OT mi CRDT mi seçersin?">
+CRDT seçerim. OT'de merkezi sunucu işlemlerin sırasını belirler; uzun süre çevrimdışı kalan bir istemcinin yüzlerce işlemini, bu sürede diğerlerinin yaptığı yüzlerce işlemle dönüştürmek karmaşık ve hatalara açıktır. CRDT'de işlemler değişmeyen kimliklerle ifade edildiği için herhangi bir sırayla ve tekrarlansa bile aynı sonuca ulaşır; çevrimdışı kopyalar yeniden bağlandığında doğrudan birleşir. Bedeli olan bellek ve boyut artışını blok birleştirme ve mezar taşı temizliğiyle yönetirim.
+</KendiniSina>
+
+<Ozet>
+- Ortak düzenlemede belgenin tamamı değil, küçük **işlemler** gönderilir; kullanıcının işlemi **yerel olarak hemen** uygulanır.
+- Eşzamanlı işlemler **konumları kaydırır**; ya dönüştürülür ya da değişmeyen kimliklerle ifade edilir.
+- **OT**: merkezi sunucu sırayı belirler ve işlemleri birbirine göre dönüştürür; istemci hafiftir.
+- **CRDT**: karakterler benzersiz kimlik taşır, silmeler mezar taşıdır; işlemler her sırayla birleşir, çevrimdışı dostudur ama bellek bedeli vardır.
+- **Belge başına tek oturum sunucusu**, WebSocket, kalıcı **işlem günlüğü** ve düzenli **anlık görüntüler**.
+- İmleçler ve varlık bilgisi **geçicidir**; sürüm geçmişi günlükten kurulur, geri dönmek yeni bir sürümdür.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Ortak bir belge editöründe neden belgenin tamamını kaydetmek yeterli değildir?"**
+
+"İki kişi aynı anda farklı yerleri düzenleyip belgenin tamamını kaydederse, sonra kaydeden kişinin belgesi öncekinin üzerine yazılır ve ilk kişinin değişiklikleri kaybolur. Bunun yerine her kullanıcı yaptığı küçük değişiklikleri, yani işlemleri gönderir; sunucu bu işlemleri sıraya koyup birleştirir ve diğer kullanıcılara iletir. Böylece herkesin değişikliği korunur ve sonunda herkes aynı belgeyi görür."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Operational transformation nasıl çalışır?"**
+
+"Eşzamanlı yapılan işlemler birbirinin konumlarını etkiler; örneğin biri belgenin başına metin eklerken diğeri ortadan bir karakter silerse, silme işleminin konumu eklenen metin kadar kayar. OT'de bir işlem, kendisinden önce uygulanmış eşzamanlı işlemlere göre dönüştürülür; silme konumu eklenen metnin uzunluğu kadar kaydırılır. Pratikte merkezi bir sunucu işlemlerin sırasını belirler: istemci işlemi yerel olarak uygular ve hangi sürümü temel aldığını belirterek gönderir, sunucu onu aradaki işlemlere göre dönüştürüp yeni bir sürüm olarak yayınlar, istemci de onaylanmamış işlemlerini sunucudan gelenlere göre dönüştürür."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Milyonlarca belge ve yüzlerce eşzamanlı düzenleyicisi olabilen belgeler için sistemi nasıl ölçeklersin?"**
+
+"Belgeleri oturum sunucularına tutarlı hash ya da bir koordinasyon servisi ile atarım; her belgenin tek bir sahibi olur ve sahiplik bir kira ve sahiplik numarasıyla korunur. Oturum sunucuları belge durumunu bellekte tutar, işlemleri önce kalıcı ve sıralı bir günlüğe yazar, sonra onaylayıp yayınlar; günlükten düzenli anlık görüntüler alarak belge açma süresini sınırlarım. Sunucu çökünce belge başka bir sunucuya geçer ve istemciler son sürümden itibaren yeniden eşitlenir; işlem kimlikleriyle tekrarları önlerim. Çok popüler belgelerde düzenleyicileri oturum sunucusunda tutar, salt okuyan izleyicileri ayrı bir yayın katmanına alır, imleç güncellemelerini seyreltirim. Çevrimdışı kullanım önemliyse CRDT'ye yönelir, bellek bedelini blok birleştirme ve mezar taşı temizliğiyle yönetirim. Gecikmeyi bölge bazında ölçer, belgenin oturum sunucusunu düzenleyicilerin çoğunun bulunduğu bölgeye yerleştiririm."
+</Mulakat>
+
+<Gezinti ders="ortak-belge" />

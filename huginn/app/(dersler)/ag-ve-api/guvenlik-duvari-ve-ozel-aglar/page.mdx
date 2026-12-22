@@ -1,0 +1,176 @@
+export const metadata = {
+  title: "2.9 Güvenlik duvarı, VPN ve özel ağlar",
+  description: "Bir sistemin hangi parçasına kimin ulaşabileceğini belirlemek: güvenlik duvarı kuralları, genel ve özel alt ağlar, güvenlik grupları, WAF, IDS ve IPS, VPN ve bastion sunucusu.",
+};
+
+<Baslik
+  ders="guvenlik-duvari-ve-ozel-aglar"
+  lead="Şimdiye kadar bir isteğin hedefine nasıl ulaştığını konuştuk. Bu ders tersini soruyor: istemediğimiz istekler hedefe nasıl ulaşamaz? Cevap, sistemin etrafına ve içine çizilen sınırlarda: güvenlik duvarları, özel ağlar ve içeri girmek için açılan kontrollü kapılar."
+/>
+
+<Senaryo>
+Fincan'ın ekibi bir cuma akşamı yeni bir veritabanı sunucusu kurdu. İşi çabuk bitirmek için sunucuya genel bir IP adresi verdiler ve PostgreSQL'in portu olan 5432'yi "her yerden" bağlantıya açtılar. "Pazartesi kapatırız" dediler.
+
+Sunucunun kayıtlarına cumartesi sabahı baktıklarında, gece boyunca dünyanın dört bir yanından **binlerce giriş denemesi** yapıldığını gördüler. Denemelerin hiçbiri bir insandan gelmiyordu. Sunucunun adresini kimseye söylememişlerdi.
+
+Aynı hafta iki istek daha geldi. Evden çalışan bir geliştirici veritabanına bağlanmak istiyordu. Ödeme sağlayıcısı da yalnızca belirli adreslerden gelen isteklere cevap veriyordu.
+</Senaryo>
+
+## Adresini kimse bilmese de bulunursun
+
+Cuma akşamı açılan port neden birkaç saat içinde bulundu? Çünkü internette bütün adresleri sırayla deneyen tarayıcı programlar sürekli çalışıyor. Belli bir sunucuyu aramıyorlar; her adresin her kapısını yokluyorlar.
+
+<Hesap title="Bütün interneti taramak ne kadar sürer?">
+1. [2.1](/ag-ve-api/osi-ve-ip/)'den: IPv4'te yaklaşık **4,3 milyar** adres var.
+2. Hızlı bir tarama programı tek bir makineden saniyede **10 milyon** paket gönderebiliyor.
+3. Tek bir portu, örneğin 5432'yi bütün adreslerde denemek: 4,3 × 10⁹ / 10⁷ = **430 saniye**, yani yaklaşık **7 dakika**.
+4. Sonuç: genel bir adreste açık bıraktığın her port, **dakikalar içinde** birileri tarafından bulunur. "Adresimi kimse bilmiyor" bir güvenlik önlemi değildir.
+</Hesap>
+
+## Güvenlik duvarı: kurallar listesi
+
+**Güvenlik duvarı** (firewall), bir ağa ya da bir sunucuya giren ve çıkan trafiğe bakıp her paket için "geçebilir mi?" sorusunu bir **kurallar listesine** göre cevaplayan bir yazılım ya da cihazdır. Kurallar çoğunlukla şu bilgilere bakar:
+
+- Paket **nereden** geliyor? (kaynak IP adresi ya da aralığı)
+- **Nereye** gidiyor? (hedef port)
+- Hangi protokolle? (TCP ya da UDP, [2.3](/ag-ve-api/tcp-ve-udp/))
+
+Fincan'ın veritabanı sunucusu için doğru kurallar şöyle olurdu:
+
+| Kaynak | Port | Karar | Neden |
+|---|---|---|---|
+| Uygulama sunucularının aralığı, `10.0.1.0/24` | 5432 | İzin ver | Veritabanını kullanan yalnızca onlar |
+| Yönetim sunucusu, `10.0.9.4/32` | 22 | İzin ver | Bakım için tek giriş noktası |
+| Diğer her yer | Her port | **Reddet** | Varsayılan kural |
+
+En önemli satır sonuncusudur: **varsayılan olarak her şeyi reddet**, yalnızca gerekeni tek tek aç. Tersi, yani her şeyi açıp tehlikeli olanları kapatmaya çalışmak, hep bir şeyi unutmakla biter.
+
+Bugünkü güvenlik duvarlarının çoğu **durumludur** (stateful): içeriden başlatılan bir bağlantının cevabını, ayrı bir kural yazmana gerek kalmadan içeri alır. Veritabanı sunucusu bir güncelleme indirmek için dışarı bağlandığında, gelen cevap "diğer her yer"den geldiği halde reddedilmez; çünkü güvenlik duvarı o konuşmayı içeriden başlatılmış olarak hatırlar.
+
+## Özel ağ: sistemi ikiye bölmek
+
+Kuralları her sunucuya tek tek yazmak yerine, sistemi baştan **iki bölgeye** ayırmak daha sağlamdır. Bulut sağlayıcılarında bir şirketin kendi ağı (çoğu zaman **VPC**, virtual private cloud, diye adlandırılır) alt ağlara bölünür:
+
+- **Genel alt ağ** (public subnet): internetten ulaşılabilen kısım. Yalnızca kapıda durması gerekenler buradadır: load balancer, reverse proxy ([2.5](/ag-ve-api/proxy-ve-reverse-proxy/)).
+- **Özel alt ağ** (private subnet): internetten **hiçbir şekilde** ulaşılamayan kısım. Uygulama sunucuları, veritabanları, cache'ler, kuyruklar buradadır. Bu makinelerin yalnızca [2.1](/ag-ve-api/osi-ve-ip/)'de gördüğümüz özel adresleri vardır.
+
+<Diyagram
+  baslik="Fincan'ın ağı"
+  ipucu="kapıda bir tek dağıtıcı var"
+  kutular={[
+    { id: "kullanici", ad: "Kullanıcı", tur: "istemci", x: 0, y: 0 },
+    { id: "lb", ad: "Load balancer", alt: "443 açık", tur: "sunucu", x: 1, y: 0 },
+    { id: "vpn", ad: "VPN geçidi", alt: "yalnızca ekip", tur: "sunucu", x: 1, y: 1 },
+    { id: "app", ad: "Uygulama", alt: "10.0.1.x", tur: "sunucu", x: 2, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "10.0.2.x", tur: "veri", x: 3, y: 0 },
+    { id: "gelistirici", ad: "Geliştirici", alt: "evden", tur: "istemci", x: 0, y: 1 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "lb", etiket: "HTTPS" },
+    { den: "lb", e: "app" },
+    { den: "app", e: "db", etiket: "5432" },
+    { den: "gelistirici", e: "vpn", etiket: "tünel", kesikli: true },
+    { den: "vpn", e: "db", etiket: "yönetim", kesikli: true },
+  ]}
+  gruplar={[
+    { ad: "genel alt ağ", kutular: ["lb", "vpn"] },
+    { ad: "özel alt ağ", kutular: ["app", "db"] },
+  ]}
+  aciklama="İnternetten yalnızca load balancer'ın 443 portuna ulaşılır. Uygulama ve veritabanı özel alt ağdadır; genel adresleri yoktur. Ekip içeri yalnızca VPN geçidinden, şifreli bir tünelle girer."
+/>
+
+Özel alt ağdaki bir sunucunun yine de dışarı çıkması gerekebilir: bir yazılım güncellemesi indirmek ya da ödeme sağlayıcısına istek atmak için. Bunun için genel alt ağa bir **NAT geçidi** konur. Özel sunucular dışarıya onun üzerinden, onun adresiyle çıkar; ama dışarıdan biri bu yoldan içeri bağlantı başlatamaz. Evindeki modemin yaptığı işin aynısıdır.
+
+Bunun güzel bir yan etkisi de var: senaryodaki ödeme sağlayıcısı yalnızca belirli adreslerden gelen istekleri kabul ediyordu. Bütün uygulama sunucuları dışarıya aynı NAT geçidinin **sabit adresiyle** çıktığı için sağlayıcıya tek bir adres vermek yeterli olur.
+
+### Güvenlik grupları: adres yerine rol
+
+Bulutta sunucular sık sık açılıp kapanır, adresleri değişir. Kuralı "`10.0.1.17`'ye izin ver" diye yazarsan, yeni açılan sunucu kuralın dışında kalır. Bu yüzden bulut sağlayıcılarının çoğu **güvenlik grubu** denen bir yöntem sunar: kural adrese değil, **role** yazılır.
+
+Örneğin: "Veritabanı grubu, 5432 portuna yalnızca **uygulama grubundaki** sunuculardan gelen bağlantıları kabul eder."
+
+Yeni bir uygulama sunucusu açıldığında onu uygulama grubuna eklemek yeterlidir; veritabanına erişimi kendiliğinden gelir. Bir sunucu kapandığında da erişimi kendiliğinden gider.
+
+<Zihin title="site, apartman ve daire">
+Bir sitede oturduğunu düşün. Sitenin tek bir girişi var ve orada bir **güvenlik görevlisi** duruyor: misafirleri listeye bakarak içeri alıyor, gerisini kapıda çeviriyor. Bu, genel alt ağdaki load balancer ve önündeki güvenlik duvarıdır.
+
+Site içindeki apartmanların her birinin de kendi kapısı var. "B blok kapısını yalnızca B blokta oturanlar açabilir": bu güvenlik grubudur. Görevliyi bir şekilde atlatan biri, her binaya yine de giremez.
+
+Sitede oturanların cebindeki **kart**, gece eve dönerken arka kapıdan içeri girmelerini sağlar: bu VPN'dir. Kart yalnızca sakinlere verilir ve kaybedilince iptal edilir.
+</Zihin>
+
+## Paketin içine bakmak: WAF, IDS ve IPS
+
+Buraya kadarki güvenlik duvarları paketin **zarfına** bakıyordu: nereden gelmiş, hangi porta gidiyor. Ama 443 portuna gelen bir istek, tamamen meşru görünen bir zarfın içinde zararlı bir şey taşıyabilir. Örneğin arama kutusuna yazılmış ve veritabanında kendi komutunu çalıştırmaya çalışan bir metin.
+
+- **WAF** (web application firewall, web uygulaması güvenlik duvarı), HTTP isteğinin **içine** bakar: adrese, parametrelere, başlıklara, gövdeye. Bilinen saldırı kalıplarını tanır ve isteği uygulamaya ulaşmadan durdurur. Çoğunlukla load balancer'ın ya da CDN'in yanında çalışır.
+- **IDS** (intrusion detection system, saldırı tespit sistemi), ağdaki trafiği izler ve şüpheli bir şey görünce **alarm verir**. Trafiği durdurmaz; bir insanın bakmasını sağlar.
+- **IPS** (intrusion prevention system, saldırı önleme sistemi), aynı işi yapar ama şüpheli trafiği **kendisi durdurur**.
+
+<Takas title="Hangi katman neyi yakalar?">
+| | Ağ güvenlik duvarı | WAF | IDS | IPS |
+|---|---|---|---|---|
+| Neye bakar? | Adres, port, protokol | HTTP isteğinin içeriği | Bütün trafik | Bütün trafik |
+| Ne yapar? | İzin verir ya da reddeder | Zararlı isteği durdurur | Alarm verir | Durdurur |
+| Kaçırdığı | Doğru porttan gelen zararlı istek | HTTP dışındaki her şey | Hiçbir şeyi durdurmaz | Daha önce görülmemiş saldırı kalıpları |
+| Bedeli | Neredeyse yok | Her isteğe biraz gecikme; masum istekleri yanlışlıkla durdurabilir | Alarm yorgunluğu | Yanlış alarm, gerçek kullanıcıyı keser |
+</Takas>
+
+Bunlar birbirinin yerine geçmez, **üst üste** konur. Bir katmanın kaçırdığını diğeri yakalar. Güvenlikte buna **katmanlı savunma** (defense in depth) denir.
+
+## İçeri girmek: VPN ve bastion
+
+Özel alt ağın internetten ulaşılamaması harika, ama evden çalışan geliştiricinin veritabanına bakması gerektiğinde ne olacak? Veritabanını "biraz" açmak yerine, geliştiriciyi **ağın içine** almak gerekir. İki yaygın yol var:
+
+**VPN** (virtual private network, sanal özel ağ), geliştiricinin bilgisayarı ile şirketin ağı arasında **şifreli bir tünel** kurar. Tünel açıkken bilgisayar, sanki şirketin ağına kabloyla bağlıymış gibi özel adreslere ulaşabilir. Aynı yöntem iki ağı birbirine bağlamak için de kullanılır: örneğin bir ofisin ağıyla bulut ağını ya da iki farklı bulut bölgesini. Buna **siteden siteye VPN** denir.
+
+**Bastion sunucusu** (jump host), genel alt ağda duran ve dışarıdan yalnızca SSH ile, yalnızca ekibin anahtarlarıyla girilebilen tek bir makinedir. Geliştirici önce bastion'a bağlanır, oradan özel ağdaki sunuculara geçer. Bütün girişler tek bir yerden geçtiği için kimin ne zaman nereye bağlandığı tek bir yerde kayıt altına alınır.
+
+Son yıllarda bunların yanında bir yaklaşım daha yaygınlaşıyor: ağın içinde olmayı tek başına bir güven nedeni saymamak. Her bağlantıda kişinin **kimliği**, cihazı ve yetkisi yeniden kontrol edilir; VPN'e girmiş olmak her kapıyı açmaz. Buna **sıfır güven** (zero trust) denir. Kimlik ve yetkiyi [5. aşamada](/yol-haritasi/#asenkron-ve-mimari) ayrıntılı göreceğiz.
+
+<Tuzak>
+**"Şimdilik açayım, sonra kapatırım."** Senaryodaki gibi, bir veritabanının ya da SSH portunun "her yerden" (`0.0.0.0/0`) erişime açılması, dakikalar içinde fark edilir. "Sonra" çoğu zaman hiç gelmez. Geçici bir erişim gerekiyorsa yalnızca kendi adresini aç ve bir bitiş zamanı koy.
+
+**"İçerideyse güvenlidir."** Bütün koruma dış kapıdaysa, bir saldırgan tek bir sunucuyu ele geçirdiği anda bütün iç ağda serbestçe dolaşabilir. Her bölge kendi kapısına sahip olmalı: veritabanı, uygulama sunucusundan başka kimseyi kabul etmemeli; uygulama sunucusu da yalnızca load balancer'dan gelen isteği.
+</Tuzak>
+
+<KendiniSina soru="Fincan'ın uygulama sunucuları özel alt ağda. Ödeme sağlayıcısına istek atabilmeleri ve sağlayıcının bu istekleri tanıyabilmesi için ne gerekir?">
+Genel alt ağda sabit bir adrese sahip bir NAT geçidi gerekir. Uygulama sunucuları dışarıya bu geçidin üzerinden çıkar, böylece sağlayıcı bütün istekleri tek bir adresten gelmiş görür. Fincan sağlayıcıya bu adresi verir. Dışarıdan kimse bu yoldan uygulama sunucularına bağlantı başlatamaz.
+</KendiniSina>
+
+<KendiniSina soru="Bir saldırgan arama kutusuna veritabanı komutu içeren bir metin yazıyor. İstek 443 portundan, HTTPS ile geliyor. Ağ güvenlik duvarı bunu durdurur mu?">
+Hayır. Ağ güvenlik duvarı yalnızca adrese ve porta bakar; 443 portuna gelen HTTPS isteği tam da izin verilen trafiktir. Bu saldırıyı isteğin içeriğine bakan bir WAF yakalayabilir. Asıl çözüm ise uygulamanın, kullanıcıdan gelen metni hiçbir zaman komut olarak çalıştırmamasıdır. WAF bir ek katmandır, uygulamadaki açığın yerine geçmez.
+</KendiniSina>
+
+<KendiniSina soru="Veritabanı güvenlik grubunda kural 'uygulama sunucusu 10.0.1.17'den 5432'ye izin ver' diye yazılmış. Yoğun bir günde yeni uygulama sunucuları otomatik açıldı ve hepsi hata vermeye başladı. Neden?">
+Kural bir adrese yazılmıştı. Yeni açılan sunucuların adresleri farklı olduğu için veritabanı onların bağlantılarını reddetti. Kuralın "uygulama grubundaki her sunucu" diye, role yazılması gerekirdi. Böylece yeni açılan her uygulama sunucusu gruba eklendiği anda erişim kazanır.
+</KendiniSina>
+
+<Ozet>
+- Genel bir adreste açık bırakılan her port dakikalar içinde bulunur; gizlilik bir güvenlik önlemi değildir.
+- **Güvenlik duvarı**, trafiği kaynağa, porta ve protokole göre bir kurallar listesiyle süzer. Temel kural: **varsayılan olarak reddet**, gerekeni tek tek aç.
+- Sistem **genel** ve **özel alt ağlara** bölünür: dışarıdan yalnızca load balancer'a ulaşılır, gerisi özel adreslerle içeride kalır. Dışarı çıkış bir **NAT geçidi** üzerinden olur.
+- **Güvenlik grupları**, kuralları adrese değil role yazar; sunucular açılıp kapandıkça kurallar kendiliğinden doğru kalır.
+- **WAF** HTTP isteğinin içine bakar; **IDS** alarm verir, **IPS** durdurur. Hepsi üst üste kullanılır: **katmanlı savunma**.
+- Ekip içeri **VPN** ya da **bastion** üzerinden girer; **sıfır güven** yaklaşımında ağın içinde olmak tek başına yetki vermez.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir web uygulamasının veritabanını internete karşı nasıl korursun?"**
+
+"Veritabanını internetten ulaşılamayan özel bir alt ağa koyarım; genel bir adresi olmaz. Güvenlik duvarında veritabanı portuna yalnızca uygulama sunucularından gelen bağlantılara izin veririm, gerisini reddederim. Ekip bakım için içeri VPN ya da bastion sunucusu üzerinden girer. Dışarıya açık olan tek şey load balancer'ın HTTPS portu olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Ağ güvenlik duvarı, WAF ve IPS arasındaki fark nedir? Hepsine gerek var mı?"**
+
+"Ağ güvenlik duvarı adres, port ve protokole bakar; hangi kapıların açık olacağını belirler. WAF HTTP isteğinin içeriğine bakar ve bilinen web saldırılarını uygulamaya ulaşmadan durdurur. IPS trafiği izler, şüpheli davranışı görünce keser. Her biri diğerinin göremediğini görür; bu yüzden üst üste kullanılırlar. Ama hiçbiri uygulamanın kendi güvenliğinin yerine geçmez: kullanıcı girdisini doğrulamak ve sorguları güvenli kurmak yine uygulamanın işidir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Birkaç yüz servisli bir sistemde ağ güvenliğini nasıl tasarlarsın?"**
+
+"Önce bölgeleri ayırırım: dışarıya açık uçlar genel alt ağda, servisler ve veri depoları özel alt ağlarda. Kuralları adrese değil role yazarım; her servis yalnızca gerçekten konuştuğu servislere erişebilir, varsayılan reddettir. Bunun yanında ağın içini de güvenilir saymam: servisler arası çağrılar şifrelenir ve her servis karşısındakinin kimliğini doğrular, böylece ele geçirilen tek bir sunucu iç ağda serbestçe dolaşamaz. Ekip erişimi kimliğe bağlı ve süreli olur, her giriş kayıt altına alınır. Kuralları elle değil kodla yönetirim; böylece bir değişiklik incelenmeden canlıya çıkmaz ve 'şimdilik açayım' türünden kurallar fark edilir."
+</Mulakat>
+
+<Gezinti ders="guvenlik-duvari-ve-ozel-aglar" />

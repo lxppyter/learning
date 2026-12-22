@@ -1,0 +1,157 @@
+export const metadata = {
+  title: "4.4 Federation ve denormalization",
+  description: "Tek veritabanını işlevlerine göre ayırmak (federation) ve okumayı hızlandırmak için veriyi bilerek tekrar etmek (denormalization): ne kazandırırlar, hangi join'leri ve işlemleri kaybettirirler, tekrar edilen veri nasıl tutarlı tutulur.",
+};
+
+<Baslik
+  ders="federation-ve-denormalization"
+  lead="Okuma kopyaları okumaları dağıtır ama bütün yazmalar hâlâ tek bir veritabanına gider ve bütün tablolar aynı belleği paylaşır. Bu ders veritabanını bölmenin ilk ve en basit yolunu, işlevlere göre ayırmayı; ve veriyi bilerek tekrar ederek okumaları hızlandırmayı anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın bütün verisi tek bir veritabanındaydı: kullanıcılar, kahveciler, siparişler, yorumlar, mesajlar ve uygulama içi olaylar. Toplam **300 GB**, veritabanı makinesinin belleği **128 GB**.
+
+Pazarlama ekibi her pazartesi sabahı büyük bir rapor sorgusu çalıştırıyordu. O saatlerde sipariş vermek yavaşlıyordu: rapor sorgusu disklerden okuduğu eski olay kayıtlarıyla belleği dolduruyor, siparişlerin sık kullanılan sayfalarını bellekten itiyordu.
+
+Bir de kahveci sayfası vardı: ad, adres, menü, ortalama puan, yorum sayısı, son yorumlar ve yorum yazanların adları. Sayfayı oluşturan sorgu **altı tabloyu** birleştiriyordu ve saniyede binlerce kez çalışıyordu.
+</Senaryo>
+
+## Federation: işlevlere göre ayırmak
+
+**Federation** (işlevsel bölme), tek veritabanını **işlevlerine göre** birkaç veritabanına ayırmaktır: kullanıcılar bir veritabanında, siparişler bir başkasında, yorumlar ve mesajlar bir başkasında. Her biri kendi makinesinde, kendi okuma kopyalarıyla çalışır.
+
+<Diyagram
+  baslik="[Federation]"
+  ipucu="her işlevin kendi veritabanı"
+  kutular={[
+    { id: "app", ad: "Uygulama", tur: "sunucu", x: 0, y: 1 },
+    { id: "kullanici", ad: "Kullanıcılar", alt: "hesaplar, profiller", tur: "veri", x: 2, y: 0 },
+    { id: "siparis", ad: "Siparişler", alt: "siparişler, ödemeler", tur: "veri", x: 2, y: 1 },
+    { id: "yorum", ad: "Yorumlar", alt: "yorumlar, puanlar", tur: "veri", x: 2, y: 2 },
+  ]}
+  oklar={[
+    { den: "app", e: "kullanici" },
+    { den: "app", e: "siparis" },
+    { den: "app", e: "yorum" },
+  ]}
+  aciklama="Uygulama hangi verinin hangi veritabanında olduğunu bilir ve isteği doğrudan oraya gönderir. Her veritabanı daha küçüktür, kendi belleğini ve kendi yazma kapasitesini kullanır."
+/>
+
+Kazançlar:
+
+- **Daha az yük ve daha küçük veri:** her veritabanı yalnızca kendi işinin okumalarını ve yazmalarını taşır. Yazma kapasitesi, veritabanı sayısı kadar artar.
+- **Bellek kendi işine kalır:** pazarlamanın olay sorguları artık siparişlerin belleğine dokunmaz.
+- **Ayrı ölçekleme ve ayrı bakım:** yorumlar veritabanının bir sorunu ödemeleri etkilemez; her biri kendi ihtiyacına göre büyütülür.
+
+<Hesap title="Bellekte ne kadarı kalır?">
+1. Toplam veri **300 GB**, bellek **128 GB**. Sık kullanılan verinin de bir kısmı bellekte duramıyor; disk okumaları milisaniyeler sürüyor ([1.4](/temeller/gecikme-sayilari/)).
+2. Veri dağılımı: olaylar **180 GB**, siparişler **60 GB**, yorumlar ve mesajlar **40 GB**, kullanıcılar ve kahveciler **20 GB**.
+3. Federation sonrası sipariş veritabanı **60 GB**, kendi makinesinde 64 GB bellekle **tamamen** bellekte durabilir.
+4. Olaylar ise zaten nadir ve toplu okunuyor; onları ucuz disklerde ya da ayrı bir analiz sisteminde tutmak yeterli ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+5. En büyük kazanç kapasiteden çok **yalıtımdır**: bir işin yükü artık başka bir işi yavaşlatmıyor.
+</Hesap>
+
+### Bedeli
+
+Ayrılan veritabanları arasında artık:
+
+- **Join yok.** "Bu kullanıcının siparişleri ve kullanıcının adı" sorgusu tek bir SQL ile yazılamaz. Uygulama önce siparişleri, sonra kullanıcıları ayrı ayrı alıp kendisi birleştirir.
+- **Ortak işlem yok.** Kullanıcı veritabanına ve sipariş veritabanına aynı anda "ya hepsi ya hiçbiri" yazmak artık 4.1'deki basit işlemle yapılamaz ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)).
+- **Uygulama daha çok şey bilir:** hangi tablonun hangi veritabanında olduğu kodun bir parçası olur.
+
+Bu yüzden ayırma çizgisi, birlikte okunan ve birlikte yazılan verinin **aynı tarafta** kalacağı şekilde çizilir. Siparişler ile ödemeler aynı veritabanında olmalıdır; kullanıcı adı ile sipariş ayrı durabilir.
+
+Federation, servisleri ayırmanın ([5.6](/asenkron-ve-mimari/uygulama-katmani/)) veritabanı tarafındaki karşılığıdır: her servisin kendi verisi olur.
+
+## Normalizasyon ve denormalization
+
+İlişkisel veritabanı tasarımının temel kuralı **normalizasyondur**: her bilgi **tek bir yerde** durur. Kahvecinin adı yalnızca `kahveciler` tablosundadır; yorumlar ona yalnızca numarasıyla işaret eder. Ad değişince tek bir satır güncellenir ve her yer doğru kalır.
+
+Bedeli okumadadır: kahveci sayfasını oluşturmak için altı tablo birleştirilir. Saniyede binlerce kez.
+
+**Denormalization**, okumayı hızlandırmak için veriyi **bilerek tekrar etmektir**:
+
+- Yorumlar tablosuna yorum yazanın adını da yazmak: sayfa kullanıcı tablosuna gitmez.
+- Kahveciler tablosuna `yorum_sayisi` ve `ortalama_puan` sütunları eklemek: her sayfa açılışında binlerce yorumu saymak yerine hazır sayıyı okumak.
+- Sık kullanılan bir birleştirmenin sonucunu bir **materialized view** (saklanan görünüm) olarak tutmak ve belli aralıklarla tazelemek.
+
+Federation sonrasında denormalization çoğu zaman **zorunlu** hale gelir: yorumlar ve kullanıcılar ayrı veritabanlarındaysa, yorum yazanın adını yorumun yanına kopyalamak, her yorum için ayrıca kullanıcı veritabanına gitmekten çok daha ucuzdur.
+
+<Hesap title="Okuma ile yazma arasındaki oran">
+1. Kahveci sayfası saniyede **2.000** kez okunuyor. Her biri altı tabloyu birleştiriyor ve yaklaşık **15 ms** sürüyor: veritabanına saniyede 2.000 × 15 ms = **30 saniyelik** iş, yani yaklaşık 30 işlemci çekirdeği sürekli meşgul.
+2. Yorum ve puan sayıları önceden hesaplanıp kahveci satırına yazılırsa sayfa tek bir satır ve son yorumlar için tek bir sorgu okur: yaklaşık **1 ms**. Saniyede 2 saniyelik iş.
+3. Bedel: her yeni yorumda kahveci satırı da güncellenir. Yorumlar saniyede **5** kez geliyor; 5 ek güncelleme.
+4. Saniyede 5 ekstra yazma karşılığında 28 çekirdeklik okuma işi kazanılıyor. Okuma yazmadan çok fazlaysa denormalization neredeyse her zaman kârlıdır; yazmalar çoksa her kopya bir yük olur.
+</Hesap>
+
+<Takas title="Normalize mi, denormalize mi?">
+| | Normalize | Denormalize |
+|---|---|---|
+| Okuma | Join'ler gerekir; büyük veride yavaşlar | Az sorgu, az join; hızlı |
+| Yazma | Tek yerde, basit | Aynı bilgi birkaç yerde güncellenir |
+| Tutarlılık | Kendiliğinden doğru | Kopyalar birbirinden **kayabilir** |
+| Depolama | Az | Fazla |
+| Ne zaman | Varsayılan; yazma yoğun ve doğruluğun kritik olduğu veri | Okuma çok fazlaysa, veri farklı veritabanlarına bölünmüşse |
+</Takas>
+
+## Kopyaları tutarlı tutmak
+
+Denormalization'ın asıl işi, tekrar edilen verinin güncel kalmasını sağlamaktır. Seçenekler:
+
+1. **Aynı işlemde güncellemek:** yorum eklenirken kahvecinin sayacı da aynı işlemde artırılır ([4.1](/veri-katmani/acid-ve-izolasyon/)). İki tablo aynı veritabanındaysa en güvenli yoldur.
+2. **Olaylarla güncellemek:** kullanıcı adını değiştirince bir olay yayınlanır ve yorumlar servisi kendi kopyalarını günceller ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)). Veritabanları ayrıysa tek yol budur; kopya bir süre eski kalabilir.
+3. **Belli aralıklarla yeniden hesaplamak:** sayaçların ve saklanan görünümlerin gece yeniden hesaplanması. Hem kendi başına yeterli olabilir hem de diğer yöntemlerin kaçırdıklarını düzeltir.
+
+Her kopya için şu soruyu cevapla: bu bilgi ne kadar süre eski kalabilir? Bir yorumun yanındaki eski kullanıcı adı birkaç dakika sorun değildir; bir ürünün fiyatı sorun olabilir.
+
+<Zihin title="belediyenin daireleri ve kartvizitler">
+Küçük bir kasabada belediyenin tek bir bürosu vardır: nüfus, tapu, vergi aynı masadadır. Kasaba büyüdükçe bu masa tıkanır; belediye işleri ayrı dairelere böler. Her daire kendi işine bakar, biri yoğunken öbürü etkilenmez: federation. Ama artık "bu evin sahibi ve vergi borcu" sorusu için iki daireye gitmek gerekir.
+
+Kartvizit ise denormalization'dır. Adresin asıl kaydı tapudadır; ama herkes adresini kartvizitine de basar, çünkü her seferinde tapuya sormak pahalıdır. Taşındığında eski kartvizitler bir süre yanlış adresi göstermeye devam eder; yeni kartvizit bastırmak senin işindir.
+</Zihin>
+
+<Tuzak>
+**Sayaçların sessizce kayması.** `yorum_sayisi` gibi bir sayaç, bir yorum silinirken azaltılmayı unutursa yavaş yavaş gerçeğinden uzaklaşır ve kimse fark etmez. Sayaçları belli aralıklarla asıl veriden yeniden hesaplayan bir iş, bu kaymaları düzeltir.
+
+**Federation sonrası döngüde sorgu.** Join yapılamadığı için uygulama 20 siparişin her biri için kullanıcı veritabanına ayrı bir sorgu gönderirse 1 yerine 21 sorgu çalışır (N+1 sorunu). Gerekli kullanıcıları tek bir toplu sorguyla (`WHERE id IN (...)`) al ya da gerekli alanları siparişin yanına kopyala.
+</Tuzak>
+
+<KendiniSina soru="Federation'dan sonra ekip 'kullanıcı hesabını silince bütün siparişleri ve yorumları da tek işlemde silelim' istiyor. Neden artık basit değil, ne yaparsın?">
+Kullanıcılar, siparişler ve yorumlar artık farklı veritabanlarında; tek bir veritabanı işlemiyle üçüne birden ya hepsi ya hiçbiri yazmak mümkün değil. Silmeyi adımlara bölerim: kullanıcıyı "silinmekte" olarak işaretler, siparişler ve yorumlar servislerine bir olay gönderir, her biri kendi verisini siler ve başarısız adımlar yeniden denenir. Silme kısa bir süre tamamlanmamış görünebilir ama sonunda tutarlı hale gelir.
+</KendiniSina>
+
+<KendiniSina soru="Bir sosyal uygulamada her gönderinin yanında beğeni sayısı gösteriliyor ve beğeniler saniyede 50.000 kez geliyor. Beğeni sayısını gönderi satırına yazmak iyi bir denormalization mı?">
+Okuma tarafından bakınca evet, ama yazma çok yoğun ve popüler bir gönderinin satırı saniyede binlerce kez güncellenir; o satırın kilidi darboğaz olur ([4.1](/veri-katmani/acid-ve-izolasyon/)). Daha iyisi beğenileri bir sayaç deposunda ya da cache'te biriktirip gönderi satırına belli aralıklarla toplu olarak yazmak ([3.5](/buyume/cache-stratejileri/)), ya da sayacı birkaç parçaya bölüp okurken toplamaktır.
+</KendiniSina>
+
+<KendiniSina soru="Federation ile 'veritabanını bölmek' (sharding) arasındaki fark nedir?">
+Federation veriyi **türüne** göre ayırır: kullanıcılar bir yerde, siparişler başka yerde. Her veritabanı farklı tablolar tutar. Sharding ise aynı tabloyu **satırlarına** göre böler: kullanıcıların bir kısmı bir veritabanında, bir kısmı diğerinde, hepsi aynı yapıda ([4.5](/veri-katmani/partitioning-ve-sharding/)). Federation'ın büyüme sınırı vardır: tek bir işlevin verisi, örneğin siparişler, tek makineye sığmaz hale gelirse sharding gerekir.
+</KendiniSina>
+
+<Ozet>
+- **Federation**, veritabanını işlevlerine göre ayırır. Her veritabanı daha küçüktür, kendi belleğini ve yazma kapasitesini kullanır; bir işin yükü diğerini etkilemez.
+- Bedeli: veritabanları arası **join ve işlem yoktur**; birlikte okunan ve yazılan veri aynı tarafta kalmalıdır.
+- **Normalizasyon** her bilgiyi tek yerde tutar; **denormalization** okumayı hızlandırmak için veriyi bilerek tekrar eder: kopyalanan alanlar, hazır sayaçlar, saklanan görünümler.
+- Okumalar yazmalardan çok fazlaysa denormalization kârlıdır. Her kopya için kabul edilebilir eskiliği belirle.
+- Kopyaları aynı işlemde, olaylarla ya da düzenli yeniden hesaplamayla güncel tut.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Denormalization nedir?"**
+
+"Okumaları hızlandırmak için bir bilgiyi bilerek birden fazla yerde tutmaktır. Örneğin her yorumun yanına yazarın adını da yazmak ya da bir ürünün yorum sayısını ürün satırında hazır tutmak. Okurken join gerekmez, ama o bilgi değiştiğinde bütün kopyaları güncellemek gerekir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Federation ne zaman mantıklıdır, ne kaybettirir?"**
+
+"Tek veritabanında birbirinden bağımsız işlevler birbirinin kaynağını yiyorsa ve yazma kapasitesi sınıra yaklaşıyorsa mantıklıdır; her işlevi kendi veritabanına alınca yük ayrılır ve her biri ayrı ölçeklenir. Kaybettirdiği şey, farklı veritabanlarındaki tablolar arasında join ve ortak işlemdir. Bu yüzden ayırırken birlikte okunan ve tek işlemde yazılması gereken verileri aynı tarafta bırakırım; ayrılanlar arasında gerekli alanları kopyalar ve olaylarla güncel tutarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Denormalize edilmiş verinin tutarlılığını büyük bir sistemde nasıl yönetirsin?"**
+
+"Her kopya için bir sahip ve bir kaynak belirlerim: hangi tablo asıl doğrudur, kopyayı kim günceller, ne kadar eski kalabilir. Aynı veritabanındaki kopyaları aynı işlemde güncellerim. Farklı veritabanları ya da servisler arasında güncellemeyi uygulama kodunun her yerine dağıtmak yerine asıl tablonun değişiklik akışından beslenen tek bir yere toplarım; böylece yeni bir yazma yolu eklendiğinde kopyayı unutmak zorlaşır. Olaylar kaybolabilir ya da sırası karışabilir diye kopyaları sürüm numarasıyla günceller, belli aralıklarla da asıl veriden yeniden hesaplayıp farkları ölçen bir uzlaştırma işi çalıştırırım. Farkların oranı bir metriktir; sıfırdan uzaklaşırsa bir yazma yolunun kopyayı atladığını anlarım."
+</Mulakat>
+
+<Gezinti ders="federation-ve-denormalization" />

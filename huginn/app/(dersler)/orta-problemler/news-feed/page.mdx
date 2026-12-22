@@ -1,0 +1,221 @@
+export const metadata = {
+  title: "7.2 News feed ve timeline",
+  description: "Takip edilen hesapların gönderilerini kişiye özel bir akışta göstermek: yazarken dağıtmak (fan-out on write) ve okurken toplamak (fan-out on read), çok takipçili hesaplar için karma yaklaşım, kullanıcı başına akış cache'i, gönderi ayrıntılarını sonradan doldurmak, sıralama ve imleçle sayfalama.",
+};
+
+<Baslik
+  ders="news-feed"
+  lead="Bir sosyal uygulamayı açtığında gördüğün akış, aslında milyonlarca kişinin gönderilerinden senin için seçilmiş küçük bir dilimdir. Bu dilimi her açılışta sıfırdan hesaplamak da, her gönderide herkesin akışına önceden yazmak da ölçekte pahalıdır. Bu ders ikisinin arasındaki dengeyi ve en zor durumu, milyonlarca takipçisi olan hesapları tasarlıyor."
+/>
+
+<Senaryo>
+Fincan'a sosyal bir bölüm eklendi: kullanıcılar kahvecileri ve arkadaşlarını takip ediyor; kahveciler yeni menülerini ve fotoğraflarını paylaşıyor, kullanıcılar içtikleri kahveleri. Ana ekranda takip ettiklerinin gönderileri akıyordu.
+
+İlk sürüm her akış açılışında şu sorguyu çalıştırıyordu: "takip ettiğim herkesin son gönderilerini getir, zamana göre sırala, ilk 20'yi al." 300 hesap takip eden bir kullanıcı için bu, 300 farklı hesabın gönderilerini birleştirmek demekti. Kullanıcı sayısı bir milyona çıktığında akışın açılması **4 saniye** sürmeye başladı.
+
+Ekip yaklaşımı tersine çevirdi: her gönderi, yazıldığı anda bütün takipçilerin hazır akışlarına ekleniyordu. Akış anında açılmaya başladı. Sonra **2 milyon** takipçisi olan büyük bir kahve zinciri yeni sezon menüsünü paylaştı ve bu tek gönderi yüzünden diğer herkesin gönderileri **dakikalarca** akışlara düşmedi.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Kullanıcı gönderi paylaşabilir (metin, fotoğraf).
+- Kullanıcı diğer kullanıcıları ve kahvecileri takip edebilir.
+- Ana akış, takip edilen hesapların gönderilerini **yeniden eskiye** gösterir; aşağı kaydırdıkça devamı gelir.
+- Kullanıcının kendi profil sayfası (timeline), yalnızca kendi gönderilerini gösterir.
+
+**Kapsam dışı:** beğeni ve yorumların tasarımı, ilgi tabanlı sıralama algoritmasının kendisi (yalnızca yerini göreceğiz), reklamlar.
+
+**Fonksiyonel olmayan:**
+
+- Akış **hızlı** açılmalı: %99'u 300 ms altında.
+- Yeni bir gönderi takipçilerin akışına **birkaç saniye** içinde düşmeli; dakikalar kabul edilemez, ama anında olması da gerekmez (nihai tutarlılık, [5.13](/asenkron-ve-mimari/buyuk-takaslar/)).
+- Okuma, yazmadan çok daha sık.
+
+## 2. Kabaca hesap
+
+<Hesap title="Okuma, yazma ve dağıtım">
+1. **10 milyon** günlük aktif kullanıcı; her biri akışı günde 5 kez açıyor: günde 50 milyon akış okuma, ortalama saniyede **580**, tepe anda **2.000**.
+2. Günde **1 milyon** yeni gönderi: saniyede ~12. Yazma yükü küçük.
+3. Ortalama bir hesabın **200** takipçisi var. Her gönderiyi bütün takipçilerin akışına yazarsak: günde 1 milyon × 200 = **200 milyon** akış yazması, saniyede ~2.300.
+4. Ama ortalama yanıltıcıdır: 2 milyon takipçili tek bir hesabın tek bir gönderisi, tek başına **2 milyon** akış yazması. Saniyede 50.000 yazma kapasitesiyle bu **40 saniye** sürer; o sırada kuyruktaki diğer gönderiler bekler.
+5. Akış cache'i: kullanıcı başına son **500** gönderinin kimliği × 8 bayt = **4 KB**. 10 milyon aktif kullanıcı için **40 GB**, veri yapısı ek yüküyle 100 GB civarı. Birkaç bellek içi sunucuya bölünerek sığar.
+</Hesap>
+
+## 3. API
+
+```
+POST /gonderiler   { metin, medya_idleri }
+      → 201 { gonderi_id }
+GET  /akis?imlec=...&boyut=20
+      → 200 { gonderiler, sonraki_imlec }
+GET  /kullanicilar/{id}/gonderiler?imlec=...
+      → 200 { gonderiler, sonraki_imlec }
+POST /takip/{hesap_id}
+      → 204
+```
+
+Sayfalama **imleçle** yapılır: "bu gönderiden daha eskileri ver". Sayfa numarasıyla yapılsaydı, kullanıcı aşağı kaydırırken akışın başına yeni gönderiler eklendikçe aynı gönderiler ikinci sayfada tekrar görünürdü ([2.8](/ag-ve-api/api-tasarimi/)).
+
+## 4. Veri modeli
+
+```
+gonderiler     gonderi_id (zamana göre sıralı, 6.3), yazar_id, metin,
+               medya_adresleri, olusturma
+takip          takip_eden_id, takip_edilen_id, olusturma
+akis_cache     kullanici_id → [gonderi_id, gonderi_id, ...]  (en yeni 500)
+```
+
+- **Gönderi kimlikleri zamana göre sıralı** ([6.3](/tasarim-yontemi/benzersiz-id/)): akışı sıralamak için ayrı bir zaman alanına gerek kalmaz; kimlik büyüdükçe gönderi yenidir.
+- **Takip grafı** iki yönde sorgulanır: "kimi takip ediyorum?" (akışı okurken) ve "beni kim takip ediyor?" (gönderiyi dağıtırken). İki yön için iki indeks ya da iki tablo tutulur; bir milyar ilişki için bölme anahtarı sırasıyla takip eden ve takip edilendir ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+- **Akış cache'i yalnızca kimlik tutar**, gönderinin kendisini değil. Bir gönderi düzenlendiğinde ya da silindiğinde milyonlarca akışı güncellemek gerekmez.
+- Fotoğraflar nesne depolamada durur ve CDN'den sunulur ([4.10](/veri-katmani/nesne-depolama/), [3.7](/buyume/cdn/)).
+
+## 5. Üst düzey tasarım
+
+İki temel yaklaşım var.
+
+**Okurken toplamak** (fan-out on read, pull): akış istendiğinde takip edilen her hesabın son gönderileri getirilir ve birleştirilir. Yazma ucuz, okuma pahalı. Senaryodaki ilk sürüm buydu.
+
+**Yazarken dağıtmak** (fan-out on write, push): gönderi yazıldığında kimliği bütün takipçilerin akış cache'ine eklenir. Okuma ucuz (hazır listeyi getir), yazma pahalı ve takipçi sayısıyla büyür. Senaryodaki ikinci sürüm buydu.
+
+<Diyagram
+  baslik="Yazarken dağıtmak"
+  ipucu="okuma hazır listeyi getirir"
+  kutular={[
+    { id: "yazar", ad: "Yazan kullanıcı", tur: "istemci", x: 0, y: 0 },
+    { id: "gs", ad: "Gönderi servisi", tur: "sunucu", x: 1, y: 0 },
+    { id: "depo", ad: "Gönderi deposu", tur: "veri", x: 2.5, y: 0 },
+    { id: "kuyruk", ad: "Dağıtım kuyruğu", alt: "her takipçiye", tur: "kuyruk", x: 1, y: 1.2 },
+    { id: "cache", ad: "Akış cache'i", alt: "kimlik listeleri", tur: "cache", x: 2.5, y: 1.2 },
+    { id: "okur", ad: "Okuyan kullanıcı", tur: "istemci", x: 0, y: 2.4 },
+    { id: "as", ad: "Akış servisi", tur: "sunucu", x: 1, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "yazar", e: "gs" },
+    { den: "gs", e: "depo" },
+    { den: "gs", e: "kuyruk" },
+    { den: "kuyruk", e: "cache" },
+    { den: "okur", e: "as" },
+    { den: "as", e: "cache", etiket: "kimlikler" },
+    { den: "as", e: "depo", etiket: "ayrıntılar", kesikli: true },
+  ]}
+  vurgu={["cache"]}
+  aciklama="Gönderi depoya yazılır ve dağıtım kuyruğuna bir iş bırakılır. Dağıtım işçileri yazarın takipçi listesini okuyup gönderi kimliğini her takipçinin akış cache'inin başına ekler. Akış okunurken cache'ten kimlik listesi alınır ve gönderilerin ayrıntıları depodan ya da gönderi cache'inden doldurulur."
+/>
+
+Bir akış okuma isteği:
+
+1. Akış servisi kullanıcının akış cache'inden ilk 20 kimliği alır.
+2. Bu 20 gönderinin ayrıntılarını (metin, fotoğraf adresi) ve yazarlarının ad ve fotoğraflarını **toplu olarak** gönderi cache'inden alır; olmayanları depodan okur. Bu adıma ayrıntıları doldurmak (hydration) denir.
+3. Silinmiş gönderileri ve kullanıcının engellediği hesapların gönderilerini çıkarır.
+4. Listeyi ve bir sonraki imleci döner.
+
+## 6. Derinleşme
+
+### Çok takipçili hesaplar: karma yaklaşım
+
+Senaryodaki sorun yazarken dağıtmanın tek zayıf noktasıdır: 2 milyon takipçili bir hesabın her gönderisi 2 milyon yazma demektir. Çözüm iki yaklaşımı birleştirmektir:
+
+- **Normal hesaplar** (örneğin 10.000'den az takipçi): yazarken dağıtılır.
+- **Çok takipçili hesaplar:** gönderileri **dağıtılmaz**. Akış okunurken, kullanıcının takip ettiği çok takipçili hesapların son gönderileri ayrıca getirilir ve cache'teki hazır listeyle **birleştirilir**.
+
+Bir kullanıcı genellikle birkaç çok takipçili hesabı takip eder; okurken onların son gönderilerini getirmek ucuzdur, çünkü bu gönderiler milyonlarca kişi tarafından okunur ve zaten cache'tedir. Böylece yazma tarafının en kötü durumu ortadan kalkar, okuma tarafına küçük bir ek iş biner.
+
+<Hesap title="Karma yaklaşımın kazancı">
+1. Platformda 10.000'den fazla takipçisi olan **2.000** hesap var; günde toplam **10.000** gönderi paylaşıyorlar; ortalama takipçi sayıları **200.000**.
+2. Yazarken dağıtılsalardı: 10.000 × 200.000 = günde **2 milyar** akış yazması; normal hesapların toplamının (200 milyon) **10 katı**.
+3. Karma yaklaşımla bu yazmalar sıfırlanır. Bedeli: her akış okumada kullanıcının takip ettiği çok takipçili hesapların (ortalama 5) son gönderilerini getirmek. Bu gönderiler sıcak cache'tedir; okuma başına birkaç milisaniye.
+4. Dağıtım işçilerinin yükü **onda bire** iner ve yazma kuyruğu, ünlü bir hesap paylaşım yaptığında tıkanmaz.
+</Hesap>
+
+### Aktif olmayan kullanıcılar
+
+Kayıtlı 50 milyon kullanıcının yalnızca 10 milyonu günlük aktiftir. Bir ay boyunca giriş yapmamış birinin akışına yazmak boşa iştir. Dağıtım yalnızca **son 30 günde aktif** takipçilere yapılır. Uzun süre sonra dönen kullanıcının akışı, ilk açılışında **okurken toplama** yöntemiyle bir kez kurulur ve cache'e yazılır. İlk açılış biraz yavaş olur; sonrası hızlıdır.
+
+### Akış cache'i neden yalnızca son 500?
+
+Kullanıcıların çok azı akışta 500 gönderiden geriye kaydırır. Cache uzunluğunu sınırlamak belleği sınırlar. Biri gerçekten daha eskiye inerse, istek okurken toplama yoluna, yani doğrudan gönderi deposuna düşer; daha yavaştır, ama nadirdir.
+
+### Sıralama
+
+En basit akış **zamana göre** sıralıdır ve yukarıdaki tasarım bunu doğrudan verir. Çoğu büyük platform ise **ilgiye göre** sıralar: yakın arkadaşların gönderileri, çok etkileşim alanlar, kullanıcının daha önce ilgilendiği türler öne çıkar. Bu durumda akış servisi cache'ten birkaç yüz aday alır, her biri için bir puan hesaplar (çoğu zaman ayrı bir modelden) ve en yüksek puanlıları gösterir. Tasarımın iskeleti aynı kalır: adayları **ucuz** bulmak dağıtımın işidir; **pahalı** sıralama yalnızca o birkaç yüz aday üzerinde yapılır.
+
+### Silme ve gizlilik
+
+Bir gönderi silindiğinde milyonlarca akış cache'inden çıkarmaya çalışmak gerekmez: ayrıntıları doldurma adımında silinmiş gönderiler atlanır. Bir kullanıcı bir hesabı engellediğinde ya da takipten çıktığında da aynı şekilde, eski kimlikler okuma anında süzülür; arka planda bir temizlik işi cache'i yavaşça düzeltir.
+
+## 7. Darboğazlar ve takaslar
+
+- **Akış cache'i kaybolursa:** cache bir veri kaynağı değildir; gönderi deposu ve takip grafından her zaman yeniden kurulabilir. Bir cache sunucusu çökerse, oradaki kullanıcıların akışı okurken toplama ile yeniden kurulur. Hepsi birden çökerse bu yeniden kurma veritabanını boğabilir; kurmalar sınırlanır ve sıraya konur ([3.6](/buyume/eviction-ve-invalidation/)).
+- **Dağıtım gecikmesi:** dağıtım kuyruğunun derinliği ve en eski işin yaşı izlenir; normal hesapların gönderilerinin birkaç saniyede düşmesi hedeflenir.
+- **Yaptığımız takaslar:** okumayı ucuzlatmak için yazmayı pahalılaştırdık ve **bellek** harcadık; tazelikten birkaç saniye verdik; karma yaklaşımla iki yolun karmaşıklığını kabul ettik, karşılığında en kötü durumu ortadan kaldırdık.
+
+<Takas title="Okurken toplamak mı, yazarken dağıtmak mı?">
+| | Okurken toplamak | Yazarken dağıtmak | Karma |
+|---|---|---|---|
+| Okuma maliyeti | Yüksek: takip edilen her hesap | Düşük: hazır liste | Düşük + birkaç ünlü hesap |
+| Yazma maliyeti | Düşük | Takipçi sayısıyla büyür | Normal hesaplar için büyür |
+| Çok takipçili hesap | Sorun yok | Büyük sorun | Okurken çözülür |
+| Bellek | Az | Kullanıcı başına liste | Kullanıcı başına liste |
+| Tazelik | Anında | Saniyeler | Saniyeler |
+| Uygun yer | Az kullanıcı, az okuma | Takipçi sayıları dengeli | Büyük sosyal ağlar |
+</Takas>
+
+<Zihin title="gazete bayisi ve kapıya teslim">
+Okurken toplamak, her sabah bayiye gidip takip ettiğin on gazeteyi tek tek alıp hangi haberin en yeni olduğuna bakmaktır. Gazeteler bir yerde durur, ama senin işin uzun sürer.
+
+Yazarken dağıtmak, abonelik sistemidir: her gazete basıldığında dağıtıcı onu bütün abonelerin kapısına bırakır. Sabah kapını açınca her şey hazırdır. Ama yerel bir gazetenin 200 abonesi varken bu kolaydır; ülkenin en büyük gazetesinin 2 milyon abonesine sabah 7'den önce dağıtım yapmak, bütün dağıtıcıları o güne bağlar.
+
+Karma yaklaşım: küçük gazeteler kapıya gelir; büyük gazeteyi ise herkes evinin yanındaki bayiden alır. Büyük gazete bütün bayilerde zaten yığın halinde bekler.
+</Zihin>
+
+<Tuzak>
+**Takipçi sayısının ortalamasına göre tasarlamak.** Ortalama 200 takipçi masum görünür; ama dağılım çok çarpıktır ve sistemi bir avuç milyonluk hesap çökertir. Tasarımı en kötü duruma göre de düşün.
+
+**Akış cache'ine gönderinin tamamını koymak.** Bir gönderi milyonlarca cache'e kopyalanırsa, bir düzenleme ya da silme milyonlarca güncelleme demektir ve bellek katlanır. Cache yalnızca kimlik tutar; ayrıntılar okuma anında doldurulur.
+
+**Akışı sayfa numarasıyla sayfalamak.** Kullanıcı kaydırırken yeni gönderiler eklendikçe sayfalar kayar; aynı gönderiler tekrar görünür ya da bazıları atlanır. İmleç kullan.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcı 1 milyon takipçili bir hesabı yeni takip etti. Karma yaklaşımda, bu hesabın gönderileri kullanıcının akışında nasıl görünür?">
+Bu hesap çok takipçili olduğu için gönderileri akış cache'lerine dağıtılmaz. Kullanıcı akışı açtığında, akış servisi kullanıcının takip ettiği çok takipçili hesapların listesine bakar, bu hesabın son gönderilerini (zaten sıcak bir cache'te duran) getirir ve kullanıcının hazır akış listesiyle zamana göre birleştirir. Takip ettiği andan itibaren gönderiler akışta görünür; geçmişe dönük bir dağıtım yapmak gerekmez.
+</KendiniSina>
+
+<KendiniSina soru="Akış cache'ini tutan bellek içi sunuculardan biri çöktü ve 2 milyon kullanıcının hazır akışı kayboldu. Ne olur, nasıl yönetirsin?">
+Bu kullanıcıların akışları kaybolmaz, yalnızca hazır kopyaları gider; asıl veri gönderi deposunda ve takip grafındadır. Akışlarını açtıklarında okurken toplama yoluyla yeniden kurulur ve cache'e yazılır. Sorun, 2 milyon kullanıcının aynı anda yeniden kurma yapması ve veritabanını boğmasıdır. Yeniden kurmaları eşzamanlılık sınırıyla yaparım, aynı kullanıcı için gelen eşzamanlı istekleri tek kurmada birleştiririm ve kurma bitene kadar kullanıcıya örneğin yalnızca son birkaç saatin gönderilerini gösteren daha ucuz bir akış sunarım. Cache'i replikalı tutmak bu durumu baştan önler.
+</KendiniSina>
+
+<KendiniSina soru="Neden gönderi kimliklerinin zamana göre sıralı olması akış tasarımını kolaylaştırır?">
+Akış cache'indeki kimlikler doğrudan zamana göre sıralanabilir; ayrı bir zaman alanı okumaya gerek kalmaz. Karma yaklaşımda cache'teki liste ile ünlü hesapların gönderileri, yalnızca kimliklere bakılarak birleştirilebilir. İmleç de bir kimliktir: "bu kimlikten küçük olanları ver" sorgusu basit ve hızlıdır. Kimlikler birçok sunucuda koordinasyonsuz üretildiği için de yazma tarafı bir darboğaza takılmaz.
+</KendiniSina>
+
+<Ozet>
+- **Okurken toplamak** yazmayı, **yazarken dağıtmak** okumayı ucuzlatır. Okuma çok daha sık olduğu için çoğu sistem dağıtmayı seçer.
+- Takipçi dağılımı çarpıktır: çok takipçili hesaplar için **karma yaklaşım**: onların gönderileri okurken eklenir.
+- Akış cache'i kullanıcı başına yalnızca **gönderi kimliklerini** tutar (son birkaç yüz); ayrıntılar okuma anında **doldurulur**.
+- Yalnızca **aktif** kullanıcılara dağıtılır; dönen kullanıcının akışı ilk açılışta kurulur.
+- Zamana göre sıralı kimlikler ve **imleçle** sayfalama akışı basitleştirir.
+- Silme, engelleme ve gizlilik okuma anında süzülür; cache her zaman kaynak veriden yeniden kurulabilir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir akış sayfasını nasıl hızlı açarsın?"**
+
+"Akışı her açılışta takip edilen bütün hesapların gönderilerinden hesaplamak yerine, önceden hazırlarım. Bir gönderi paylaşıldığında kimliğini takipçilerin akış listelerine eklerim; akış açıldığında bu hazır listeden ilk 20 kimliği alır, gönderilerin ayrıntılarını cache'ten doldurur ve gösteririm."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Fan-out on write yaklaşımının zayıf noktası nedir, nasıl çözersin?"**
+
+"Çok takipçili hesaplardır: tek bir gönderi milyonlarca akış yazması demektir, dağıtım kuyruğunu tıkar ve diğer herkesin gönderilerini geciktirir. Karma bir yaklaşım kullanırım: takipçi sayısı bir eşiğin altındaki hesapların gönderilerini yazarken dağıtırım; eşiğin üstündekilerin gönderilerini dağıtmam, akış okunurken bu hesapların son gönderilerini getirip hazır listeyle birleştiririm. Bu gönderiler zaten sıcak cache'te olduğu için okumaya eklenen maliyet küçüktür."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu akışı zamana göre sıralamaktan ilgiye göre sıralamaya taşımak istiyoruz. Tasarımda ne değişir?"**
+
+"Dağıtımın rolü değişir: artık gösterilecek listeyi değil, aday kümesini hazırlar. Akış servisi cache'ten ve ünlü hesaplardan birkaç yüz aday alır, her biri için özellikleri (yazarla ilişki, etkileşim sayıları, tazelik, içerik türü) toplar ve bir sıralama servisinden puan ister; gecikme bütçesine sığması için bu adımı paralel ve zaman aşımlı yaparım, sıralama servisi yanıt vermezse zamana göre sıralı akışa geri düşerim. Kullanıcı kaydırdıkça sıralamanın tutarlı kalması için bir oturumdaki sıralı listeyi kısa süre saklar, imleci bu listeye göre veririm. Etkileşim verileri akış işleme ile toplanır. Değişikliği deneylerle, etkileşim ve geri dönüş oranlarını ölçerek kademeli yayarım."
+</Mulakat>
+
+<Gezinti ders="news-feed" />

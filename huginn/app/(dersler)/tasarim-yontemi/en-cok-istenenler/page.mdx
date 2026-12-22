@@ -1,0 +1,209 @@
+export const metadata = {
+  title: "6.5 Bir zaman aralığında en çok istenen k öğe",
+  description: "Durmadan akan olaylar arasında 'son bir saatte en çok aranan 10 kelime' sorusunu cevaplamak: tek makinede sayım ve küçük bir yığın, sayımı anahtara göre bölmek ve sonuçları birleştirmek, kayan zaman pencereleri, count-min sketch ile bellekten tasarruf, sıcak anahtarlar ve hızlı yaklaşık yol ile kesin toplu yolun birlikte kullanılması.",
+};
+
+<Baslik
+  ders="en-cok-istenenler"
+  lead="'Trend olanlar', 'en çok satanlar', 'şu an popüler' listeleri her yerde. Arkalarındaki soru hep aynıdır: sürekli akan milyonlarca olay arasında, belirli bir zaman aralığında en sık geçen k öğe hangileri? Az veride bir SQL sorgusuyla çözülür. Saniyede on binlerce olay ve yüz milyonlarca farklı öğe olduğunda ise, sayma işinin kendisi bir tasarım problemine dönüşür."
+/>
+
+<Senaryo>
+Fincan ana ekrana iki kutu eklemek istedi: "**Şehrinde şu an en çok sipariş alan 10 kahveci**" ve "**Son bir saatte en çok aranan 10 kelime**".
+
+İlk sürüm basitti: ana ekran her açıldığında sipariş ve arama tablolarında "son bir saati grupla, say, sırala, ilk 10'u al" sorgusu çalışıyordu. Akşam yoğunluğunda ana ekran saniyede 3.000 kez açılıyordu ve bu sorgu her seferinde milyonlarca satırı tarıyordu. Bir saat içinde veritabanının işlemcisi tavan yaptı; siparişler yavaşladı. Popüler listeleri göstermek, siparişleri durdurmuştu.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Her şehir için, **son 1 saat**, **son 24 saat** ve **son 7 gün** pencerelerinde en çok sipariş alan **k = 10** kahveciyi ver.
+- Aynısını arama kelimeleri için yap (aynı sayımlar [7.5](/orta-problemler/otomatik-tamamlama/)'teki otomatik tamamlamayı da besler).
+- Listeler **en fazla 1 dakika** eski olabilir.
+
+**Fonksiyonel olmayan:**
+
+- Listeyi okumak çok hızlı olmalı: ana ekranın bir parçası (birkaç milisaniye).
+- Listeyi hesaplamak, sipariş ve arama sistemlerini yavaşlatmamalı.
+- Kısa pencerelerde **yaklaşık** sonuç kabul edilebilir: 10. sıradaki kahvecinin 9. sıradakiyle yer değiştirmesi sorun değil. Ama günlük raporlarda (kahvecilere gönderilen "bu hafta 3. oldunuz" e-postası) sonuç **kesin** olmalı.
+
+## 2. Kabaca hesap
+
+<Hesap title="İki farklı ölçek">
+1. **Siparişler:** günde 400.000 sipariş, tepe anda saniyede ~20. Farklı öğe sayısı: **50.000** kahveci. Bütün sayaçlar: 50.000 × ~50 bayt ≈ **2,5 MB**. Tek bir makinenin belleğinde rahatça tutulur.
+2. **Aramalar:** günde **1 milyar** arama; ortalama saniyede 11.600, tepe anda **35.000**. Günde **100 milyon** farklı arama terimi (yazım hataları, uzun ve tek seferlik aramalar).
+3. Terimler için kesin sayaç: terim (~20 bayt) + sayı (8 bayt) + veri yapısı ek yükü ≈ 80 bayt. 100 milyon × 80 bayt ≈ **8 GB**, yalnızca tek bir günlük pencere için.
+4. Son 1 saati dakikalık dilimlerle tutmak 60 dilim, son 7 günü saatlik dilimlerle tutmak 168 dilim demek. Terim sayısı her dilimde daha az olsa da toplam bellek **onlarca gigabayta** çıkar.
+5. Sonuç: kahveciler için **kesin sayım** kolay; arama terimleri için hem **dağıtmak** hem de **bellekten tasarruf** etmek gerekiyor. Aynı soru, iki farklı ölçek.
+</Hesap>
+
+## 3. API
+
+```
+GET /populer/kahveciler?sehir=istanbul&pencere=1s   → 200 { liste, hesaplanma_zamani }
+GET /populer/aramalar?pencere=24s                   → 200 { liste, hesaplanma_zamani }
+```
+
+`liste`, sırasıyla `{ kahveci_id, sayi }` ya da `{ terim, sayi }` öğelerinden oluşur. `hesaplanma_zamani` alanı, listenin ne kadar eski olduğunu istemciye açıkça söyler. Listeler önceden hesaplanır; okuma bir hesaplama değil, hazır bir sonucu getirmektir.
+
+## 4. Veri modeli
+
+İki ayrı dünya var:
+
+- **Olaylar:** her sipariş ve arama, bir olay akışına yazılır: `{ tur, anahtar, sehir, zaman }` ([5.2](/asenkron-ve-mimari/pub-sub/)). Sayım veritabanından değil, bu akıştan yapılır. Senaryodaki asıl hata, analitik bir soruyu işlem veritabanına sormaktı.
+- **Sonuçlar:** her (tür, şehir, pencere) için hazır top-10 listesi, bir cache'te ya da küçük bir key-value deposunda: `populer:kahveci:istanbul:1s → [...]`. Dakikada bir üzerine yazılır.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Hızlı yol ve kesin yol"
+  ipucu="akıştan say, sonucu hazır tut"
+  kutular={[
+    { id: "kaynak", ad: "Sipariş ve arama", alt: "olay üretir", tur: "sunucu", x: 0, y: 0.6 },
+    { id: "akis", ad: "Olay akışı", alt: "anahtara göre bölünmüş", tur: "kuyruk", x: 1, y: 0.6 },
+    { id: "sayac", ad: "Sayaç işçileri", alt: "dakikalık dilimler", tur: "sunucu", x: 2, y: 0 },
+    { id: "arsiv", ad: "Olay arşivi", tur: "veri", x: 2, y: 1.3 },
+    { id: "sonuc", ad: "Sonuç deposu", alt: "hazır top-10", tur: "cache", x: 3, y: 0 },
+    { id: "toplu", ad: "Gece işi", alt: "kesin sayım", tur: "sunucu", x: 3, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "kaynak", e: "akis" },
+    { den: "akis", e: "sayac" },
+    { den: "akis", e: "arsiv", kesikli: true },
+    { den: "sayac", e: "sonuc", etiket: "1 dk" },
+    { den: "arsiv", e: "toplu" },
+    { den: "toplu", e: "sonuc", etiket: "kesin", kesikli: true },
+  ]}
+  vurgu={["sayac"]}
+  aciklama="Olaylar anahtara göre bölünmüş bir akışa yazılır. Sayaç işçileri dakikalık sayımlar tutar ve her dakika top-10 listelerini sonuç deposuna yazar. Aynı olaylar arşivlenir; gece çalışan bir toplu iş, günlük ve haftalık listeleri kesin olarak hesaplayıp hızlı yolun yaklaşık sonuçlarının yerine koyar."
+/>
+
+Bu, [5.5](/asenkron-ve-mimari/batch-ve-stream/)'teki iki yollu düzendir: **hızlı ve yaklaşık** akış yolu, **yavaş ve kesin** toplu yol.
+
+## 6. Derinleşme
+
+### Tek makinede: sayaç ve küçük bir yığın
+
+Kahveciler için iş basittir: her kahvecinin sayısını bir sözlükte tut; top-10'u bulmak için bütün sözlüğü sıralamak yerine, **10 elemanlı bir en-küçük yığını** (min-heap) dolaş. Yığının tepesinde, listedeki en küçük sayı durur; yeni bir öğe ondan büyükse tepedekini atıp yenisini koy. 50.000 kahveciyi bu şekilde taramak, hepsini sıralamaktan çok daha ucuzdur: n öğe için n log n yerine n log k işlem. Sıralamanın sürekli güncel tutulduğu ve her kullanıcının kendi sırasını görebildiği hâlini [7.12](/orta-problemler/liderlik-tablosu/)'de tasarlıyoruz.
+
+### Birçok makinede: anahtara göre böl
+
+Arama terimleri tek makineye sığmaz; sayımı birçok işçiye dağıtmak gerekir. Dağıtmanın **nasıl** yapıldığı, sonucun doğruluğunu belirler:
+
+- Olaylar **rastgele** dağıtılırsa, aynı terim her işçide biraz sayılır. Her işçinin kendi top-10'unu almak ve sonra birleştirmek **yanlış** sonuç verebilir: bir terim her işçide 11. sıradaysa hiçbir yerel listeye girmez, ama toplamda 1. olabilir.
+- Olaylar **anahtara göre** bölünürse (aynı terim hep aynı işçiye, [4.5](/veri-katmani/partitioning-ve-sharding/)), her terimin sayısı tek bir işçide **tam** olarak bulunur. Her işçinin yerel top-10'u alınıp birleştirilir: 16 işçi × 10 = 160 aday arasından en büyük 10'u seçmek, kesin top-10'u verir.
+
+Akışın anahtara göre bölünmesi bu yüzden tasarımın temelidir; bölme anahtarı arama için **terim**, kahveciler için **kahveci** numarasıdır.
+
+### Kayan pencereler
+
+"Son 1 saat" her dakika ilerleyen bir penceredir ([5.5](/asenkron-ve-mimari/batch-ve-stream/)). Her olayı ayrı ayrı saklamak yerine, sayımlar **dakikalık dilimlerde** tutulur. Son 1 saat, son 60 dilimin toplamıdır. Her dakika en eski dilim düşer, yenisi eklenir; toplam, baştan hesaplanmaz: düşen dilimin sayıları çıkarılır, yenisininkiler eklenir.
+
+Uzun pencerelerde daha kaba dilimler kullanılır: son 24 saat için saatlik dilimler, son 7 gün için günlük dilimler. Böylece dilim sayısı her pencerede birkaç düzine ile sınırlı kalır.
+
+### Bellekten tasarruf: count-min sketch
+
+100 milyon farklı terimin her biri için kesin sayaç tutmak pahalıdır; ve bunların ezici çoğunluğu (tek seferlik yazım hataları) top-10'a asla giremez. **Count-min sketch**, sayıları **yaklaşık** olarak, sabit ve küçük bir bellekle tutan bir veri yapısıdır. [4.9](/veri-katmani/bloom-filter/)'daki Bloom filter'ın kardeşidir: Bloom filter "bu öğeyi gördün mü?" sorusunu cevaplar, count-min sketch "**kaç kez** gördün?" sorusunu.
+
+Nasıl çalışır:
+
+1. **d** satır ve **w** sütunluk bir sayı tablosu ve her satır için farklı bir hash fonksiyonu.
+2. Bir terim geldiğinde, her satırda o satırın hash fonksiyonunun gösterdiği hücre **bir artırılır**.
+3. Bir terimin sayısı sorulduğunda, d hücreye bakılır ve **en küçüğü** cevap olarak verilir.
+
+Farklı terimler bazı hücrelerde çakışabilir; bu yüzden tahmin **hiçbir zaman gerçek sayıdan küçük olmaz**, yalnızca biraz büyük olabilir. En küçük hücreyi almak, çakışmaların etkisini en aza indirir.
+
+<Hesap title="Count-min sketch ne kadar küçük, ne kadar yanlış?">
+1. Tablo: **d = 5** satır, **w = 2²¹** ≈ 2,1 milyon sütun, hücre başına 4 bayt: 5 × 2,1 milyon × 4 ≈ **42 MB**. Kesin sayımın 8 GB'ına karşı.
+2. Hata payı yaklaşık e / w × N; günde N = 1 milyar arama için ≈ 2,72 / 2.100.000 × 10⁹ ≈ **1.300**. Yani bir terimin sayısı en fazla yaklaşık 1.300 fazla gösterilir.
+3. Bu sınırın aşılma ihtimali yaklaşık e⁻⁵ ≈ **%0,7**. Bu ihtimal satır sayısıyla katlanarak düşer.
+4. En çok aranan terimler günde **milyonlarca** kez aranır. 1.300'lük bir hata, onların sırasını neredeyse hiç değiştirmez. Sıralamada sorun yalnızca sayıları birbirine çok yakın olan, listenin sonundaki terimlerde çıkar; gereksinim de buna izin veriyordu.
+5. Sketch'ler **toplanabilir**: aynı boyuttaki iki sketch hücre hücre toplandığında, iki dönemin birleşik sketch'i elde edilir. Dakikalık sketch'ler toplanarak saatlik sketch elde edilir.
+</Hesap>
+
+Sketch tek başına "hangi terimler en çok arandı?" sorusunu cevaplamaz; yalnızca sorulan bir terimin sayısını tahmin eder. Bu yüzden yanında **k'dan biraz büyük** bir aday yığını tutulur: her terim geldiğinde sketch güncellenir, tahmini sayısı yığının tepesindekinden büyükse yığına girer.
+
+### Sıcak anahtarlar
+
+Viral bir olay olduğunda tek bir terim ("deprem", bir ünlünün adı) bir anda aramaların %10'unu oluşturabilir. Anahtara göre bölmede bu terimin bütün olayları **tek bir işçiye** gider ve o işçi boğulur ([4.5](/veri-katmani/partitioning-ve-sharding/)'teki sıcak anahtar).
+
+Çözüm, olayları **kaynakta önceden toplamaktır**: her arama sunucusu, olayları tek tek göndermek yerine birkaç saniyelik yerel sayımlarını gönderir: `{ "deprem": 4.210, "kahve": 85, ... }`. Akışa giren mesaj sayısı büyük ölçüde düşer ve sıcak terimin yükü kaynak sunucular arasında paylaşılmış olur.
+
+### Kesin yol
+
+Kahvecilere gönderilen haftalık sıralama e-postası yaklaşık olamaz. Bütün olaylar nesne depolamada arşivlenir ([4.10](/veri-katmani/nesne-depolama/)); gece çalışan bir toplu iş ([8.13](/dagitik-sistemler/mapreduce-ve-gfs/)) günü kesin olarak sayar, günlük ve haftalık listeleri hesaplar ve sonuç deposundaki yaklaşık listelerin yerine koyar. Toplu iş, akış yolunda geç gelen ya da kaybolan olayları da düzeltir.
+
+## 7. Darboğazlar ve takaslar
+
+- **Veritabanı korundu:** sayım işlem veritabanından alındı; sipariş ve arama sistemleri yalnızca akışa bir olay yazar ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)).
+- **Okuma ucuz:** ana ekran hazır bir listeyi okur; saniyede binlerce okuma cache'ten karşılanır.
+- **İşçi çökerse:** akış kalıcıdır; yeni işçi son kaydedilen dilimlerden ve akıştaki konumundan devam eder ([5.3](/asenkron-ve-mimari/teslim-garantileri/)). Kısa bir süre liste birkaç dakika eskiyebilir; `hesaplanma_zamani` bunu gösterir.
+- **Kötüye kullanım:** "trend" listeleri, botların aynı terimi binlerce kez aratarak listeye sokmaya çalışacağı yerlerdir. Bot trafiği sayımdan önce ayıklanır ve aynı kullanıcının aynı terimi kısa sürede tekrar araması bir kez sayılır ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+- **Yaptığımız takaslar:** kısa pencerelerde kesinlikten verdik, bellek ve hız aldık; tazelikten 1 dakika verdik, okuma maliyetini neredeyse sıfıra indirdik; iki yol tutmanın karmaşıklığını, hem hızlı hem kesin sonuç için kabul ettik.
+
+<Takas title="Sayım yöntemleri">
+| | Veritabanı sorgusu | Kesin sayaç + yığın | Count-min sketch + yığın | Gece toplu işi |
+|---|---|---|---|---|
+| Tazelik | Anlık | Saniyeler | Saniyeler | Bir gün |
+| Kesinlik | Kesin | Kesin | Yaklaşık (yalnızca fazla sayar) | Kesin |
+| Bellek | Veritabanında | Farklı öğe sayısıyla büyür | Sabit ve küçük | Diskte |
+| Ölçek | Düşük | Az farklı öğe | Çok farklı öğe | Sınırsız |
+| Uygun yer | Küçük veri, nadir sorgu | Kahveciler gibi sınırlı kümeler | Arama terimleri gibi uzun kuyruklar | Raporlar, düzeltme |
+</Takas>
+
+<Zihin title="seçim gecesi">
+Bir seçim gecesini düşün. Bütün oy pusulaları tek bir salonda, tek bir kişi tarafından sayılsaydı (veritabanı sorgusu), sonuç günler sürerdi. Bunun yerine her sandık kendi oylarını sayar ve yalnızca **toplamları** merkeze bildirir (kaynakta önceden toplama). Her il, kendi sandıklarından gelen sayıları toplar; her parti tek bir yerde sayıldığı için il sonuçları güvenle birleştirilir (anahtara göre bölme).
+
+Akşam saatlerinde televizyonda gördüğün sonuçlar hızlı ama yaklaşıktır: açılan sandıklara göre bir tahmin (hızlı yol). Kesin sonuçlar ise günler sonra, bütün itirazlar ve yeniden sayımlar bittikten sonra ilan edilir (kesin yol). Kimse akşamki tahmin yüzünden kesin sayımdan vazgeçmez; kimse de kesin sayımı beklemek için akşam haberlerini kapatmaz.
+</Zihin>
+
+<Tuzak>
+**Analitik soruyu işlem veritabanına sormak.** "Son bir saatte en çok" gibi sorgular milyonlarca satır tarar. Bunları her sayfa açılışında çalıştırmak, işlem veritabanını asıl işinden alıkoyar. Sayım olay akışından, sonuç önceden hesaplanır.
+
+**Rastgele bölünmüş sayımların yerel top-k listelerini birleştirmek.** Bir öğe her parçada listenin hemen dışında kalıp toplamda birinci olabilir. Ya anahtara göre böl ya da yerel olarak k'dan çok daha fazla aday tutup birleştir.
+
+**Yaklaşık sonucu kesin sanmak.** Count-min sketch sayıları fazla gösterebilir. Bir kahveciye para ödemesi ya da sıralama ödülü gibi kesinlik gereken yerlerde yalnızca kesin sayıma güven.
+</Tuzak>
+
+<KendiniSina soru="8 işçi olayları rastgele alıyor ve her biri kendi top-3 listesini gönderiyor. Bir terim her işçide 4. sırada ve her birinde 1.000 kez geçiyor. Toplam sonuçta ne olur?">
+Terim hiçbir yerel top-3 listesine girmediği için birleştirilmiş sonuçta hiç görünmez. Oysa toplamda 8.000 kez geçmiştir; her işçinin birincisi 1.500 kez geçmişse bile, o birinciler toplamda yalnızca 1.500'de kalabilir ve bu terim gerçekte açık ara birinci olabilir. Çözüm, olayları terime göre bölmektir; böylece her terimin sayısı tek bir işçide tam olur ve yerel listeler güvenle birleştirilir.
+</KendiniSina>
+
+<KendiniSina soru="Count-min sketch neden bir terimin sayısını hiçbir zaman eksik göstermez?">
+Bir terim her geldiğinde, her satırda kendi hücresi kesinlikle artırılır. Başka terimler de aynı hücrelere düşebilir ve onları daha da büyütebilir, ama hiçbir şey bir hücreyi küçültmez. Bu yüzden terimin her satırdaki hücresi en az terimin gerçek sayısı kadardır; bunların en küçüğü de en az gerçek sayı kadardır. Hata yalnızca yukarı doğrudur.
+</KendiniSina>
+
+<KendiniSina soru="Viral bir haber yüzünden tek bir arama terimi aramaların %20'sini oluşturmaya başladı ve o terimi sayan işçi gecikmeye başladı. Ne yaparsın?">
+Olayları kaynakta önceden toplarım: her arama sunucusu birkaç saniyelik yerel sayımlarını tek bir mesaj olarak gönderir, böylece sıcak terim için akışa giren mesaj sayısı büyük ölçüde düşer. Gerekirse sıcak terimin anahtarına bir ek koyup onu birkaç işçiye bölerim ve sonuçta bu parçaları toplarım. Bu süre içinde liste birkaç dakika gecikse bile, hesaplanma zamanı istemciye gösterildiği için kullanıcı yanıltılmaz.
+</KendiniSina>
+
+<Ozet>
+- "En çok k öğe" sorusu işlem veritabanına sorulmaz; sayım **olay akışından** yapılır, sonuç **önceden hesaplanıp** cache'te tutulur.
+- Tek makinede: sözlükte say, **k elemanlı en-küçük yığınla** en büyükleri bul.
+- Birçok makinede: olayları **anahtara göre böl**; yerel top-k listeleri ancak o zaman güvenle birleştirilir.
+- Kayan pencereler **dilimlerle** tutulur; uzun pencerelerde dilimler kabalaşır.
+- **Count-min sketch** sayıları sabit ve küçük bellekle, yalnızca fazla sayarak yaklaşık tutar; toplanabilir.
+- **Sıcak anahtarlar** için olaylar kaynakta önceden toplanır.
+- **Hızlı ve yaklaşık** akış yolu ile **yavaş ve kesin** toplu yol birlikte kullanılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir listede en sık geçen 10 öğeyi nasıl bulursun?"**
+
+"Her öğenin kaç kez geçtiğini bir sözlükte sayarım. Sonra sözlüğü dolaşırken 10 elemanlı bir en-küçük yığın tutarım: yığın dolmadıysa öğeyi eklerim, dolduysa ve öğenin sayısı yığının tepesindeki en küçük sayıdan büyükse tepedekini çıkarıp yenisini eklerim. Sonunda yığında en sık geçen 10 öğe kalır. Bu, bütün sözlüğü sıralamaktan daha ucuzdur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Saniyede on binlerce olay için 'son bir saatte en çok aranan 10 terim' listesini nasıl tutarsın?"**
+
+"Aramaları bir olay akışına yazar ve akışı terime göre bölerim, böylece her terimin sayısı tek bir işçide bulunur. Her işçi dakikalık dilimlerde sayım tutar; son bir saat, son 60 dilimin toplamıdır ve her dakika en eski dilim düşülüp yenisi eklenir. Her işçi kendi top-10'unu çıkarır, bir birleştirici bunları birleştirip sonucu cache'e yazar; ana ekran yalnızca bu hazır listeyi okur. Farklı terim sayısı çok büyükse kesin sayaçlar yerine count-min sketch ve bir aday yığını kullanır, viral terimler için olayları kaynakta önceden toplarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu sistemi hem gerçek zamanlı trend listeleri hem de kesin haftalık raporlar için nasıl tasarlarsın?"**
+
+"İki yol kurarım. Akış yolu, anahtara göre bölünmüş olaylardan dakikalık dilimlerle ve gerektiğinde count-min sketch ile yaklaşık ama taze listeler üretir. Toplu yol, arşivlenmiş olayları gece kesin olarak sayar ve günlük ve haftalık sonuçları hızlı yolun sonuçlarının yerine koyar; geç gelen ve kaybolan olayları da düzeltir. İki yolun aynı sayım tanımını kullandığından emin olurum: bot ayıklama ve aynı kullanıcının tekrarlarını sayma kuralları iki yolda da aynı kod ile uygulanır, yoksa listeler birbirini tutmaz. Sonuçlara hesaplanma zamanını ve hangi yoldan geldiklerini eklerim. İşletme tarafında akış gecikmesini, işçi başına yükü ve iki yolun sonuçları arasındaki farkı izler, farkın belirli bir eşiği aşmasına alarm koyarım. Trend listeleri manipülasyona açık olduğu için ayıklama kurallarını güvenlik ekibiyle birlikte tasarlarım."
+</Mulakat>
+
+<Gezinti ders="en-cok-istenenler" />

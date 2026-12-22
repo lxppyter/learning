@@ -1,0 +1,156 @@
+export const metadata = {
+  title: "4.9 Bloom filter",
+  description: "Çok az bellekle 'bu öğe kümede var mı?' sorusuna 'kesinlikle yok' ya da 'belki var' diye cevap veren olasılıksal yapı: bit dizisi ve hash fonksiyonları, yanlış pozitif oranının hesabı, sınırları ve LSM-Tree'den cache korumasına kullanıldığı yerler.",
+};
+
+<Baslik
+  ders="bloom-filter"
+  lead="Bazen bir sorunun kesin cevabı pahalıdır ama 'kesinlikle hayır' cevabı çok ucuz verilebilir. Bloom filter tam olarak bunu yapar: birkaç megabaytlık bir bit dizisiyle, milyonlarca öğelik bir kümede olmayan şeylerin neredeyse hepsini veritabanına hiç sormadan eler."
+/>
+
+<Senaryo>
+Fincan'ın kayıt ekranında kullanıcı adı yazılırken her harfte "bu ad alınmış mı?" kontrolü yapılıyordu. **50 milyon** kullanıcı vardı ve kayıt ekranı her gün yüz binlerce kez açılıyordu; kontrol isteklerinin sayısı saniyede binlere çıkıyordu.
+
+Yazılan adların büyük çoğunluğu, özellikle yarım kalmış olanlar ("ays", "aysek", "aysekahv"), **hiç alınmamış** adlardı. Ama her biri için veritabanına bir sorgu gidiyordu.
+
+Bir de [3.6](/buyume/eviction-ve-invalidation/)'daki sorun duruyordu: biri var olmayan kahveci numaralarıyla istek yağdırınca her istek cache'i delip veritabanına iniyordu.
+</Senaryo>
+
+## Soru: "bu kümede var mı?"
+
+İki sorunun ortak noktası şu: büyük bir kümede bir öğenin olup olmadığını soruyoruz ve cevap çoğu zaman **hayır**. Bütün kümeyi bellekte tutmak pahalı (50 milyon kullanıcı adı ve hash tablosunun ek yükü gigabaytları bulur), her seferinde veritabanına sormak da yavaş.
+
+**Bloom filter**, bu soruya çok az bellekle iki cevaptan birini verir:
+
+- **"Kesinlikle yok."** Bu cevap her zaman doğrudur.
+- **"Belki var."** Bu cevap çoğu zaman doğrudur ama bazen yanılır. Öğe aslında kümede olmadığı halde "belki var" diyebilir. Buna **yanlış pozitif** denir.
+
+Tersi asla olmaz: kümede olan bir öğe için "kesinlikle yok" denmez. Yani yanlış negatif yoktur.
+
+## Nasıl çalışır?
+
+Bloom filter iki parçadan oluşur: başlangıçta hepsi **0** olan, **m** bitlik bir dizi ve **k** tane farklı hash fonksiyonu. Her hash fonksiyonu bir öğeyi 0 ile m-1 arasında bir sayıya çevirir.
+
+- **Ekleme:** öğe k hash fonksiyonundan geçirilir ve çıkan k konumdaki bitlerin hepsi **1** yapılır.
+- **Sorgu:** öğe yine k hash fonksiyonundan geçirilir ve o k konuma bakılır. **Herhangi biri 0** ise öğe kesinlikle eklenmemiştir. **Hepsi 1** ise "belki var" denir.
+
+Küçük bir örnek: **10** bitlik bir dizi ve **2** hash fonksiyonu.
+
+| Adım | h1 | h2 | Sonuç | Dizi (0'dan 9'a) |
+|---|---|---|---|---|
+| "ayse" ekle | 2 | 7 | 2 ve 7 bitleri 1 olur | 0 0 **1** 0 0 0 0 **1** 0 0 |
+| "ali" ekle | 4 | 7 | 4 biti 1 olur, 7 zaten 1 | 0 0 1 0 **1** 0 0 1 0 0 |
+| "elif" var mı? | 2 | 5 | 5 biti **0**: kesinlikle yok | |
+| "mert" var mı? | 4 | 2 | İkisi de 1: **belki var** | |
+
+"mert" hiç eklenmedi; ama onun bitleri "ayse" ve "ali" tarafından 1 yapılmıştı. İşte yanlış pozitif budur. Dizi doldukça, yani daha çok bit 1 oldukça, bu ihtimal artar.
+
+<Diyagram
+  baslik="[Bloom filter] bir kapı görevlisi gibi"
+  ipucu="olmayanlar veritabanına hiç gitmez"
+  kutular={[
+    { id: "istek", ad: "Kullanıcı adı", alt: "alınmış mı?", tur: "istemci", x: 0, y: 0.5 },
+    { id: "bloom", ad: "Bloom filter", alt: "bellekte, birkaç on MB", tur: "cache", x: 1.5, y: 0.5 },
+    { id: "yok", ad: "Hemen cevap", alt: "kesinlikle yok", tur: "sunucu", x: 3, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "kesin cevap", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "istek", e: "bloom" },
+    { den: "bloom", e: "yok", etiket: "bir bit 0" },
+    { den: "bloom", e: "db", etiket: "hepsi 1", kesikli: true },
+  ]}
+  aciklama="Adların çoğu hiç alınmamış olduğu için Bloom filter onları anında eler. Yalnızca 'belki var' denenler veritabanına sorulur; yanlış pozitifler orada düzeltilir. Bloom filter yanılsa bile sonuç yanlış olmaz, yalnızca bir sorgu boşa gider."
+/>
+
+## Ne kadar bellek, ne kadar hata?
+
+Yanlış pozitif oranı üç şeye bağlıdır: bit sayısı (m), öğe sayısı (n) ve hash fonksiyonu sayısı (k). Formülü ezberlemek gerekmez; pratikte kullanılan sonuç şudur:
+
+- Öğe başına yaklaşık **10 bit** ayırırsan, yanlış pozitif oranı yaklaşık **%1** olur. Bunun için en iyi hash sayısı **7** civarındadır.
+- Öğe başına her **5 bit daha** eklemek, yanlış pozitif oranını kabaca **on kat** düşürür.
+
+<Hesap title="50 milyon kullanıcı adı">
+1. Bütün adları bir hash tablosunda tutmak: ad başına ortalama **20 bayt** ve yapının ek yükü ile birlikte kabaca **2-3 GB** bellek.
+2. %1 yanlış pozitifli bir Bloom filter: 50 × 10⁶ × 10 bit = 500 milyon bit ≈ **60 MB**.
+3. %0,1 için öğe başına yaklaşık 15 bit: **90 MB**. Bu, her uygulama sunucusunun belleğine rahatça sığar.
+4. Saniyede **5.000** kontrol geliyor ve bunların **%90**'ı alınmamış adlar. Bloom filter bunların neredeyse hepsini eler: veritabanına giden sorgu saniyede 5.000'den 500 + (4.500 × %1) ≈ **545**'e iner.
+5. Veritabanına giden yük yaklaşık **dokuzda birine** düştü; bunun için harcanan bellek 60 MB.
+</Hesap>
+
+## Sınırları
+
+Bloom filter sihirli değil; üç önemli sınırı var:
+
+- **Silme yoktur.** Bir öğeyi silmek için bitlerini 0 yaparsan, o bitleri paylaşan başka öğeleri de silmiş olursun ve "kesinlikle yok" cevabı yanlış hale gelir. Silmenin gerektiği yerde **sayan Bloom filter** (counting Bloom filter) kullanılır: her konumda bir bit yerine küçük bir sayaç tutulur. Bedeli birkaç kat daha fazla bellektir. Çoğu zaman daha basit yol, filtreyi belli aralıklarla baştan oluşturmaktır.
+- **Boyut baştan seçilir.** Filtre, beklenen öğe sayısına göre boyutlandırılır. Öngörülenden çok daha fazla öğe eklenirse bitlerin çoğu 1 olur ve yanlış pozitif oranı hızla tırmanır. Büyüyen kümeler için ya filtre daha büyük boyutla yeniden kurulur ya da dolanın yanına yeni bir filtre eklenir.
+- **İçindekileri söylemez.** Bloom filter'dan öğeleri geri okuyamazsın; yalnızca "var mı?" sorusuna cevap verir.
+
+## Nerelerde kullanılır?
+
+- **LSM-Tree veritabanları:** her diskteki dosyanın bir Bloom filter'ı vardır. Bir anahtar aranırken "bu dosyada kesinlikle yok" denen dosyalar hiç okunmaz ([4.2](/veri-katmani/indeks-btree-lsm/)). Cassandra, RocksDB ve HBase'de okuma performansının önemli bir parçasıdır.
+- **Cache delinmesine karşı:** var olan bütün anahtarlar bir Bloom filter'da tutulur; olmayan anahtarlarla gelen istekler veritabanına hiç inmez ([3.6](/buyume/eviction-ve-invalidation/)).
+- **Web crawler'lar:** milyarlarca adres arasında "bu sayfayı daha önce ziyaret ettim mi?" sorusu ([7.4](/orta-problemler/web-crawler/)). Yanlış pozitif, bir sayfanın nadiren atlanması demektir; çoğu zaman kabul edilebilir.
+- **Bir kez istenenleri cache'lememek:** bazı CDN'ler bir dosyayı ilk istendiğinde değil, **ikinci** istendiğinde cache'e alır. "Bu dosya daha önce bir kez istendi mi?" sorusu bir Bloom filter'la cevaplanır; yalnızca bir kez istenip bir daha hiç istenmeyen dosyalar cache'i doldurmaz ([3.7](/buyume/cdn/)).
+- **Öneri sistemleri:** "bu kullanıcıya bu içeriği daha önce gösterdim mi?" sorusu.
+
+<Takas title="Bloom filter, hash kümesi ve doğrudan sorgu">
+| | Doğrudan veritabanı sorgusu | Bellekte hash kümesi | Bloom filter |
+|---|---|---|---|
+| Doğruluk | Kesin | Kesin | "Yok" kesin, "var" olasılıklı |
+| Bellek (50 M öğe) | Uygulama belleği gerekmez | Birkaç GB | Birkaç on MB |
+| Hız | Ağ ve disk: milisaniyeler | Nanosaniyeler | Nanosaniyeler |
+| Silme | Var | Var | Yok (sayan türde var) |
+| Uygun yer | Kesin cevabın gerektiği her yer | Küme küçükse | Cevabın çoğunun "yok" olduğu büyük kümeler, arkasında kesin bir kontrol varken |
+</Takas>
+
+<Zihin title="kapı görevlisinin kartı">
+Bir düğünün kapısında görevli duruyor ama elinde beş yüz kişilik bir liste yok; çok yer tutar ve aramak zaman alır. Elinde yüz kutucuklu küçük bir kart var. Her davetlinin adı üç farklı kurala göre üç kutucuğa denk geliyor ve davetliler belirlenirken o kutucuklar işaretlenmiş.
+
+Biri geldiğinde görevli onun adına denk gelen üç kutucuğa bakar. Biri bile boşsa, bu kişi kesinlikle davetli değildir; kibarca geri çevirir. Üçü de işaretliyse büyük ihtimalle davetlidir; emin olmak için içerideki asıl listeye bakılmasını ister. Bazen başkalarının işaretleri tesadüfen birinin üç kutucuğunu da doldurmuştur; asıl liste bu hatayı yakalar. Kart ne kadar büyük olursa böyle tesadüfler o kadar azalır.
+</Zihin>
+
+<Tuzak>
+**"Belki var" cevabını kesin saymak.** Bloom filter tek başına "bu ad alınmış" diyemez; yalnızca "alınmamış" diyebilir. "Belki var" cevabından sonra mutlaka kesin bir kontrol gerekir. Aksi halde %1 ihtimalle boş bir kullanıcı adı "alınmış" görünür.
+
+**Filtreyi büyümeye göre boyutlandırmamak.** 10 milyon öğe için kurulmuş bir filtreye 50 milyon öğe eklenirse bitlerin büyük kısmı 1 olur ve neredeyse her sorguya "belki var" der. Filtre işe yaramaz hale gelir ama hiçbir hata vermez. Doluluk oranını izle ve gerektiğinde yeniden kur.
+</Tuzak>
+
+<KendiniSina soru="Bir Bloom filter bir e-posta adresi için 'kesinlikle yok' dedi. Bu cevabın yanlış olma ihtimali nedir?">
+Sıfır. Adres eklenmiş olsaydı, ona denk gelen bütün bitler 1 yapılmış olurdu; bitlerden birinin 0 olması, adresin hiç eklenmediğini kesin olarak gösterir. Tek istisna, biri bitleri sıfırlayarak silmeye çalışmışsa olur; bu yüzden basit Bloom filter'da silme yapılmaz.
+</KendiniSina>
+
+<KendiniSina soru="100 milyon öğe için %1 yanlış pozitifli bir Bloom filter yaklaşık ne kadar bellek ister? Oranı %0,01'e indirmek istersen?">
+Öğe başına yaklaşık 10 bit: 100 × 10⁶ × 10 = 1 milyar bit ≈ **125 MB**. Her 5 bit oranı kabaca on kat düşürdüğü için %0,01 (yüz kat daha az) için öğe başına yaklaşık 20 bit gerekir: **250 MB** civarı.
+</KendiniSina>
+
+<KendiniSina soru="Bir sistemde kullanıcıların engellediği hesaplar bir Bloom filter'da tutuluyor ve kullanıcılar engeli kaldırabiliyor. Bu tasarımın sorunu nedir?">
+Basit Bloom filter'dan öğe silinemez. Engel kaldırıldığında hesap filtrede kalır ve sistem onu engelliymiş gibi davranmaya devam edebilir. Sayan bir Bloom filter kullanmak, filtreyi düzenli aralıklarla güncel listeden yeniden kurmak ya da "belki var" cevabından sonra kesin listeye bakmak gerekir. Bu kesin kontrol zaten her durumda yapılmalıdır.
+</KendiniSina>
+
+<Ozet>
+- **Bloom filter**, "bu öğe kümede var mı?" sorusuna çok az bellekle cevap verir: **"kesinlikle yok"** ya da **"belki var"**.
+- Bir bit dizisi ve k hash fonksiyonu kullanır: eklerken k biti 1 yapar; sorguda k bitten biri 0 ise öğe kesinlikle yoktur.
+- **Yanlış pozitif** olur, **yanlış negatif** olmaz. Öğe başına ~10 bit yaklaşık %1 yanlış pozitif verir; her 5 bit oranı kabaca on kat düşürür.
+- Basit filtreden **silme yapılmaz**; boyut baştan seçilir; dolarsa işe yaramaz hale gelir.
+- LSM-Tree okumaları, cache delinmesine karşı koruma, crawler'lar ve CDN'lerde kullanılır. Arkasında her zaman kesin bir kontrol durur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bloom filter nedir?"**
+
+"Bir öğenin bir kümede olup olmadığını çok az bellekle kontrol eden bir veri yapısıdır. Cevabı 'kesinlikle yok' ya da 'belki var' olur. 'Yok' dediğinde her zaman doğrudur, 'var' dediğinde ise küçük bir ihtimalle yanılabilir. Bu yüzden 'belki var' cevabından sonra veritabanı gibi kesin bir kaynağa bakılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir Bloom filter'ın yanlış pozitif oranını ne belirler, nasıl düşürürsün?"**
+
+"Bit dizisinin büyüklüğü, eklenen öğe sayısı ve hash fonksiyonu sayısı. Dizi dolup bitlerin çoğu 1 oldukça yanlış pozitif artar. Oranı düşürmek için öğe başına daha çok bit ayırırım; her öğe için yaklaşık 10 bit yüzde bir civarı, her 5 bit fazlası kabaca on kat daha düşük oran verir. Hash sayısını da bit ve öğe sayısına göre en iyi değere yakın seçerim; çok az hash ayırt edicilik sağlamaz, çok fazlası diziyi hızla doldurur. En önemlisi, filtreyi beklenen en büyük öğe sayısına göre boyutlandırır ve doluluğunu izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"LSM-Tree tabanlı bir veritabanında Bloom filter'lar okuma performansını nasıl etkiler ve neyi ayarlarsın?"**
+
+"Bir anahtar okunurken bellekteki tablodan sonra diskteki dosyalara yeniden eskiye bakılır; Bloom filter'lar 'bu dosyada kesinlikle yok' diyerek dosyaların neredeyse hepsini atlatır ve olmayan anahtar aramalarını neredeyse bedava hale getirir. Ayarladığım şey bellek ile yanlış pozitif arasındaki dengedir: anahtar başına bit sayısı arttıkça gereksiz disk okumaları azalır ama filtreler belleğe sığmaz hale gelebilir ve bellekte olmayan bir filtre faydasını kaybeder. En çok okunan seviyelerde daha düşük oran, nadiren okunanlarda daha yüksek oran seçebilirim. Aralık sorgularında anahtar ön ekine göre filtre kullanmak da bir seçenektir; çünkü tam anahtar filtresi aralık aramasına yardım etmez."
+</Mulakat>
+
+<Gezinti ders="bloom-filter" />

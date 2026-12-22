@@ -1,0 +1,165 @@
+export const metadata = {
+  title: "9.1 Riski kabullenmek ve error budget",
+  description: "Yüzde yüz güvenilirliğin neden yanlış hedef olduğu: her ek dokuzun maliyeti, kullanıcının zaten gördüğü arızalar, hedefi ürünün ihtiyacına göre seçmek; error budget (hata bütçesi) ile hız ve güvenilirlik arasındaki çekişmeyi sayıya bağlamak, bütçe bitince ne olacağına önceden karar vermek ve bütçeyi bilinçli harcamak.",
+};
+
+<Baslik
+  ders="error-budget"
+  lead="Yeni başlayan biri için doğru hedef apaçık görünür: sistem hiç çökmesin. Ama hiç çökmeyen bir sistem hem imkânsızdır hem de onu kovalamak, ekibin yeni hiçbir şey yapamamasına yol açar. Güvenilirlik mühendisliği tam tersi bir cümleyle başlar: ne kadar arızaya izin verdiğimizi açıkça seçelim. Bu ders o seçimi ve seçimi bir yönetim aracına çeviren error budget (hata bütçesi) fikrini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'da iki ekip arasında her ay aynı tartışma yaşanıyordu. Ürün ekibi her hafta yeni özellik çıkarmak istiyordu; altyapı ekibi ise her sürümden sonra gelen hata dalgasından bıkmıştı ve "sürümleri ayda bire indirelim" diyordu.
+
+Toplantılar şu cümlelerle geçiyordu: "Sistem yeterince güvenilir değil." "Ne kadar güvenilir olması gerekiyor?" "Daha güvenilir." Kimse bir sayı söylemiyordu. Ne zaman hızlanılabileceğine ya da ne zaman durulması gerektiğine dair ortak bir ölçü yoktu; karar, kimin daha yüksek sesle konuştuğuna kalıyordu.
+</Senaryo>
+
+## Yüzde yüz neden yanlış hedef?
+
+**Her ek dokuz çok daha pahalıdır.** %99'dan %99,9'a çıkmak izin verilen kesintiyi ayda 7 saatten 43 dakikaya indirir; %99,99 ise 4 dakikaya ([1.6](/temeller/erisilebilirlik-ve-spof/)). Her adımda daha fazla kopya, daha fazla bölge, daha yavaş ve dikkatli sürümler, daha fazla nöbet gerekir. Maliyet dokuz başına kabaca katlanır.
+
+**Kullanıcı farkı göremez.** Kullanıcının telefonu, ev internet bağlantısı ve mobil ağı zaten %99 ile %99,9 arasında güvenilirdir. Fincan %99,999'a çıksa bile kullanıcı, kendi bağlantısının kopukluklarını Fincan'ın arızasından ayıramaz. Kullanıcının hiç fark etmeyeceği bir dokuza para ve zaman harcamak, o kaynağı başka bir yerden almak demektir.
+
+**Hız kaybolur.** Hiç arıza istemeyen bir ekip, hiç değişiklik yapmamaya yönelir. Arızaların çoğu değişikliklerden doğar; değişikliği durdurmak arızayı azaltır ama ürünü de dondurur.
+
+Bu yüzden doğru soru "nasıl hiç çökmeyiz?" değil, "**ne kadar** güvenilir olmamız gerekiyor ve bunun ötesine geçmeden ne kadar hızlı ilerleyebiliriz?" sorusudur.
+
+## Hedefi seçmek
+
+Hedef teknik bir değer değil, bir **ürün kararıdır**. Sorulacak sorular:
+
+- **Kullanıcı ne bekliyor?** Bir ödeme sayfası ile bir "önerilen kahveciler" kutusunun beklentisi aynı değildir.
+- **Arızanın bedeli ne?** Kaybedilen sipariş başına gelir, kahvecilerin güveni, sözleşmeden doğan cezalar ([9.2](/ileri-seviye/sli-slo-sla/)).
+- **Rakipler ve alternatifler ne sunuyor?** Kullanıcı başka bir uygulamaya bir dokunuşla geçebiliyorsa beklenti yükselir.
+- **Ek dokuzun maliyeti ne?** İkinci bölge, nöbet ekibi, yavaşlayan sürümler.
+
+Fincan'ın kararı, hizmetin parçalarına göre farklı hedefler oldu: sipariş ve ödeme **%99,95**, kahveci paneli **%99,9**, öneriler **%99**.
+
+## Error budget
+
+Hedef %99,9 ise, **%0,1'lik başarısızlık bir izin**dir. Error budget, bu iznin belirli bir dönemdeki miktarıdır:
+
+<Hesap title="Fincan'ın sipariş hizmetinin bütçesi">
+1. Hedef: 30 günlük pencerede isteklerin **%99,95**'i başarılı.
+2. Bütçe: isteklerin **%0,05**'i başarısız olabilir.
+3. Ayda **600 milyon** sipariş isteği: bütçe 600.000.000 × 0,0005 = **300.000** başarısız istek.
+4. Süre olarak düşünülürse: 30 gün × 24 saat × 60 dakika × 0,0005 ≈ **21,6 dakika** tam kesinti.
+5. Ayın ilk iki haftasında bir sürüm hatası 120.000 isteği başarısız yaptı ve bir veritabanı failover'ı 60.000 istek kaybettirdi. Harcanan: **180.000**, bütçenin **%60**'ı. Kalan: 120.000 istek ya da ~8,6 dakika.
+</Hesap>
+
+Bütçe, iki ekibin ortak para birimidir:
+
+- **Bütçe varken** ürün ekibi hızlı ilerler: sık sürüm, deneyler, riskli ama değerli değişiklikler. Bütçe zaten bu riskler için ayrılmıştır.
+- **Bütçe biterken** öncelik güvenilirliğe kayar: sürümler yavaşlar ya da durur, ekip arızaların sebeplerini düzeltir.
+
+Tartışma artık "daha güvenilir olmalı" değil, "bu ay bütçenin %60'ını harcadık, kalan sürümleri nasıl yapalım?" olur. Sayı herkes için aynıdır.
+
+## Bütçe politikası: önceden karar vermek
+
+Bütçe bittiğinde ne olacağı, bütçe bitmeden **yazılı** olarak kararlaştırılır. Kriz anında verilen kararlar, yine sesi yüksek olana kalır. Fincan'ın politikası:
+
+1. **Bütçenin %50'si harcandığında:** riskli sürümler (veritabanı şeması, altyapı değişikliği) ek onay ister.
+2. **%100'ü harcandığında:** güvenlik düzeltmeleri ve güvenilirlik iyileştirmeleri dışında sürüm yapılmaz. Bütçe yenilenene kadar (pencere kaydıkça) ekip, bütçeyi tüketen sebepleri düzeltir.
+3. **Tek bir olay bütçenin %20'sinden fazlasını tükettiyse:** zorunlu bir postmortem yazılır ([9.5](/ileri-seviye/olay-yonetimi/)).
+4. **Bütçe sürekli harcanmadan kalıyorsa:** bu da bir sinyaldir. Ya hedef gereğinden yüksektir ya da ekip gereğinden yavaştır. Hedef ve sürüm hızı yeniden konuşulur.
+
+Son madde sık unutulur: bütçenin hiç harcanmaması bir başarı değildir. Kullanıcıların zaten görmediği bir güvenilirlik için hızdan feragat edilmiş demektir.
+
+<Diyagram
+  baslik="Bütçe kararları yönlendirir"
+  ipucu="aynı sayı, iki ekip"
+  kutular={[
+    { id: "slo", ad: "Hedef", alt: "%99,95 / 30 gün", tur: "sunucu", x: 0, y: 0.8 },
+    { id: "olc", ad: "Ölçülen başarı", alt: "gerçek istekler", tur: "veri", x: 0, y: 2 },
+    { id: "but", ad: "Kalan bütçe", alt: "%40", tur: "cache", x: 1.5, y: 1.4 },
+    { id: "hiz", ad: "Hızlan", alt: "sürüm, deney", tur: "istemci", x: 3, y: 0.6 },
+    { id: "dur", ad: "Yavaşla", alt: "güvenilirlik işi", tur: "istemci", x: 3, y: 2.2 },
+  ]}
+  oklar={[
+    { den: "slo", e: "but" },
+    { den: "olc", e: "but" },
+    { den: "but", e: "hiz", etiket: "bütçe var" },
+    { den: "but", e: "dur", etiket: "bitti", kesikli: true },
+  ]}
+  vurgu={["but"]}
+  aciklama="Hedef ve ölçülen başarı birlikte kalan bütçeyi verir. Bütçe varken ekip sürüm ve deneylerle hızlı ilerler; bittiğinde önceden kararlaştırılmış politika devreye girer ve öncelik güvenilirlik işine kayar."
+/>
+
+## Bütçeyi bilinçli harcamak
+
+Bütçe yalnızca kazara arızalarla harcanmaz; bilerek de harcanabilir:
+
+- **Planlı bakım:** kısa kesinti gerektiren bir veritabanı yükseltmesi, bütçeden harcanır ve önceden duyurulur.
+- **Deney ve kademeli sürüm:** yeni bir özelliği kullanıcıların %5'ine açmak küçük bir risk alır ([9.6](/ileri-seviye/surum-muhendisligi/)).
+- **Bilinçli arıza tatbikatları:** failover'ın gerçekten çalıştığını üretimde denemek ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)). Kontrollü bir küçük kesinti, gerçek bir felakette büyük bir kesintiyi önler.
+
+Bir de **bağımlılıkların** bütçesi vardır: Fincan'ın ödeme kuruluşu %99,9 sunuyorsa, ödeme adımı ondan daha güvenilir olamaz. Bir hizmet, kritik bağımlılıklarının toplam güvenilirliğinden yüksek bir hedef vaat edemez; ya bağımlılığa alternatif eklenir ya da hedef ona göre seçilir.
+
+<Takas title="Hedefi yüksek mi düşük mü seçmeli?">
+| | Yüksek hedef (%99,99) | Orta hedef (%99,9) | Düşük hedef (%99) |
+|---|---|---|---|
+| Aylık izin | ~4 dakika | ~43 dakika | ~7 saat |
+| Sürüm hızı | Yavaş, çok kontrollü | Dengeli | Hızlı |
+| Altyapı maliyeti | Çok bölge, çok kopya | Bölge içi yedeklilik | Basit |
+| Nöbet yükü | Ağır, dakikalar içinde müdahale | Orta | Hafif |
+| Uygun yer | Ödeme, kimlik doğrulama | Ana ürün akışları | İç araçlar, öneriler |
+</Takas>
+
+<Zihin title="arabanın bakım bütçesi">
+Bir taksi şirketi düşün. Araçlar hiç arıza yapmasın diye her gün servise girse, hiçbiri yolcu taşıyamaz. Hiç servise girmezse yolda kalır. Şirket bir denge seçer: "Araç başına yılda en fazla 3 gün arıza kabul ediyoruz."
+
+Yılın ilk yarısında bir aracın 1 günü kullanıldıysa, şoför yeni bir güzergâhı denemekte serbesttir. 3 gün dolmuşsa, araç yeni bir şey denemez; bir sonraki bakıma kadar yalnızca bilinen güvenli güzergâhlarda çalışır ve arızanın sebebi düzeltilir. Ve hiçbir yılda tek bir gün bile kullanılmıyorsa, belki araçlar gereğinden sık servise gidiyordur.
+</Zihin>
+
+<Tuzak>
+**Yüzde yüzü hedeflemek.** İmkânsızdır ve ekibi her değişikliğe karşı direnen bir yapıya iter. Her zaman bir sayı seç ve bu sayının altında kalan arızayı kabul et.
+
+**Hedefi teknik ekibin tek başına seçmesi.** Hedef bir ürün kararıdır; arızanın bedelini ve ek dokuzun maliyetini birlikte bilen ürün, iş ve mühendislik birlikte seçmelidir.
+
+**Bütçe politikasını kriz anında yazmak.** Bütçe bittiğinde ne olacağı önceden kararlaştırılmazsa, politika her seferinde yeniden tartışılır ve en baskın ses kazanır.
+
+**Harcanmayan bütçeyi başarı saymak.** Sürekli kullanılmayan bütçe, hedefin yüksek ya da ekibin gereğinden yavaş olduğunu gösterir.
+
+**Bağımlılıklardan daha yüksek bir hedef vaat etmek.** Kritik yoldaki bir dış hizmetin güvenilirliği, senin hedefinin üst sınırıdır.
+</Tuzak>
+
+<KendiniSina soru="Bir yönetici 'kullanıcılarımız için %99,999 erişilebilirlik istiyoruz' diyor. Ona ne sorarsın?">
+Önce arızanın gerçek bedelini sorarım: bir dakikalık kesinti kaç sipariş ve ne kadar güven kaybettiriyor? Sonra kullanıcının zaten gördüğü arızaları hatırlatırım: kullanıcının telefonu ve bağlantısı %99 ile %99,9 arasında güvenilir, %99,999 kullanıcının fark edebileceği bir iyileşme değil. Ardından bu hedefin maliyetini ortaya koyarım: birden çok bölge, ayda 26 saniyelik kesinti izni, çok yavaş sürümler ve ağır nöbet. Son olarak kritik bağımlılıkların güvenilirliğine bakarım; onlar daha düşükse hedef zaten ulaşılamaz. Genellikle hizmetin parçalarına göre farklı ve daha gerçekçi hedefler öneririm.
+</KendiniSina>
+
+<KendiniSina soru="Ekibin ayın 10'unda bütçenin tamamını harcadı. Sonraki 20 gün ne olur?">
+Önceden yazılmış politika devreye girer: güvenlik düzeltmeleri ve güvenilirlik iyileştirmeleri dışında sürüm yapılmaz. Ekip bütçeyi neyin tükettiğini inceler; büyük olaylar için postmortem yazar ve tekrarlanmasını önleyecek işleri öne alır. Pencere kaydıkça eski arızalar pencereden çıkar ve bütçe yavaş yavaş geri gelir; politika belirli bir eşik geri geldiğinde normal sürüm hızına dönülmesini tanımlar.
+</KendiniSina>
+
+<KendiniSina soru="Bir hizmetin bütçesi bir yıldır hiç yarıya bile inmedi. Bu iyi bir haber mi?">
+Tek başına iyi bir haber değildir. Ya hedef kullanıcının ihtiyacından yüksek seçilmiştir ve gereksiz maliyetle korunuyordur, ya da ekip gereğinden temkinli davranıp sürüm hızından ve deneylerden fazla feragat etmektedir. Hedefi kullanıcı beklentisiyle yeniden karşılaştırır; bütçeyi daha sık sürüm, deney ya da arıza tatbikatı için bilinçli olarak harcamayı ya da altyapı maliyetini düşürmeyi düşünürüm.
+</KendiniSina>
+
+<Ozet>
+- %100 güvenilirlik **imkânsız**, **pahalı** ve kullanıcının **fark edemeyeceği** bir hedeftir.
+- Hedef bir **ürün kararıdır**: kullanıcı beklentisi, arızanın bedeli ve ek dokuzun maliyeti birlikte tartılır.
+- **Error budget**, hedefin izin verdiği başarısızlık miktarıdır; hız ve güvenilirlik arasındaki tartışmayı **ortak bir sayıya** bağlar.
+- Bütçe bittiğinde ne olacağı **önceden yazılır**: sürümleri yavaşlatmak, postmortem, güvenilirlik işi.
+- Bütçe **bilinçli harcanabilir**: bakım, kademeli sürüm, arıza tatbikatı. Hiç harcanmayan bütçe de bir sinyaldir.
+- Bir hizmet, **kritik bağımlılıklarından** daha güvenilir olamaz.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Error budget nedir?"**
+
+"Bir hizmetin güvenilirlik hedefinin izin verdiği başarısızlık miktarıdır. Hedef ayda isteklerin %99,9'unun başarılı olmasıysa, kalan %0,1 bütçedir. Bütçe varken ekip yeni sürümler ve denemelerle hızlı ilerleyebilir; bütçe biterse sürümler yavaşlatılır ve ekip güvenilirliği artıracak işlere odaklanır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Neden %100 erişilebilirlik hedeflemeyiz?"**
+
+"Üç sebepten. Birincisi, her ek dokuz maliyeti katlar: daha fazla kopya, bölge, nöbet ve daha yavaş sürümler gerekir. İkincisi, kullanıcı belli bir noktadan sonra farkı göremez; kendi cihazı ve bağlantısı zaten daha az güvenilirdir. Üçüncüsü, arızaların çoğu değişikliklerden doğduğu için yüzde yüzü kovalamak ekibi değişiklik yapmamaya iter ve ürün donar. Bunun yerine ürünün ihtiyacına göre bir hedef seçer ve aradaki farkı hız için kullanırız."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir organizasyonda error budget politikasını nasıl kurarsın?"**
+
+"Önce kullanıcı açısından anlamlı ölçümleri ve her hizmetin hedefini ürün ve iş ekipleriyle birlikte belirlerim. Sonra bütçe bittiğinde ve belirli eşiklere gelindiğinde ne olacağını yazılı bir politikaya dökerim; politikayı ürün, mühendislik ve yönetim imzalar, böylece kriz anında tartışma çıkmaz. Bütçenin durumunu herkesin görebileceği bir panoda gösterir, bütçeyi hızla tüketen olaylar için postmortem zorunluluğu koyarım. Bağımlılıkların hedeflerini zincir boyunca hizalar, kritik bağımlılığın gücünü aşan hedefleri reddederim. Bütçenin hiç harcanmadığı hizmetlerde hedefi ya da sürüm hızını yeniden konuşurum. Politikayı da düzenli aralıklarla, gerçek olaylardan öğrendiklerimizle güncellerim."
+</Mulakat>
+
+<Gezinti ders="error-budget" />

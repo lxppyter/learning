@@ -1,0 +1,226 @@
+export const metadata = {
+  title: "7.7 Dosya senkronu",
+  description: "Dosyaları birden çok cihaz arasında eşitlemek: dosyayı bloklara bölmek ve yalnızca değişen blokları göndermek, içerik tanımlı bölme, blokları özetleriyle tekilleştirmek, üst veriyi blok verisinden ayırmak, sürümler ve iyimser eşzamanlılıkla çakışma tespiti, değişikliklerin cihazlara bildirilmesi ve çevrimdışı çalışma.",
+};
+
+<Baslik
+  ders="dosya-senkronu"
+  lead="Bir klasöre bir dosya koyarsın ve birkaç saniye sonra telefonunda, tabletinde, iş arkadaşının bilgisayarında belirir. Arkasında iki ayrı problem vardır: büyük dosyaları ağda verimli taşımak ve birçok cihazın aynı dosyayı değiştirdiği bir dünyada hangi sürümün doğru olduğuna karar vermek. Bu ders ikisini birlikte tasarlıyor."
+/>
+
+<Senaryo>
+Fincan, kahvecilere "Fincan Dosyalar" adında bir klasör verdi: menü tasarımları, ürün fotoğrafları, tedarikçi faturaları dükkândaki bilgisayar, kasadaki tablet ve sahibin telefonu arasında eşitleniyordu.
+
+İlk sürüm basitti: bir dosya değişince tamamı yeniden yükleniyordu. Moda Kahve Evi'nin sahibi 300 MB'lık menü tasarım dosyasında tek bir fiyatı değiştirdi; dosya dükkânın yavaş internetinden **20 dakikada** yüklendi.
+
+Daha kötüsü ertesi gün oldu. Sahip evde, çevrimdışıyken menüde latte fiyatını değiştirdi; aynı sırada dükkândaki çalışan aynı dosyada çay fiyatını değiştirdi. Sahibin bilgisayarı internete bağlanınca kendi sürümünü yükledi ve çalışanın değişikliği **sessizce kayboldu**.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- Bir kullanıcının dosyaları bütün cihazları arasında **eşitlenir**: bir cihazda eklenen, değiştirilen ya da silinen dosya diğerlerine yansır.
+- Cihazlar **çevrimdışı** çalışabilir; bağlanınca değişiklikler eşitlenir.
+- Dosyalar başka kullanıcılarla **paylaşılabilir**.
+- Eski **sürümlere** dönülebilir (örneğin son 30 gün).
+
+**Kapsam dışı:** aynı belge üzerinde eşzamanlı ortak düzenleme (o ayrı bir problem: [9.13](/ileri-seviye/ortak-belge/)), dosya içeriğinde arama.
+
+**Fonksiyonel olmayan:**
+
+- **Veri kaybı olmamalı:** hiçbir değişiklik sessizce kaybolmamalı. Bu, hızdan da tazelikten de önemlidir.
+- **Bant genişliği verimli:** küçük bir değişiklik küçük bir yükleme olmalı.
+- Değişiklikler diğer cihazlara **saniyeler** içinde yansımalı.
+
+## 2. Kabaca hesap
+
+<Hesap title="Depolama ve değişiklik trafiği">
+1. **2 milyon** kullanıcı, kullanıcı başına ortalama **5 GB**: **10 PB** ham veri. Nesne depolama ([4.10](/veri-katmani/nesne-depolama/)).
+2. Aynı dosyaların birçok kopyası var (aynı tedarikçi kataloğu yüzlerce kahvecide). İçerik özetiyle tekilleştirme depolamayı örneğin **%30** azaltır: **7 PB**.
+3. Günlük değişiklik: kullanıcı başına günde 20 dosya değişikliği, ortalama dosya **20 MB**. Bütün dosya yeniden yüklenirse günde 2 milyon × 20 × 20 MB = **800 TB** yükleme.
+4. Değişikliklerin çoğu dosyanın küçük bir kısmına dokunur. 4 MB'lık bloklarla yalnızca değişen blok yüklenirse değişiklik başına ortalama **4-8 MB**: günde **160-320 TB**. Bir menüde tek fiyat değiştiğinde 300 MB yerine **4 MB**: 75 kat az.
+5. Üst veri isteği: her cihaz değişiklikleri sorar ve bildirir; 2 milyon kullanıcı × 3 cihaz = **6 milyon** cihazın açık bildirim bağlantısı.
+</Hesap>
+
+## 3. API
+
+```
+POST /bloklar/var-mi         { ozetler: [...] }
+      → 200 { eksikler: [...] }
+PUT  /bloklar/{ozet}         (blok verisi)
+      → 201
+POST /dosyalar/{yol}/surum   { temel_surum, bloklar: [...] }
+      → 201 { yeni_surum }  |  409 çakışma
+GET  /degisiklikler?imlec=...
+      → 200 { degisiklikler, yeni_imlec }
+```
+
+Üç fikir burada görünüyor: bloklar **özetleriyle** adlandırılır; bir dosya sürümü bir **blok listesidir**; yeni sürüm yazılırken **hangi sürümün üzerine** yazıldığı (`temel_surum`) söylenir.
+
+## 4. Veri modeli
+
+```
+dosyalar     dosya_id, sahip_id, yol, son_surum, silindi_mi
+surumler     dosya_id, surum, blok_ozetleri [...], boyut, cihaz_id, zaman
+bloklar      ozet → nesne_adresi, boyut, referans_sayisi
+degisiklik   kullanici_id, sira, dosya_id, surum          (cihazlar için günlük)
+```
+
+İki tür veri bilinçli olarak ayrılmıştır:
+
+- **Üst veri** (hangi dosya, hangi sürüm, hangi bloklardan oluşuyor) küçüktür ve **kesin tutarlı** olmalıdır; işlem destekleyen, gerektiğinde kullanıcıya göre bölünmüş bir SQL veritabanında durur ([4.8](/veri-katmani/sql-mi-nosql-mi/)).
+- **Blok verisi** devasa ve **değişmezdir**: bir blok bir kez yazılır ve içeriği asla değişmez, çünkü adı içeriğinin özetidir. Nesne depolamada durur.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Bloklar ve üst veri ayrı yollarda"
+  ipucu="önce bloklar, sonra sürüm"
+  kutular={[
+    { id: "pc", ad: "Dükkân bilgisayarı", alt: "izler, bloklara böler", tur: "istemci", x: 0, y: 0.6 },
+    { id: "tablet", ad: "Kasa tableti", tur: "istemci", x: 0, y: 2.2 },
+    { id: "blok", ad: "Blok deposu", alt: "özetle adlandırılmış", tur: "veri", x: 1.5, y: 0 },
+    { id: "ust", ad: "Üst veri servisi", tur: "sunucu", x: 1.5, y: 1.2 },
+    { id: "udb", ad: "Üst veri", alt: "sürüm, blok listesi", tur: "veri", x: 3, y: 1.2 },
+    { id: "bil", ad: "Değişiklik bildirimi", tur: "sunucu", x: 1.5, y: 2.4 },
+  ]}
+  oklar={[
+    { den: "pc", e: "blok", etiket: "1. eksik bloklar" },
+    { den: "pc", e: "ust", etiket: "2. sürüm" },
+    { den: "ust", e: "udb" },
+    { den: "ust", e: "bil", kesikli: true },
+    { den: "bil", e: "tablet", etiket: "değişti" },
+  ]}
+  vurgu={["ust"]}
+  aciklama="Bilgisayar değişen dosyayı bloklara böler, depoda olmayan blokları yükler ve sonra yeni sürümü üst veri servisine yazar. Servis diğer cihazlara haber verir; tablet yeni sürümün blok listesini alır ve yalnızca kendisinde olmayan blokları indirir."
+/>
+
+Bir değişikliğin yolculuğu:
+
+1. İstemci klasörü izler; bir dosya değişince dosyayı bloklara böler ve her bloğun özetini hesaplar.
+2. Özet listesini sunucuya sorar: "bunlardan hangileri sende yok?" Yalnızca **eksik bloklar** yüklenir. Tek fiyatın değiştiği 300 MB'lık menüde bu, bir ya da iki bloktur.
+3. Bütün bloklar depodayken istemci yeni sürümü yazar: "temel sürümüm 17; yeni sürümün blok listesi şu." Bu adım **atomiktir**: ya sürüm tam olarak yazılır ya hiç.
+4. Üst veri servisi kullanıcının değişiklik günlüğüne bir kayıt ekler ve kullanıcının diğer cihazlarına haber verir.
+5. Diğer cihazlar değişiklik günlüğünü kendi imleçlerinden itibaren okur, yeni sürümün blok listesini alır, ellerinde olmayan blokları indirir ve dosyayı yeniden birleştirir.
+
+Sıra önemlidir: **önce bloklar, sonra sürüm**. Tersi olsaydı, diğer cihazlar henüz yüklenmemiş bloklara işaret eden bir sürüm görebilirdi.
+
+## 6. Derinleşme
+
+### Sabit bloklar ve içerik tanımlı bölme
+
+Dosyayı sabit 4 MB'lık bloklara bölmek basittir, ama bir zayıflığı var: dosyanın **başına** tek bir bayt eklenirse, sonraki bütün blokların sınırları bir bayt kayar; içerikleri değişmemiş olsa da bütün blokların özetleri değişir ve dosyanın tamamı yeniden yüklenir.
+
+Çözüm, blok sınırlarını konuma göre değil **içeriğe göre** belirlemektir. Dosya üzerinde küçük bir pencere kaydırılır ve her konumda pencerenin hızlı bir özeti hesaplanır; özet belirli bir desene uyduğunda (örneğin son 22 biti sıfırsa) orada bir blok sınırı konur. Sınırlar içeriğin kendisine bağlı olduğu için, başa bir bayt eklendiğinde yalnızca ilk blok değişir; sonraki sınırlar aynı içeriğe denk geldikleri için aynı yerlerde oluşur. Ortalama blok boyutu desenin seçimiyle ayarlanır.
+
+### Tekilleştirme
+
+Bloklar içeriklerinin özetiyle adlandırıldığı için **aynı içerik bir kez saklanır**. Yüz kahvecinin bilgisayarındaki aynı tedarikçi kataloğu, depoda tek bir blok kümesidir. Bir kullanıcı bir dosyayı kopyaladığında ya da yeniden adlandırdığında hiçbir blok yüklenmez; yalnızca üst veri değişir.
+
+Her bloğun bir **referans sayısı** tutulur: kaç sürüm ona işaret ediyor? Bir sürüm silinip saklama süresi dolduğunda sayılar azaltılır; sıfıra inen bloklar bir çöp toplama işiyle silinir. Bu iş temkinli çalışır: bir blok "sıfır" görüldükten sonra hemen değil, bir süre sonra silinir; o arada yeni bir sürüm aynı bloğa işaret etmeye başlamış olabilir.
+
+Tekilleştirmenin bir güvenlik boyutu da vardır: kullanıcılar arası tekilleştirmede, birinin "bu özetteki blok sende var mı?" sorusuna verilen cevap, başka bir kullanıcının o dosyaya sahip olduğunu sızdırabilir. Bu yüzden kullanıcılar arası tekilleştirme sunucu tarafında, kullanıcıya belli edilmeden yapılır ve istemciye her durumda bloğu yüklemesi söylenebilir.
+
+### Çakışmalar: kimin sürümü doğru?
+
+Senaryodaki kayıp, "son yazan kazanır" kuralından doğdu. Tasarımda bunun yerine **iyimser eşzamanlılık** kullanılır ([8.11](/dagitik-sistemler/optimistic-concurrency/)):
+
+1. Her cihaz, düzenlediği dosyanın **hangi sürümünden** başladığını bilir.
+2. Yeni sürümü yazarken bu temel sürümü gönderir: "17'nin üzerine yazıyorum."
+3. Sunucu, dosyanın son sürümü hâlâ 17 ise yazmayı kabul eder ve sürümü 18 yapar.
+4. Son sürüm artık 18 ise (başka bir cihaz araya girmişse), yazma **reddedilir** (409).
+
+Reddedilen cihaz ne yapar? Bir menü tasarım dosyasının iki farklı değişikliğini otomatik birleştirmek genellikle imkânsızdır. En güvenli davranış **çakışma kopyası** oluşturmaktır: cihaz kendi sürümünü "menu (sahibin dizüstünün çakışan kopyası).pdf" adıyla yeni bir dosya olarak yükler ve kullanıcıya haber verir. Hiçbir değişiklik kaybolmaz; birleştirmeyi kullanıcı yapar.
+
+<Hesap title="Çakışma ne kadar sık?">
+1. Bir kullanıcının 3 cihazı var; bir dosyanın iki cihazda **aynı anda** değiştirilmesi gerekiyor.
+2. Çevrimiçi cihazlar değişiklikleri saniyeler içinde eşitlediği için, çakışma penceresi çok dardır: iki kişi aynı dosyayı aynı birkaç saniyede kaydetmeli.
+3. Asıl risk **çevrimdışı** çalışmadır: senaryodaki gibi bir cihaz saatlerce bağlı değilken düzenleme yapılırsa, pencere saatlerce açıktır.
+4. Gerçek sistemlerde çakışmalar değişikliklerin binde birinden çok daha azdır; ama günde 40 milyon değişiklikte bu yine de **binlerce** çakışma demektir. Hiçbirinin sessizce kaybolmaması, çakışma kopyalarının neden şart olduğunu açıklar.
+</Hesap>
+
+### Değişikliklerden haberdar olmak
+
+Altı milyon cihazın her birinin birkaç saniyede bir "değişiklik var mı?" diye sorması, saniyede milyonlarca boş istek demektir ([7.3](/orta-problemler/sohbet/)). Bunun yerine her cihaz bir **bildirim servisine** uzun süreli bir bağlantı açık tutar (uzun polling ya da WebSocket, [2.7](/ag-ve-api/gercek-zamanli-iletisim/)). Bildirim yalnızca "değişiklik var" der; içeriği taşımaz. Cihaz ardından değişiklik günlüğünü **kendi imlecinden** itibaren okur.
+
+Bu ayrım önemlidir: bildirim kaybolsa bile (bağlantı koptu, mesaj düştü) hiçbir şey kaybolmaz; cihaz yeniden bağlandığında imlecinden itibaren okur ve kaçırdığı her şeyi alır. Bildirim yalnızca bir **hızlandırıcıdır**, doğruluğun kaynağı değişiklik günlüğüdür.
+
+### Çevrimdışı çalışma
+
+İstemci, yerel bir veritabanında kendi bildiği son durumu ve bekleyen değişiklikleri tutar. Bağlantı yokken değişiklikler kuyruğa eklenir; bağlantı gelince önce sunucudaki değişiklikler alınır, sonra bekleyenler gönderilir; çakışanlar yukarıdaki kurala göre çakışma kopyası olur. Silmeler de bir değişikliktir: çevrimdışı bir cihazın bir dosyayı silmesi, başka bir cihazın o arada yaptığı düzenlemeyi silmemelidir; silme de temel sürüme göre kontrol edilir.
+
+## 7. Darboğazlar ve takaslar
+
+- **Üst veri veritabanı:** her değişiklik buraya yazılır; kullanıcıya göre bölünür ([4.5](/veri-katmani/partitioning-ve-sharding/)). Paylaşılan klasörler birden çok kullanıcının verisine dokunur; bunlar ayrı bir "paylaşım alanı" olarak modellenip tek bir parçada tutulur.
+- **Blok deposu:** değişmez nesneler olduğu için cache'lemesi ve çoğaltması kolaydır; aynı bloklar CDN üzerinden de indirilebilir.
+- **İstemci tarafı karmaşıklığı:** dosya sistemini izlemek, yarım kalmış yazmaları tanımak (kullanıcı dosyayı kaydederken okumamak), çok büyük klasörler ve platform farkları, sistemin en zor ve hata çıkaran kısmıdır.
+- **Yaptığımız takaslar:** üst veriyi bloklardan ayırarak her birine uygun depolamayı seçtik; içerik tanımlı bölme ile işlemci harcayıp bant genişliği kazandık; çakışmaları otomatik çözmek yerine kopya oluşturarak kullanıcıya iş bıraktık ama veri kaybını sıfırladık.
+
+<Takas title="Çakışma anında ne yapmalı?">
+| | Son yazan kazanır | Çakışma kopyası | Otomatik birleştirme |
+|---|---|---|---|
+| Veri kaybı | Var, sessiz | Yok | Yok (doğru çalışırsa) |
+| Kullanıcıya yük | Yok | Kopyaları birleştirmek | Yok |
+| Uygulanabilirlik | Her dosya | Her dosya | Yalnızca yapısını bildiğin dosyalar (metin, ortak belgeler) |
+| Uygun yer | Önemsiz ayarlar | Genel dosya senkronu | Ortak düzenleme araçları |
+</Takas>
+
+<Zihin title="Lego talimatı ve kutu">
+Bir Lego yapısını üç evde aynı tutmak istiyorsun. Her seferinde bütün yapıyı paketleyip kargolamak yerine, bir **talimat kitapçığı** gönderirsin: "şu parçalar, şu sırayla" (blok listesi). Parçalar ayrı bir depoda durur ve her biri şekliyle tanınır (özet); aynı kırmızı tuğladan yüz tane göndermene gerek yok, depoda bir tane yeter.
+
+Yapıda tek bir tuğla değişince yeni bir kitapçık ve yalnızca o yeni tuğla gönderilir. Diğer evler kitapçığa bakar, ellerinde olmayan tuğlayı ister.
+
+İki evde aynı anda farklı değişiklik yapılırsa, kitapçığın üzerindeki baskı numarası çakışmayı gösterir: "ben 17. baskının üzerine yaptım ama artık 18. baskı var." O zaman ikinci ev kendi yapısını ayrı bir kitapçık olarak saklar ve sahibine "iki farklı yapı var, hangisini istersin?" diye sorar.
+</Zihin>
+
+<Tuzak>
+**"Son yazan kazanır" ile senkronlamak.** Çevrimdışı düzenlemeler ve eşzamanlı değişikliklerde biri sessizce kaybolur. Yazmaları temel sürüme göre kontrol et ve çakışmaları görünür kıl.
+
+**Sürümü bloklardan önce yazmak.** Diğer cihazlar henüz depoda olmayan bloklara işaret eden bir sürüm görür ve dosyayı oluşturamaz. Önce bloklar, sonra atomik olarak sürüm.
+
+**Bildirimi doğruluğun kaynağı yapmak.** Bildirimler kaybolabilir. Cihazlar değişiklikleri kalıcı bir günlükten, kendi imleçlerinden itibaren okumalıdır; bildirim yalnızca "bak" der.
+
+**Sabit bloklarla bölmek.** Dosyanın başına yapılan küçük bir ekleme bütün blokları kaydırır ve küçük değişiklik büyük yüklemeye dönüşür.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcı 1 GB'lık bir video dosyasını bir klasörden diğerine taşıdı. Sistem ne kadar veri yükler?">
+Neredeyse hiç. Dosyanın içeriği değişmediği için blokları ve özetleri aynıdır; istemci özet listesini sorduğunda sunucu hepsinin zaten var olduğunu söyler. Yalnızca üst veri değişir: dosyanın yolu güncellenir ve yeni bir sürüm kaydı yazılır. Diğer cihazlar da blokları yeniden indirmez; yalnızca dosyayı yerel olarak taşırlar.
+</KendiniSina>
+
+<KendiniSina soru="Sahibin dizüstü bilgisayarı 3 gün çevrimdışı kaldı ve bu sürede menü dosyasını düzenledi. Aynı sürede dükkândaki bilgisayar da dosyayı iki kez değiştirdi. Dizüstü bağlandığında ne olur?">
+Dizüstü önce sunucudaki değişiklikleri alır ve menü dosyasının sürümünün kendi temel sürümünden ilerlediğini görür. Kendi değişikliğini temel sürümüyle birlikte göndermeye çalıştığında sunucu çakışma döner. Dizüstü kendi sürümünü bir çakışma kopyası olarak, ayrı bir adla yükler, sunucudaki son sürümü de indirir ve kullanıcıya iki sürüm olduğunu bildirir. Hiçbir değişiklik kaybolmaz; hangisinin korunacağına ya da nasıl birleştirileceğine kullanıcı karar verir.
+</KendiniSina>
+
+<KendiniSina soru="Neden blokları içeriklerinin özetiyle adlandırmak bu kadar çok işe yarıyor?">
+Üç şey birden kazandırır. Birincisi tekilleştirme: aynı içerik aynı adı alır ve bir kez saklanır, kopyalama ve taşıma bedava olur. İkincisi değişmezlik: bir adın içeriği asla değişmez, bu yüzden bloklar sınırsızca cache'e alınabilir ve çoğaltılabilir, tutarlılık sorunu çıkmaz. Üçüncüsü bütünlük: indirilen bir bloğun özeti yeniden hesaplanıp adıyla karşılaştırılarak bozulmadığı doğrulanabilir.
+</KendiniSina>
+
+<Ozet>
+- Dosyalar **bloklara** bölünür, bloklar **içerik özetleriyle** adlandırılır; yalnızca eksik bloklar yüklenir ve indirilir.
+- **İçerik tanımlı bölme**, dosyanın başına yapılan eklemelerin bütün blokları kaydırmasını önler.
+- Özetle adlandırma **tekilleştirme**, değişmezlik ve bütünlük kontrolü sağlar; referans sayısıyla temkinli çöp toplama.
+- **Üst veri** küçük ve kesin tutarlı (SQL), **blok verisi** büyük ve değişmez (nesne depolama). Önce bloklar, sonra atomik sürüm.
+- **İyimser eşzamanlılık**: yazma temel sürümle yapılır; çakışmada **çakışma kopyası** oluşturulur, hiçbir değişiklik sessizce kaybolmaz.
+- Cihazlar **bildirimle** uyarılır ama değişiklikleri kalıcı **günlükten**, kendi imleçlerinden okur; çevrimdışı değişiklikler kuyrukta bekler.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Büyük bir dosyada küçük bir değişiklik yapıldığında neden bütün dosyayı yeniden yüklemeyiz?"**
+
+"Dosyayı bloklara böler ve her bloğun içeriğinin özetini hesaplarım. Değişiklikten sonra yalnızca özeti değişen bloklar yeni bloklardır; sunucuya hangi bloklarının olmadığını sorar ve yalnızca onları yüklerim. 300 MB'lık bir dosyada tek bir satır değiştiyse birkaç megabaytlık bir blok gider. Sonra dosyanın yeni sürümünü, blokların listesi olarak kaydederim."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"İki cihaz aynı dosyayı aynı anda değiştirirse ne olur?"**
+
+"Her cihaz düzenlemeye hangi sürümden başladığını bilir ve yeni sürümü yazarken bu temel sürümü gönderir. Sunucu yalnızca dosyanın son sürümü hâlâ o temel sürümse yazmayı kabul eder. İlk gelen kazanır; ikinci cihazın yazması çakışma olarak reddedilir. İkinci cihaz kendi değişikliğini kaybetmemek için onu çakışma kopyası olarak ayrı bir dosya adıyla yükler ve kullanıcıya bildirir. Böylece hiçbir değişiklik sessizce kaybolmaz."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bu sistemde veri kaybı riskini nerelerde görürsün ve nasıl azaltırsın?"**
+
+"İstemcide, yarım yazılmış dosyaları okuyup yüklemek ya da dosya sistemi olaylarını kaçırmak; bunu dosyanın kararlı hale gelmesini bekleyerek ve düzenli tam taramalarla yerel durumu sunucuyla karşılaştırarak azaltırım. Senkron mantığında, son yazanın kazanması ve sürümün bloklardan önce görünmesi; temel sürüm kontrolü ve önce bloklar sonra atomik sürüm kuralıyla önlerim. Çöp toplamada, hâlâ kullanılan bir bloğu silmek; referans sayılarını işlemle güncelleyip silmeyi gecikmeli yapar, silmeden önce yeniden doğrularım. Depolamada, blokların özetlerini okuma sırasında ve düzenli denetimlerle doğrular, nesne depolamada çoklu kopya ya da erasure coding kullanırım. Son savunma olarak her dosyanın eski sürümlerini bir süre saklar, kullanıcının yanlışlıkla sildiği ya da üzerine yazdığı dosyaları geri getirebilmesini sağlarım."
+</Mulakat>
+
+<Gezinti ders="dosya-senkronu" />

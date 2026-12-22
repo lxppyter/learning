@@ -1,0 +1,173 @@
+export const metadata = {
+  title: "4.2 İndeks, B-Tree ve LSM-Tree",
+  description: "Veritabanının milyonlarca satır arasından aradığını nasıl birkaç adımda bulduğu: indeks nedir, B-Tree nasıl çalışır, bileşik indekste sütun sırası, her indeksin yazmaya maliyeti ve yazma ağırlıklı sistemlerin tercihi LSM-Tree.",
+};
+
+<Baslik
+  ders="indeks-btree-lsm"
+  lead="Bir veritabanı yavaşladığında ilk bakılan yer çoğu zaman eksik ya da yanlış bir indekstir. Bu ders indeksin ne olduğunu, ilişkisel veritabanlarının neredeyse hepsinin kullandığı B-Tree'yi ve yazmanın çok olduğu sistemlerin seçtiği LSM-Tree'yi anlatıyor; her birinin neyi hızlandırıp neyi yavaşlattığıyla birlikte."
+/>
+
+<Senaryo>
+Fincan'ın "Siparişlerim" sayfası ilk yıl anında açılıyordu. İkinci yılın sonunda sipariş tablosunda **50 milyon** satır vardı ve sayfa bazı kullanıcılar için **20 saniye** sürmeye başladı. Veritabanının diski sürekli okuma yapıyordu.
+
+Bir geliştirici tek bir satır ekledi ve sayfa yeniden 10 milisaniyede açıldı. Herkes sevindi; sonraki aylarda yavaş olan her sorgu için yeni bir indeks eklendi.
+
+Bir yıl sonra bu sefer sipariş **vermek** yavaşlamıştı. Tabloda 12 indeks vardı.
+</Senaryo>
+
+## İndeks nedir?
+
+Kalın bir kitapta "replikasyon" kelimesinin geçtiği sayfaları bulmak istiyorsun. İki yol var: kitabı ilk sayfadan son sayfaya okumak, ya da arkadaki **dizine** bakmak. Dizin alfabetik sıralıdır; kelimeyi birkaç saniyede bulursun ve yanında sayfa numaraları yazar.
+
+Veritabanında da aynısı geçerlidir. İndeks olmadan `WHERE kullanici_id = 42` sorgusu tablonun **tamamını** satır satır okur. Buna **tam tablo taraması** (full table scan) denir. İndeks ise bir sütunun değerlerini **sıralı** tutan ve her değerin yanında satırın yerini gösteren ayrı bir yapıdır.
+
+<Hesap title="Tam tarama ne kadar sürer?">
+1. Sipariş tablosunda **50 milyon** satır var, her satır ortalama **200 bayt**: 50 × 10⁶ × 200 B = **10 GB**.
+2. Disk saniyede **500 MB** okuyabiliyor. Tablonun tamamını okumak: 10 GB / 0,5 GB/s = **20 saniye**. Senaryodaki süre buydu.
+3. Tablonun bir kısmı bellekte olsa bile işlemci 50 milyon satırı tek tek kontrol etmek zorunda.
+4. İndeksle veritabanı yalnızca birkaç sayfa okur: her biri yaklaşık **0,1 ms** süren bir SSD okumasıyla, bellekte olanlar için daha da hızlı. Sorgu milisaniyelere iner. Fark **binlerce kat**.
+</Hesap>
+
+## B-Tree: sıralı bir ağaç
+
+İlişkisel veritabanlarının (PostgreSQL, MySQL, SQL Server, Oracle) varsayılan indeksi **B-Tree**'dir. Veriyi diskte **sayfalar** halinde tutar; bir sayfa genellikle birkaç kilobayttır (PostgreSQL'de 8 KB).
+
+- En üstte bir **kök** sayfa vardır. İçinde sıralı anahtarlar ve aralarında alt sayfalara işaretler bulunur: "1'den 5.000'e kadar şu sayfaya, 5.000'den 10.000'e kadar şu sayfaya..."
+- Her ara sayfa aynı şeyi daha dar bir aralık için yapar.
+- En alttaki **yaprak** sayfalarda anahtarlar ve satırların yerleri bulunur.
+
+Aradığın değeri bulmak için kökten başlayıp her seviyede bir sayfa okursun. Kritik nokta şu: bir sayfa **yüzlerce** alt sayfaya işaret edebilir. Bu yüzden ağaç çok **sığ** kalır.
+
+<Hesap title="Kaç seviye?">
+1. 8 KB'lık bir sayfaya yaklaşık **500** işaret sığdığını varsayalım.
+2. 1 seviye: 500 anahtar. 2 seviye: 500² = **250 bin**. 3 seviye: 500³ = **125 milyon**. 4 seviye: 500⁴ ≈ **62 milyar**.
+3. 50 milyon siparişin içinden birini bulmak için yalnızca **3-4 sayfa** okunur. Üstelik kök ve üst seviyeler o kadar sık okunur ki neredeyse her zaman bellektedir.
+4. Tablo 1.000 kat büyüse ağaç yalnızca bir iki seviye derinleşir. Arama maliyeti satır sayısıyla değil, onun **logaritmasıyla** büyür.
+</Hesap>
+
+B-Tree **sıralı** olduğu için yalnızca eşitlik aramasında değil, aralık aramalarında da işe yarar: `WHERE tarih BETWEEN '2026-01-01' AND '2026-01-31'` sorgusu ilk tarihi bulur ve yapraklar boyunca sırayla ilerler. `ORDER BY tarih` de ayrıca sıralamaya gerek kalmadan indeksten okunabilir.
+
+## Bileşik indeks ve sütun sırası
+
+"Siparişlerim" sayfası şu sorguyu çalıştırıyordu:
+
+```
+SELECT * FROM siparisler
+WHERE kullanici_id = 42
+ORDER BY tarih DESC
+LIMIT 20;
+```
+
+En iyi indeks iki sütunu birlikte tutan bir **bileşik indekstir**: `(kullanici_id, tarih)`. Bu indeks önce kullanıcıya, aynı kullanıcı içinde tarihe göre sıralıdır; veritabanı kullanıcı 42'nin son 20 siparişini doğrudan okur.
+
+Sütun **sırası** çok önemlidir. Bileşik indeks, telefon rehberi gibi önce soyada, sonra ada göre sıralıdır. Rehberde "soyadı Yılmaz olanlar" kolayca bulunur; ama "adı Elif olanlar" bulunamaz, çünkü Elif'ler her soyadının içine dağılmıştır. Aynı şekilde `(kullanici_id, tarih)` indeksi yalnızca `tarih` ile yapılan bir aramada işe yaramaz. Kural: **eşitlikle aranan sütunlar önce, aralık ya da sıralama sütunları sonra.**
+
+İki yararlı kavram daha:
+
+- **Kapsayan indeks** (covering index): sorgunun istediği bütün sütunlar indeksin içindeyse, veritabanı tabloya hiç gitmeden cevabı indeksten verir.
+- **Seçicilik:** indeks, sonuçları çok daraltan sütunlarda işe yarar. Yalnızca üç değeri olan bir `durum` sütunundaki ("hazırlanıyor", "teslim edildi", "iptal") indeks, aramaların her biri tablonun üçte birini döndüreceği için çoğu zaman kullanılmaz bile.
+
+## Her indeksin bir bedeli var
+
+İndeks okumayı hızlandırır ama **yazmayı yavaşlatır**. Tabloya her satır eklendiğinde, değiştiğinde ya da silindiğinde, o tablonun **her indeksi** de güncellenmek zorundadır. Senaryonun ikinci yarısı buydu: 12 indeksli bir tabloya bir sipariş eklemek, aslında **13** ayrı yapıya yazmak demekti. Üstelik her indeks diskte ve bellekte yer kaplar ve cache'te asıl veriyle yarışır.
+
+Kural: bir indeksi, onu kullanan **önemli** bir sorgu olduğu için eklersin; ve kullanılmayan indeksleri düzenli olarak bulup silersin. Çoğu veritabanı hangi indeksin ne kadar kullanıldığını gösteren istatistikler tutar.
+
+## LSM-Tree: yazmayı öne almak
+
+B-Tree'de bir yazma, diskte ilgili sayfayı bulup **yerinde** günceller. Bu, diskin rastgele yerlerine küçük yazmalar demektir. Saniyede yüz binlerce yazma alan sistemlerde (sensör verileri, mesajlaşma, metrikler, etkinlik kayıtları) bu bir darboğaz olur.
+
+**LSM-Tree** (log-structured merge tree) başka bir yol izler: **hiçbir şeyi yerinde güncellemez.**
+
+<Diyagram
+  baslik="LSM-Tree ile yazma"
+  ipucu="önce bellek, sonra sıralı dosyalar"
+  kutular={[
+    { id: "yazma", ad: "Yazma", tur: "istemci", x: 0, y: 0.5 },
+    { id: "wal", ad: "Günlük (WAL)", alt: "çökmeye karşı", tur: "veri", x: 1.5, y: 1 },
+    { id: "mem", ad: "Memtable", alt: "bellekte, sıralı", tur: "cache", x: 1.5, y: 0 },
+    { id: "l0", ad: "Sıralı dosyalar", alt: "değişmez, küçük", tur: "veri", x: 3, y: 0 },
+    { id: "l1", ad: "Birleşmiş dosyalar", alt: "değişmez, büyük", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "yazma", e: "mem" },
+    { den: "yazma", e: "wal" },
+    { den: "mem", e: "l0", etiket: "dolunca" },
+    { den: "l0", e: "l1", etiket: "birleştirme", kesikli: true },
+  ]}
+  aciklama="Yazma önce günlüğe ve bellekteki sıralı bir tabloya (memtable) gider. Memtable dolunca diske tek parça, sıralı ve bir daha değişmeyecek bir dosya olarak yazılır. Arka planda dosyalar birleştirilir; aynı anahtarın eski sürümleri ve silinenler bu sırada atılır."
+/>
+
+1. **Yazma:** değer günlüğe (çökmeye karşı) ve bellekteki sıralı bir yapıya, **memtable**'a eklenir. Bu kadar. Çok hızlıdır.
+2. **Boşaltma:** memtable birkaç on megabayta ulaşınca diske tek parça, sıralı bir dosya olarak yazılır (bu dosyalara genellikle **SSTable** denir). Dosya bir daha **değişmez**.
+3. **Silme ve güncelleme:** eski değer silinmez; yeni değer ya da "silindi" işareti yeni bir kayıt olarak eklenir. En yenisi geçerlidir.
+4. **Birleştirme** (compaction): dosyalar çoğaldıkça arka planda birkaç tanesi okunup tek, daha büyük bir dosyada birleştirilir. Eski sürümler ve silinmiş kayıtlar bu sırada atılır.
+5. **Okuma:** önce memtable'a, sonra yeniden eskiye doğru dosyalara bakılır. Çok dosyaya bakmamak için her dosyanın yanında bir **Bloom filter** durur ([4.9](/veri-katmani/bloom-filter/)): "bu anahtar bu dosyada kesinlikle yok" diyebildiği dosyalar hiç okunmaz.
+
+LSM-Tree; Cassandra, ScyllaDB, RocksDB, LevelDB ve HBase gibi yazma ağırlıklı sistemlerin temelidir. 4.1'deki write-ahead log fikrinin ([4.1](/veri-katmani/acid-ve-izolasyon/)) bir veri yapısına dönüşmüş hali gibidir: önce sırayla yaz, düzenlemeyi sonraya bırak.
+
+<Takas title="B-Tree mi, LSM-Tree mi?">
+| | B-Tree | LSM-Tree |
+|---|---|---|
+| Yazma | Yerinde güncelleme, rastgele disk yazmaları | Belleğe ekleme ve sıralı dosya yazma; çok hızlı |
+| Okuma | Tahmin edilebilir: 3-4 sayfa | Birkaç dosyaya bakmak gerekebilir; Bloom filter yardım eder |
+| Aralık sorgusu | Çok iyi | İyi, ama birden çok dosyayı birleştirerek okur |
+| Arka plan işi | Az | Sürekli birleştirme; disk ve işlemci tüketir, zaman zaman gecikme sıçramalarına yol açar |
+| Disk alanı | Sayfalarda boşluk kalır | Birleştirmeden önce eski sürümler yer kaplar; sıkıştırma daha iyidir |
+| Tipik kullanım | İlişkisel veritabanları, okuma ağırlıklı ve dengeli iş yükleri | Yoğun yazma: metrikler, kayıtlar, mesajlar, zaman serileri |
+</Takas>
+
+<Zihin title="dizin ve arşiv kutuları">
+B-Tree, kütüphanenin düzenli kart kataloğudur. Her yeni kitap geldiğinde kütüphaneci doğru çekmeceyi açar ve kartı tam yerine yerleştirir. Aramak çok hızlıdır; ama çok kitap birden gelirse kütüphaneci çekmeceler arasında koşturur.
+
+LSM-Tree, masasında bir not defteri olan kütüphanecidir. Yeni gelen her kitabı deftere sırayla yazar; defter dolunca onu alfabetik sıralayıp bir kutuya koyar ve kaldırır. Akşamları eski kutuları açıp birleştirir. Kayıt çok hızlıdır; bir kitabı ararken ise önce deftere, sonra yeniden eskiye kutulara bakması gerekir. Her kutunun üstündeki "bu harfler yok" notu, boşuna kutu açmasını önler.
+</Zihin>
+
+<Tuzak>
+**Sütunu bir fonksiyonun içine sokmak.** `email` sütununda indeks varken `WHERE LOWER(email) = 'ayse@...'` sorgusu indeksi kullanamaz, çünkü indeks `email`'in kendisine göre sıralıdır. Ya değeri kaydederken küçük harfe çevir ya da fonksiyonun sonucuna indeks koy. Aynı sorun `WHERE ad LIKE '%kahve'` gibi baştaki joker karakterde de vardır.
+
+**Her yavaş sorguya bir indeks.** Her indeks her yazmayı yavaşlatır ve bellekte yer kaplar. Bir indeksi eklemeden önce sorgunun ne sıklıkla çalıştığına, mevcut bir bileşik indeksin genişletilip genişletilemeyeceğine bak; kullanılmayanları sil.
+</Tuzak>
+
+**Makaleleri okumak istersen:** [9.27](/ileri-seviye/makale-lsm-tree/) ve [9.21](/ileri-seviye/makale-bigtable/) okuma rehberleri, LSM-tree ve Bigtable makalelerinde neyi nerede bulacağını ve İngilizce terimlerin karşılıklarını anlatıyor.
+
+<KendiniSina soru="Bir tabloda (sehir, kahveci_puani) bileşik indeksi var. Şu iki sorgudan hangisi bu indeksi verimli kullanır: 'İzmir'deki kahveciler puana göre sıralı' ve 'puanı 4,5'ten yüksek bütün kahveciler'?">
+Birincisi. İndeks önce şehre, aynı şehir içinde puana göre sıralıdır; İzmir'in bölümünü bulup puan sırasıyla okumak kolaydır. İkinci sorgu şehri belirtmediği için yüksek puanlı kahveciler indeksin her şehir bölümüne dağılmış durumdadır; indeks bu sorgu için telefon rehberinde ada göre arama yapmak gibidir.
+</KendiniSina>
+
+<KendiniSina soru="Bir IoT şirketi saniyede 500.000 sensör ölçümü yazıyor ve bu ölçümler çok nadiren okunuyor. B-Tree tabanlı mı, LSM tabanlı mı bir depolama seçersin? Neden?">
+LSM tabanlı. Yazmalar belleğe eklenip sıralı dosyalar halinde diske yazıldığı için B-Tree'nin rastgele yerinde güncellemelerinden çok daha fazla yazma taşır. Okumalar nadir olduğu için LSM'in birkaç dosyaya bakma maliyeti önemli değildir. Birleştirme işinin disk ve işlemci tüketeceğini ve kapasiteyi buna göre ayırmak gerektiğini de hesaba katarım.
+</KendiniSina>
+
+<KendiniSina soru="Bir tabloya yeni bir indeks eklendikten sonra okuma sorgusu hızlandı ama veritabanının toplam yazma kapasitesi %15 düştü. Bu beklenen bir şey mi?">
+Evet. Her yeni satır, değişiklik ve silme artık bu indeksi de güncellemek zorunda; yazma başına iş arttı. Ayrıca indeks bellekte yer kapladığı için diğer verinin bellekte kalma oranı azalmış olabilir. Bu indeksin karşılığı, hızlanan sorgunun ne kadar önemli ve sık olduğuna göre değerlendirilir; az kullanılan bir sorgu için %15 yazma kapasitesi pahalı bir bedel olabilir.
+</KendiniSina>
+
+<Ozet>
+- **İndeks**, bir sütunun değerlerini sıralı tutan ve satırların yerini gösteren ayrı bir yapıdır; tam tablo taramasını birkaç sayfa okumasına indirir.
+- **B-Tree** sığ ve sıralı bir ağaçtır: milyarlarca anahtar 3-4 seviyede durur. Eşitlik ve aralık aramalarında, sıralamada işe yarar.
+- **Bileşik indekste sütun sırası** önemlidir: eşitlikle aranan sütunlar önce, aralık ve sıralama sonra.
+- Her indeks **yazmayı yavaşlatır** ve yer kaplar; yalnızca önemli sorgular için ekle, kullanılmayanları sil.
+- **LSM-Tree** hiçbir şeyi yerinde güncellemez: belleğe yazar, sıralı değişmez dosyalara boşaltır, arka planda birleştirir. Yazma ağırlıklı sistemlerin tercihidir; okumada Bloom filter'lardan yardım alır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"İndeks nedir, neden her sütuna indeks koymayız?"**
+
+"İndeks, bir sütunun değerlerini sıralı tutan ve her değerin tablodaki yerini gösteren bir yapıdır; kitabın arkasındaki dizin gibi. Veritabanı aradığını bütün tabloyu okumadan bulur. Her sütuna koymayız çünkü her indeks her yazmada güncellenmek zorundadır; yazmaları yavaşlatır, diskte ve bellekte yer kaplar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kullanıcının son 20 siparişini getiren sorgu yavaş. Nasıl bir indeks önerirsin?"**
+
+"Kullanıcı kimliği ve sipariş tarihi üzerinde, bu sırayla bir bileşik indeks. Böylece veritabanı o kullanıcının siparişlerini doğrudan bulur ve tarih sırasına göre okuyup ilk 20'de durur; ayrıca sıralama yapmaz. Sayfa yalnızca birkaç sütun gösteriyorsa onları da indekse ekleyerek tabloya hiç gitmeden cevap verilmesini sağlayabilirim. Önce sorgunun gerçekten bu indeksi kullandığını sorgu planına bakarak doğrularım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"B-Tree ile LSM-Tree arasındaki temel takas nedir?"**
+
+"B-Tree veriyi yerinde günceller: okumaları tahmin edilebilir ve hızlıdır, ama yazmalar diskin rastgele yerlerine gider ve her yazma bir sayfanın tamamını yeniden yazdırabilir. LSM-Tree her şeyi önce belleğe, sonra sıralı ve değişmez dosyalara yazar; yazma kapasitesi çok yüksektir ve sıkıştırma daha iyidir, ama okumalar birden çok dosyaya bakabilir ve arka plandaki birleştirme sürekli disk ve işlemci tüketir, yük altında gecikme sıçramaları yaratabilir. Bu üç maliyete okuma, yazma ve alan büyütmesi denir ve biri azaldıkça diğerleri artar. Okuma ağırlıklı ya da dengeli işlerde B-Tree, yoğun yazma ve büyük veri hacimlerinde LSM seçerim; LSM'de birleştirme stratejisini de iş yüküne göre ayarlarım."
+</Mulakat>
+
+<Gezinti ders="indeks-btree-lsm" />

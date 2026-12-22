@@ -1,0 +1,185 @@
+export const metadata = {
+  title: "9.3 İzleme ve alarm",
+  description: "Bir sistemin içini görmek: metrikler, loglar ve izler (trace); dört altın sinyal; beyaz kutu ve kara kutu izleme; neden semptomlara alarm kurulur, sebeplere değil; SLO'ya dayalı yanma hızı (burn rate) alarmları; alarm yorgunluğu, panoların düzeni ve izleme sisteminin kendi maliyeti.",
+};
+
+<Baslik
+  ders="izleme-ve-alarm"
+  lead="Bir sistemi kurduktan sonra en önemli soru şudur: bir şey ters gittiğinde bunu kullanıcılardan önce öğrenebilecek miyiz ve öğrendiğimizde sebebini bulabilecek miyiz? İzleme, sistemin içini görme yeteneğidir; alarm ise bir insanı uykusundan uyandırmaya değecek kadar önemli olanı ayırmaktır. Bu ders ikisini, özellikle de ikincisini doğru yapmayı anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın nöbetçi mühendisinin telefonu bir gecede 140 kez çaldı. Alarmların çoğu "sunucu 14'ün işlemcisi %90'ı geçti", "disk %80 dolu", "kuyruk boyu 1.000'i aştı" gibiydi. Hiçbiri kullanıcıyı etkilemiyordu ve birkaç dakika içinde kendiliğinden düzeliyordu. Mühendis bir süre sonra bildirimleri sessize aldı.
+
+Sabah 05:40'ta ödeme servisinin bir bağımlılığı çöktü ve siparişlerin %30'u başarısız olmaya başladı. Bunun için de bir alarm vardı; ama sessize alınmış 140 bildirimin arasında kayboldu. Sorun, sabah 07:30'da kahvecilerin destek hattını aramasıyla fark edildi.
+</Senaryo>
+
+## Üç sinyal türü
+
+**Metrikler:** zamana göre sayılar. "Saniyede istek sayısı", "p99 gecikme", "hata oranı". Ucuzdur, uzun süre saklanır, toplanabilir ve alarm kurmak için idealdir. Ama ayrıntı vermez: hata oranının arttığını söyler, hangi isteğin neden başarısız olduğunu söylemez.
+
+**Loglar:** tek tek olayların kayıtları. "12:04:31 sipariş 8812 ödeme servisinden zaman aşımı aldı." Ayrıntılıdır ve hata ayıklamada vazgeçilmezdir. Ama pahalıdır: saniyede 100.000 istek ve istek başına 1 KB log, günde **8,6 TB** demektir. Yapılandırılmış (alanları belli, makinece aranabilir) olmalı ve örneklenmeli ya da seviyelere ayrılmalıdır.
+
+**İzler (trace):** tek bir isteğin servisten servise yolculuğu. Kullanıcının isteği API gateway'den sipariş servisine, oradan ödeme ve stok servislerine gider; her adımın ne kadar sürdüğü bir **iz kimliği** ile birbirine bağlanır ([5.7](/asenkron-ve-mimari/api-gateway-ve-service-discovery/)). "Bu istek neden 3 saniye sürdü?" sorusunu cevaplar. Genellikle isteklerin küçük bir yüzdesi izlenir; yavaş ve hatalı istekler her zaman tutulur.
+
+Üçü birbirini tamamlar: **metrik** "bir sorun var" der, **iz** "sorun hangi adımda" der, **log** "o adımda tam olarak ne oldu" der.
+
+## Dört altın sinyal
+
+Kullanıcıya hizmet veren her sistem için izlenmesi gereken dört şey:
+
+1. **Gecikme:** isteklerin ne kadar sürdüğü; başarılı ve başarısız istekler **ayrı** ölçülür. Hızlı dönen bir hata, ortalamayı aldatıcı şekilde iyileştirir.
+2. **Trafik:** sisteme gelen talep; saniyede istek, eşzamanlı bağlantı.
+3. **Hatalar:** başarısız isteklerin oranı; açık hatalar (5xx) ve gizli hatalar (yanlış içerikle dönen 200, belirlenen süreden geç gelen cevap).
+4. **Doygunluk:** sistemin ne kadar dolu olduğu; en kısıtlı kaynağın (bellek, bağlantı havuzu, kuyruk) kullanımı. Doygunluk %100'e yaklaşmadan önce gecikme artmaya başlar ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+
+## Semptoma alarm, sebebe değil
+
+Senaryonun dersi buradadır. Alarmlar iki türe ayrılabilir:
+
+- **Sebep alarmları:** "işlemci %90", "disk %80", "bir sunucu çöktü". Kullanıcıyı etkileyip etkilemediklerini söylemezler. Yedekli bir sistemde bir sunucunun çökmesi kimseyi etkilemeyebilir.
+- **Semptom alarmları:** "siparişlerin %2'si başarısız", "p99 gecikme 2 saniyeyi geçti". Kullanıcının **şu an** yaşadığı bir sorunu söylerler.
+
+Bir insanı uyandıran alarm (page) **semptoma** bağlı olmalıdır. Sebepler panolarda ve hata ayıklamada kullanılır; bazıları (disk 3 gün içinde dolacak) iş saatlerinde bakılacak **bilet** olur. İyi bir alarm şu soruların hepsine "evet" der:
+
+- Kullanıcıyı etkiliyor ya da yakında etkileyecek mi?
+- Bir insanın **şimdi** bir şey yapması gerekiyor mu?
+- Ne yapılacağı belli mi (bir çalışma kılavuzu var mı)?
+- Kendiliğinden düzelmeyecek kadar ciddi mi?
+
+## SLO'ya dayalı alarm: yanma hızı
+
+Semptom alarmını nasıl eşiklersin? "Hata oranı %0,1'i geçerse uyar" dersen, kısa sıçramalarda gereksiz uyandırırsın; yavaş ama sürekli bir sorunu ise hiç görmezsin. Daha iyi yol, error budget'ın **ne kadar hızlı** harcandığına bakmaktır ([9.1](/ileri-seviye/error-budget/)).
+
+**Yanma hızı** (burn rate): bütçenin, pencereyi tam bitirecek hızın kaç katında harcandığı. Yanma hızı 1 ise bütçe tam 30 günde biter; 10 ise 3 günde.
+
+<Hesap title="İki pencereli yanma hızı alarmı">
+1. SLO: 30 günde isteklerin %99,9'u başarılı. Bütçe: %0,1 hata.
+2. **Hızlı alarm (uyandırır):** son **1 saatte** hata oranı bütçe hızının **14,4 katı**, yani %1,44'ü aşıyorsa. Bu hızla bütçenin **%2**'si bir saatte biter; 30 günlük bütçe ~2 günde tükenir.
+3. Yanlış alarmı azaltmak için ikinci bir koşul: son **5 dakikada** da aynı oran aşılıyor olmalı. Böylece sorun düzeldiğinde alarm hemen susar.
+4. **Yavaş alarm (bilet açar):** son **3 günde** yanma hızı **1**'in üstündeyse. Ay sonunda bütçe bitecek; acil değil ama iş saatlerinde bakılmalı.
+5. Senaryodaki %30 hata, %0,1'lik bütçenin **300 katı**: hızlı alarm ilk 5 dakikada uyandırır. Gece işlemci sıçramaları ise hata üretmediği için hiç alarm vermez.
+</Hesap>
+
+## Kara kutu ve beyaz kutu
+
+- **Beyaz kutu izleme:** sistemin içinden gelen metrikler, loglar ve izler. Neyin bozulduğunu ayrıntılı gösterir.
+- **Kara kutu izleme:** dışarıdan, bir kullanıcı gibi deneyen yoklamalar ([9.2](/ileri-seviye/sli-slo-sla/)). Sistem tamamen çöktüğünde ya da izleme sistemi de onunla birlikte çöktüğünde bile çalışır.
+
+İzleme sistemi, izlediği sistemle aynı altyapıya bağlıysa ikisi birlikte çökebilir; en az bir kara kutu yoklaması ve alarm yolu **bağımsız** bir yerde çalışmalıdır.
+
+<Diyagram
+  baslik="Sinyallerden alarma"
+  ipucu="semptom uyandırır, sebep pano"
+  kutular={[
+    { id: "svc", ad: "Servisler", alt: "metrik, log, iz", tur: "sunucu", x: 0, y: 1 },
+    { id: "prob", ad: "Dış yoklama", alt: "kara kutu", tur: "istemci", x: 0, y: 2.4 },
+    { id: "tsdb", ad: "Metrik deposu", alt: "zaman serisi", tur: "veri", x: 1.5, y: 1 },
+    { id: "kural", ad: "Alarm kuralları", alt: "yanma hızı", tur: "sunucu", x: 3, y: 1 },
+    { id: "nob", ad: "Nöbetçi", alt: "yalnızca semptom", tur: "dis", x: 3, y: 2.4 },
+    { id: "pano", ad: "Panolar", alt: "sebepler", tur: "istemci", x: 1.5, y: 0 },
+  ]}
+  oklar={[
+    { den: "svc", e: "tsdb" },
+    { den: "prob", e: "tsdb" },
+    { den: "tsdb", e: "kural" },
+    { den: "tsdb", e: "pano" },
+    { den: "kural", e: "nob", etiket: "uyandır" },
+  ]}
+  vurgu={["kural"]}
+  aciklama="Servislerin kendi metrikleri ve dışarıdan deneyen yoklamalar bir metrik deposunda toplanır. Alarm kuralları kullanıcıyı etkileyen semptomlara ve bütçenin yanma hızına bakar; yalnızca bunlar nöbetçiyi uyandırır. Sebepler (işlemci, disk, kuyruk boyu) panolarda hata ayıklamak için kullanılır."
+/>
+
+## Alarm yorgunluğu
+
+Senaryodaki 140 bildirim, en tehlikeli izleme sorununu gösterir: **alarm yorgunluğu**. Çok sayıda gereksiz alarm alan bir insan, gerçek alarmı da görmezden gelmeye başlar. Önlemler:
+
+- **Her alarmı ölç:** her bildirim için "bu, bir insanın bir şey yapmasını gerektirdi mi?" diye kaydet. Gerektirmeyenleri sil ya da bilete çevir.
+- **Gruplama:** aynı sorunun 50 sunucudan gelen 50 alarmı tek bir bildirim olmalı.
+- **Her alarmın sahibi ve kılavuzu olsun:** "Bu alarm gelirse ilk şu panoya bak, şu komutla kontrol et."
+- **Nöbet başına hedef:** bir nöbet vardiyasında birkaç uyandırmadan fazlası, sistemin ya da alarmların düzeltilmesi gerektiğini gösterir.
+
+## Panoların düzeni
+
+İyi bir pano yukarıdan aşağı okunur:
+
+1. En üstte **SLO'lar ve kalan bütçe**: kullanıcı şu an iyi mi?
+2. Altında **dört altın sinyal**, hizmet ve bölge kırılımlarıyla.
+3. Altında **bağımlılıklar**: veritabanı, cache, dış servisler.
+4. En altta **kaynaklar**: işlemci, bellek, disk, bağlantı havuzu.
+
+Bir olay sırasında nöbetçi yukarıdan aşağı inerek "ne bozuk"tan "neden bozuk"a ulaşır.
+
+## Metrik etiketleri ve maliyet
+
+Metrikler etiketlerle kırılır: `istek_sayisi{servis="siparis", bolge="ist", durum="500"}`. Her farklı etiket birleşimi ayrı bir zaman serisidir. Etikete **kullanıcı kimliği** ya da **sipariş kimliği** gibi milyonlarca değer alabilen bir alan konursa, seri sayısı patlar ve izleme sistemi çöker ya da çok pahalılaşır. Bu ayrıntılar metriklere değil, loglara ve izlere aittir. Metrikleri toplayan, saklayan ve alarmları değerlendiren sistemin kendisini [7.10](/orta-problemler/metrik-ve-alarm/)'da tasarladık.
+
+<Takas title="Metrik, log ve iz">
+| | Metrik | Log | İz |
+|---|---|---|---|
+| Cevapladığı soru | Bir sorun var mı, ne kadar? | Tam olarak ne oldu? | Hangi adımda, ne kadar sürdü? |
+| Maliyet | Düşük | Yüksek | Orta (örneklenir) |
+| Saklama süresi | Aylar, yıllar | Günler, haftalar | Günler |
+| Alarm için | Çok uygun | Seyrek (belirli hata kalıpları) | Uygun değil |
+| Ayrıntı | Toplu sayılar | Tek tek olaylar | Tek bir isteğin yolu |
+</Takas>
+
+<Zihin title="hastane yoğun bakımı">
+Yoğun bakımdaki bir hastanın başında birçok ölçüm vardır: nabız, tansiyon, oksijen, ateş (metrikler). Hemşire her saat not tutar (loglar). Bir tahlil kanın laboratuvara, oradan doktora giden yolunu izler (iz).
+
+Ama alarm her ölçüme bağlanmaz. Ateş 37,4 olunca zil çalmaz; oksijen kritik seviyenin altına düşünce çalar (semptom). Her küçük değişiklikte çalan bir monitör kısa sürede kimsenin dikkatini çekmez; hemşireler onu kapatır ve gerçek kriz kaçar (alarm yorgunluğu). Ve monitör hastaneyle aynı prize bağlıysa, elektrik kesildiğinde ikisi birlikte susar; bu yüzden en kritik alarmların ayrı bir güç kaynağı vardır (bağımsız kara kutu izleme).
+</Zihin>
+
+<Tuzak>
+**Sebeplere alarm kurmak.** İşlemci, disk ve tek sunucu alarmları çoğu zaman kullanıcıyı etkilemez ve nöbetçiyi yorar. Uyandıran alarmları kullanıcının yaşadığı semptomlara bağla.
+
+**Sabit eşikli hata alarmları.** Kısa sıçramalarda yanlış alarm verir, yavaş sızıntıları kaçırır. Error budget'ın yanma hızına göre iki pencereli alarm kullan.
+
+**Kılavuzu ve sahibi olmayan alarmlar.** Gece uyanan nöbetçi ne yapacağını bilmezse alarm yalnızca stres üretir.
+
+**Metrik etiketlerine yüksek çeşitlilikte alanlar koymak.** Kullanıcı ya da istek kimlikleri seri sayısını patlatır. Bu ayrıntıları loglarda ve izlerde tut.
+
+**İzleme sistemini izlenen sistemle aynı yere bağlamak.** İkisi birlikte çökünce sessizlik "her şey yolunda" sanılır. En az bir bağımsız kara kutu yoklaması ve alarm yolu kur.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki 140 alarmı nasıl düzeltirsin?">
+Önce son birkaç haftanın bütün alarmlarını listeler ve her biri için 'bir insanın şimdi bir şey yapmasını gerektirdi mi?' diye sorarım. İşlemci, disk ve tek sunucu gibi sebep alarmlarını uyandırmaktan çıkarır; panolara ya da iş saatlerinde bakılacak biletlere çeviririm. Uyandıran alarmları sipariş başarı oranı ve gecikme SLO'larının yanma hızına bağlarım; hızlı ve yavaş iki pencere kullanırım. Aynı sorunun birçok sunucudan gelen alarmlarını gruplar, her uyandıran alarma bir sahip ve çalışma kılavuzu eklerim. Ödeme bağımlılığının çöküşü gibi senaryolar artık sipariş başarı oranındaki düşüşten dakikalar içinde ve tek bir bildirimle görünür.
+</KendiniSina>
+
+<KendiniSina soru="Bir isteğin neden yavaş olduğunu bulmak için hangi sinyali kullanırsın?">
+Önce metriklerle sorunun kapsamını belirlerim: hangi servis, hangi uç nokta, hangi bölge ve ne zamandan beri. Sonra o zaman aralığındaki yavaş isteklerin izlerine bakarım; iz, isteğin hangi servis ya da veritabanı çağrısında zaman harcadığını gösterir. Son olarak o adımın loglarına iz kimliğiyle giderek tam olarak ne olduğunu görürüm: bir zaman aşımı, yeniden deneme ya da kilit beklemesi.
+</KendiniSina>
+
+<KendiniSina soru="Neden hata oranına 'son 5 dakikada %1'i geçerse uyar' gibi sabit bir eşik koymak yerine yanma hızı kullanırız?">
+Sabit eşik, bütçeye ve pencereye bağlı değildir. Kısa ve zararsız sıçramalarda gereksiz uyandırır; %0,5 gibi eşiğin altında kalan ama günlerce süren bir sorunu ise hiç görmez ve bütçe sessizce tükenir. Yanma hızı, hata oranını bütçenin harcanma hızına çevirir: hızlı bir pencere ciddi ve ani sorunları dakikalar içinde yakalar, yavaş bir pencere sürekli küçük sızıntıları bilete çevirir. Alarmın önemi doğrudan kullanıcıya verilen söze bağlanmış olur.
+</KendiniSina>
+
+<Ozet>
+- **Metrik** sorunu ve büyüklüğünü, **iz** sorunun hangi adımda olduğunu, **log** tam olarak ne olduğunu söyler.
+- **Dört altın sinyal**: gecikme, trafik, hatalar, doygunluk.
+- Uyandıran alarmlar **semptoma** bağlanır; sebepler panolara ve biletlere gider.
+- **Yanma hızı** alarmları error budget'ın harcanma hızına bakar; hızlı ve yavaş iki pencere kullanılır.
+- **Kara kutu** yoklamaları ve alarm yolu, izlenen sistemden **bağımsız** çalışmalı.
+- **Alarm yorgunluğu** gerçek alarmları gömer: her alarm ölçülür, gruplanır, sahibi ve kılavuzu olur.
+- Metrik etiketlerinde **yüksek çeşitlilikli** alanlardan kaçınılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Metrik, log ve iz arasındaki fark nedir?"**
+
+"Metrikler zamana göre toplanmış sayılardır; saniyede istek sayısı ya da hata oranı gibi. Ucuzdur ve alarm kurmak için kullanılır. Loglar tek tek olayların ayrıntılı kayıtlarıdır; bir hatanın tam olarak ne olduğunu gösterir. İzler ise tek bir isteğin servisler arasında izlediği yolu ve her adımın ne kadar sürdüğünü gösterir; yavaşlığın nerede olduğunu bulmaya yarar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Nöbetçiyi uyandıracak alarmları nasıl seçersin?"**
+
+"Uyandıran alarmlar kullanıcının şu an yaşadığı bir sorunu göstermeli ve bir insanın hemen bir şey yapmasını gerektirmeli. Bu yüzden işlemci ya da disk gibi sebeplere değil, hata oranı ve gecikme gibi semptomlara alarm kurarım. Eşikleri error budget'ın yanma hızına göre belirlerim; kısa pencere ani ciddi sorunları, uzun pencere yavaş sızıntıları yakalar. Her alarmın bir sahibi ve çalışma kılavuzu olur, aynı sorunun alarmları gruplanır. Gereksiz uyandıran alarmları düzenli olarak gözden geçirip kaldırırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Yüzlerce mikro servisli bir organizasyon için izleme stratejisini nasıl kurarsın?"**
+
+"Her servisin standart bir kütüphaneyle dört altın sinyali aynı adlar ve etiketlerle ürettiği, iz kimliğinin bütün çağrılarda taşındığı ve logların yapılandırılmış olduğu ortak bir temel kurarım. Her servis için kullanıcı odaklı SLO'lar ve bunlara bağlı yanma hızı alarmları tanımlar, alarmları servis sahiplerine yönlendiririm. Panoları SLO'dan kaynaklara doğru standart bir düzende hazırlarım. Maliyeti kontrol etmek için metrik etiketlerinin çeşitliliğine sınır koyar, logları seviyelere ve örneklemeye tabi tutar, izlerde hatalı ve yavaş istekleri her zaman saklarım. Kritik akışlar için izlenen altyapıdan bağımsız kara kutu yoklamaları ve ayrı bir alarm yolu kurarım. Son olarak alarm kalitesini ölçerim: vardiya başına uyandırma sayısı, gereksiz alarm oranı ve sorunların kullanıcılardan önce fark edilme oranı."
+</Mulakat>
+
+<Gezinti ders="izleme-ve-alarm" />

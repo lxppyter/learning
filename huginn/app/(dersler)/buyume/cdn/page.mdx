@@ -1,0 +1,161 @@
+export const metadata = {
+  title: "3.7 CDN: push ve pull",
+  description: "İçeriği kullanıcının yakınına taşıyan dağıtım ağı: uç sunucular ve anycast, pull ve push modelleri, Cache-Control başlıkları, cache anahtarı, sürümlü dosya adları ve temizleme, origin shield ve en sık görülen CDN sorunları.",
+};
+
+<Baslik
+  ders="cdn"
+  lead="Işık hızını aşamayız; ama içeriği kullanıcıya yaklaştırabiliriz. CDN, sitenin dosyalarını dünyanın dört bir yanındaki sunuculara kopyalayan ve her kullanıcıya en yakındaki kopyayı veren bir ağdır. Bu ders CDN'in nasıl çalıştığını, ne zaman işe yaradığını ve en sık nerede yanlış kurulduğunu anlatıyor."
+/>
+
+<Senaryo>
+Fincan Almanya'ya açıldı. Berlin'deki ilk kullanıcılar uygulamanın "ağır" olduğunu söyledi: kahveci fotoğrafları yavaş yükleniyor, ana ekran Türkiye'dekinden belirgin biçimde geç açılıyordu.
+
+Sunucular İstanbul'daydı. Berlin'den gelen her istek önce İstanbul'a gidip geri dönüyordu. Ana ekranda 30 fotoğraf vardı ve her biri bu yolu kat ediyordu.
+
+Aynı ay bulut faturası geldi: en büyük kalem işlemci ya da veritabanı değil, sunuculardan dışarı çıkan **trafik**ti. Her gün yüz binlerce kullanıcı aynı fotoğrafları yeniden yeniden indiriyordu.
+</Senaryo>
+
+## CDN nedir?
+
+**CDN** (content delivery network, içerik dağıtım ağı), dünyanın birçok şehrine yayılmış **uç sunuculardan** (edge, uç nokta) oluşan bir ağdır. Bu sunucular, asıl sunucunun (**origin**, köken sunucu) içeriğinin kopyalarını tutar. Kullanıcı bir dosya istediğinde istek asıl sunucuya değil, kullanıcıya en yakın uç sunucuya gider.
+
+Kullanıcı en yakın uca nasıl ulaşır? İki yaygın yol var: DNS her kullanıcıya yakınındaki ucun adresini verir, ya da bütün uçlar aynı IP adresini **anycast** ile duyurur ve internetin yönlendiricileri paketi en yakın uca götürür ([2.2](/ag-ve-api/dns/)). Anycast'in bir yan faydası da vardır: bir uç çökerse trafik kendiliğinden bir sonraki en yakın uca kayar.
+
+<Diyagram
+  baslik="CDN"
+  ipucu="kopya kullanıcının şehrinde"
+  kutular={[
+    { id: "berlin", ad: "Kullanıcı", alt: "Berlin", tur: "istemci", x: 0, y: 0 },
+    { id: "izmir", ad: "Kullanıcı", alt: "İzmir", tur: "istemci", x: 0, y: 1 },
+    { id: "fra", ad: "Uç sunucu", alt: "Frankfurt", tur: "cache", x: 1.5, y: 0 },
+    { id: "ist", ad: "Uç sunucu", alt: "İstanbul", tur: "cache", x: 1.5, y: 1 },
+    { id: "origin", ad: "Asıl sunucu", alt: "İstanbul veri merkezi", tur: "sunucu", x: 3, y: 0.5 },
+  ]}
+  oklar={[
+    { den: "berlin", e: "fra", etiket: "≈ 5 ms" },
+    { den: "izmir", e: "ist", etiket: "≈ 5 ms" },
+    { den: "fra", e: "origin", etiket: "yalnızca ıskada", kesikli: true },
+    { den: "ist", e: "origin", kesikli: true },
+  ]}
+  aciklama="Kullanıcılar kendilerine en yakın uç sunucuya bağlanır. Uç sunucu dosyayı cache'inde bulursa hemen verir; bulamazsa bir kez asıl sunucudan alır, saklar ve sonraki herkese kendisi verir."
+/>
+
+## CDN ne kazandırır?
+
+<Hesap title="Berlin'den bir sayfa">
+1. Berlin ile İstanbul arası gidiş dönüş yaklaşık **50 ms**. Berlin ile Frankfurt'taki uç sunucu arası yaklaşık **5 ms**.
+2. Yeni bir bağlantı kurmak TCP ve TLS için birkaç gidiş dönüş ister ([2.3](/ag-ve-api/tcp-ve-udp/)). İlk baytın gelmesi için kabaca **3** gidiş dönüş diyelim.
+3. Asıl sunucudan: 3 × 50 = **150 ms**. Uç sunucudan: 3 × 5 = **15 ms**. Kullanıcı farkı hemen hisseder.
+4. Trafik: günde **1 milyon** kullanıcı, her biri ortalama **2 MB** fotoğraf ve dosya indiriyor: günde **2 TB**.
+5. CDN'in isabet oranı **%95** ise asıl sunucudan çıkan trafik günde 2 TB × 0,05 = **100 GB**'a iner. Fatura ve sunucu yükü yirmide birine düşer.
+</Hesap>
+
+Üçüncü bir kazanç daha var: CDN, asıl sunucunun önünde bir **kalkan** gibidir. Ani bir kalabalık ya da sahte trafik dalgası önce uç sunuculara çarpar; asıl sunucu bunun yalnızca küçük bir kısmını görür ([5.12](/asenkron-ve-mimari/ddos-ve-api-guvenligi/)).
+
+## Pull ve push
+
+Uç sunucular içeriği iki yolla alabilir:
+
+- **Pull** (çekme): uç sunucu bir dosyayı ilk istendiğinde asıl sunucudan **kendisi çeker**, saklar ve süresi dolana kadar herkese verir. Kurulumu çok kolaydır: asıl sunucunun adresini vermek yeter. İlk istek (her uçta, her dosya için) yavaştır.
+- **Push** (itme): içerik, daha kimse istemeden CDN'e **sen yüklersin**. Uç sunucular dosyaya ilk istekte bile sahiptir. Ama neyin ne zaman yükleneceğini, güncelleneceğini ve silineceğini sen yönetirsin.
+
+<Takas title="Pull mu, push mu?">
+| | Pull | Push |
+|---|---|---|
+| Kurulum | Asıl sunucunun adresi yeter | İçeriği CDN'e yükleyen bir süreç gerekir |
+| İlk istek | Yavaş: uç önce asıl sunucuya gider | Hızlı: içerik zaten uçtadır |
+| Güncelleme | Süre dolunca ya da temizleyince kendiliğinden | Yeni sürümü yeniden yüklemek gerekir |
+| Depolama | Yalnızca istenen dosyalar uçta durur | Yüklenen her şey uçta durur |
+| Uygun yer | Çoğu web sitesi ve uygulama, sık değişen ve çok sayıda dosya | Büyük, önceden bilinen ve az değişen dosyalar: yazılım güncellemeleri, video, oyun paketleri |
+</Takas>
+
+Fincan pull modelini seçti: fotoğraflar, betik dosyaları ve stil dosyaları ilk istekte uçlara çekildi.
+
+## CDN neyi ne kadar saklar?
+
+CDN'e bunu asıl sunucunun cevaplarındaki başlıklar söyler:
+
+- `Cache-Control: public, max-age=86400`: bu cevap herkese aynıdır, bir gün saklanabilir.
+- `Cache-Control: private`: bu cevap kişiye özeldir, ortak cache'lerde saklanmaz. Yalnızca kullanıcının kendi tarayıcısı tutabilir.
+- `Cache-Control: no-store`: hiçbir yerde saklanmaz.
+
+CDN, her cevabı bir **cache anahtarıyla** saklar; varsayılan anahtar çoğunlukla adresin tamamıdır. `foto.jpg?boyut=kucuk` ile `foto.jpg?boyut=buyuk` farklı anahtarlardır ve ayrı ayrı saklanır; bu doğrudur. Ama aynı dosyaya `?utm_source=instagram` ya da `?ref=123` gibi takip parametreleriyle gelen istekler de ayrı anahtarlar olur ve **aynı dosya yüzlerce kez** ayrı ayrı saklanıp asıl sunucudan yüzlerce kez çekilir. İyi bir CDN ayarı, cevabı değiştirmeyen parametreleri anahtardan çıkarır.
+
+### Statik ve dinamik içerik
+
+**Statik içerik** herkese aynı olan ve sık değişmeyen dosyalardır: fotoğraflar, betik ve stil dosyaları, yazı tipleri. CDN için idealdir.
+
+**Dinamik içerik** her istekte ya da her kullanıcıya farklı üretilen cevaplardır: "benim siparişlerim", arama sonuçları. Bunları saklamak çoğu zaman mümkün değildir. Ama CDN dinamik içerikte de işe yarar: kullanıcı yakındaki uçla TLS bağlantısını hızlıca kurar, uç da asıl sunucuyla arasındaki bağlantıları açık ve sıcak tutar. Herkese aynı olan dinamik sayfalar ise (örneğin festival programı) birkaç saniyelik kısa bir süre için bile saklansa, saniyede binlerce isteği asıl sunucudan uzak tutar.
+
+## Güncelleme: temizlemek mi, adını değiştirmek mi?
+
+Fincan ana ekranın stil dosyasını güncelledi. CDN eski `site.css`'i bir gün saklayacak şekilde ayarlanmıştı. Yeni tasarım bir gün boyunca bazı kullanıcılarda bozuk göründü: yeni sayfa, eski stil dosyası.
+
+İki çözüm var:
+
+1. **Temizleme** (purge): CDN'e "şu dosyanın bütün kopyalarını sil" demek. Çalışır, ama dünyanın her ucuna yayılması saniyeler ile dakikalar sürebilir ve kullanıcıların kendi tarayıcılarındaki kopyaları temizlemez.
+2. **Sürümlü dosya adları:** dosyanın adına içeriğinden hesaplanan bir parça eklemek: `site.3f9a2c.css`. Dosya değişince adı da değişir: `site.81bd07.css`. Sayfa yeni adı ister; eski dosya hiç istenmediği için önemi kalmaz. Bu dosyalar **bir yıl** gibi çok uzun sürelerle saklanabilir, çünkü bir adın içeriği hiç değişmez.
+
+Asıl yöntem ikincisidir; bugünkü derleme araçlarının çoğu bu adları kendiliğinden üretir. Temizleme, yanlışlıkla yayınlanan bir dosyayı geri çekmek gibi istisnalar için kalır.
+
+## Origin shield
+
+Fincan 40 şehirde uç sunucuyla çalışıyordu. Yeni bir fotoğraf yayınlandığında 40 uç da onu ilk istekte asıl sunucudan çekiyordu: aynı dosya için 40 istek. Popüler bir dosyanın süresi dolduğunda bu, [3.6](/buyume/eviction-ve-invalidation/)'daki istek dalgasının küçük bir benzerini yaratıyordu.
+
+**Origin shield** (köken kalkanı), uç sunucularla asıl sunucu arasına konan ara bir katmandır. Uçlar ıskaladığında asıl sunucuya değil kalkana gider; asıl sunucuya yalnızca kalkan gider. 40 istek **1**'e iner.
+
+<Zihin title="gazete bayileri">
+Gazete her sabah matbaada basılır. Herkes matbaaya gidip gazetesini alsaydı hem yol uzun olurdu hem de matbaanın kapısında izdiham çıkardı.
+
+Bunun yerine gazeteler gece bütün mahallelerdeki bayilere dağıtılır; herkes köşedeki bayiden alır. Bayiler CDN'in uç sunucularıdır. Bayiye gazeteyi sabah erkenden bırakmak push, bayinin ilk müşteri sorunca dağıtıcıyı arayıp istemesi pull'dur. Bütün bayilerin matbaa yerine bölge deposundan almasıysa origin shield'dır.
+
+Gazetenin baskısında bir hata varsa iki yol var: bütün bayileri arayıp eski gazeteleri toplatmak (temizleme) ya da ertesi baskıya yeni bir tarih basmak (sürümlü ad). İkincisi her zaman daha güvenilirdir.
+</Zihin>
+
+<Tuzak>
+**Çerezli cevapları saklamak.** Asıl sunucu her cevaba bir oturum çerezi (`Set-Cookie`) ekliyorsa ve CDN bunu saklarsa, bir kullanıcının oturum çerezi başka kullanıcılara dağıtılabilir. Kişiye özel ya da çerez taşıyan cevaplar ya `private` işaretlenmeli ya da CDN bu cevapları saklamayacak şekilde ayarlanmalı.
+
+**Takip parametreleri yüzünden düşük isabet oranı.** Aynı dosyanın onlarca farklı parametreyle istenmesi, CDN'de onlarca ayrı kopya ve onlarca asıl sunucu isteği demektir. CDN'in isabet oranı beklenenden düşükse ilk bakılacak yer cache anahtarıdır.
+</Tuzak>
+
+<KendiniSina soru="Fincan'ın stil dosyası güncellendi ama bazı kullanıcılar bir gün boyunca eski tasarımı gördü. Bu bir daha olmasın diye ne değiştirirsin?">
+Dosya adlarına içerikten hesaplanan bir parça eklerim: `site.3f9a2c.css` gibi. Dosya değişince adı da değişir, sayfa yeni adı ister; ne CDN'deki ne tarayıcıdaki eski kopya bir daha kullanılır. Bu sayede bu dosyaları çok uzun sürelerle saklamak da güvenli hale gelir.
+</KendiniSina>
+
+<KendiniSina soru="CDN'in isabet oranı %40'ta kalıyor. Sitenin dosyalarının neredeyse hepsi statik. Ne arardın?">
+Cache anahtarına bakardım. Aynı dosya farklı sorgu parametreleriyle (takip kodları, rastgele sayılar) isteniyorsa her biri ayrı bir kopya sayılır. Ayrıca asıl sunucunun gönderdiği `Cache-Control` başlıklarına, dosyaların yanlışlıkla `private` ya da çok kısa süreyle işaretlenip işaretlenmediğine ve cevaplara gereksiz çerez eklenip eklenmediğine bakardım.
+</KendiniSina>
+
+<KendiniSina soru="Bir yazılım şirketi her ay 2 GB'lık bir güncelleme paketi yayınlıyor ve yayınlandığı saatte milyonlarca kullanıcı aynı anda indiriyor. Pull mu push mu?">
+Push. Paket önceden bilinir, büyüktür ve sık değişmez. Yayından önce uç sunuculara yüklenirse ilk istekte bile hazır olur. Pull seçilseydi yayın anında her uç aynı 2 GB'lık dosyayı asıl sunucudan çekmeye çalışır ve asıl sunucu tam en yoğun anda boğulurdu.
+</KendiniSina>
+
+<Ozet>
+- **CDN**, içeriğin kopyalarını kullanıcıya yakın **uç sunucularda** tutar. Kullanıcı en yakın uca DNS ya da **anycast** ile ulaşır.
+- Kazançlar: daha düşük gecikme, asıl sunucudan çıkan trafikte ve yükte büyük azalma, ani trafik dalgalarına karşı kalkan.
+- **Pull:** uç, dosyayı ilk istekte çeker; kurulumu kolaydır, çoğu site için doğrudur. **Push:** içerik önceden yüklenir; büyük ve önceden bilinen dosyalar için doğrudur.
+- CDN'e ne kadar saklayacağını `Cache-Control` söyler; **cache anahtarı** gereksiz parametrelerden arındırılmalıdır.
+- Güncellemede temizleme yerine **sürümlü dosya adları** kullan; **origin shield** asıl sunucuya giden istekleri tek kanala indirir.
+- Kişiye özel ve çerez taşıyan cevaplar ortak cache'e girmemelidir.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"CDN nedir, ne işe yarar?"**
+
+"Sitenin dosyalarının kopyalarını dünyanın birçok yerindeki sunucularda tutan bir ağdır. Kullanıcı bir dosya istediğinde ona en yakın sunucudan alır; böylece sayfa daha hızlı açılır. Asıl sunucu da aynı dosyayı her kullanıcıya tekrar tekrar göndermek zorunda kalmaz, yükü ve trafik maliyeti azalır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Pull ve push CDN arasındaki fark nedir?"**
+
+"Pull CDN'de uç sunucu bir dosyayı ilk istendiğinde asıl sunucudan çeker ve saklar; kurulumu kolaydır ama her uçta her dosyanın ilk isteği yavaştır. Push CDN'de içeriği CDN'e ben yüklerim; ilk istek de hızlıdır ama yükleme, güncelleme ve silmeyi benim yönetmem gerekir. Sık değişen çok sayıda dosya için pull, büyük ve önceden bilinen dosyalar için push seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir CDN kurulumunu nasıl tasarlarsın ve neyi izlersin?"**
+
+"Önce içeriği sınıflandırırım: sürümlü adlı statik dosyalar bir yıl, sürümsüz statik içerik kısa sürelerle, herkese aynı dinamik sayfalar birkaç saniyelik kısa sürelerle ve eskiyi gösterip arkada yenileme ayarıyla, kişiye özel cevaplar hiç saklanmadan ama yine CDN üzerinden bağlantı kazancı için. Cache anahtarını cevabı gerçekten değiştiren parametrelerle sınırlarım. Asıl sunucunun önüne origin shield koyar, asıl sunucuyu yalnızca CDN'den gelen isteklere açarım. İzlediklerim: uç başına isabet oranı, asıl sunucuya giden istek ve trafik miktarı, uçlardaki gecikme dağılımı ve asıl sunucu hatalarının kullanıcılara ne oranda yansıdığı. CDN çökerse ne olacağını da planlarım: asıl sunucu tüm trafiği doğrudan taşıyamayacaksa ikinci bir CDN ya da en azından bir acil durum planı gerekir."
+</Mulakat>
+
+<Gezinti ders="cdn" />

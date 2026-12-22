@@ -1,0 +1,154 @@
+export const metadata = {
+  title: "9.21 Makale: Bigtable",
+  description: "Bigtable makalesini okumaya hazırlık: seyrek, dağıtık, kalıcı ve çok boyutlu sıralı harita veri modeli, satırlar, sütun aileleri ve zaman damgaları, tablet'ler ve üç seviyeli konum hiyerarşisi, GFS, SSTable ve Chubby üzerine kurulu yapı, memtable ve sıkıştırmalar, yerellik grupları, bloom filter ve cache'ler; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-bigtable"
+  lead="Bu ders bir makale okuma rehberi. Bigtable, 'geniş sütunlu' NoSQL veritabanlarının atasıdır ve LSM-tree fikrinin büyük ölçekte nasıl kullanıldığını gösteren ilk büyük örnektir. Makale aynı zamanda GFS ve Chubby'nin bir üst katmanda nasıl birleştirildiğini gösterir; bu yüzden Google'ın 2000'lerdeki yapı taşlarını bir arada görmek için idealdir."
+/>
+
+## Makale hakkında
+
+Fay Chang ve diğerleri (Google), "Bigtable: A Distributed Storage System for Structured Data", OSDI 2006. Yaklaşık 14 sayfa. HBase ve Cassandra'nın veri modelleri doğrudan bu makaleden gelir.
+
+Hazırlık için: LSM-tree ve SSTable'ı [4.2](/veri-katmani/indeks-btree-lsm/)'de, geniş sütunlu veritabanlarını [4.7](/veri-katmani/nosql-turleri/)'de, depolama motoru katmanını [9.8](/ileri-seviye/key-value-store/)'de, Chubby'yi [8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)'de anlattık.
+
+## Hangi problemi çözüyordu
+
+Google'ın web indeksi, Google Earth ve Analytics gibi ürünleri petabaytlarca yapılandırılmış veri tutuyordu: her web sayfasının farklı sürümleri, her sayfaya gelen bağlantılar, her kullanıcının tıklamaları. GFS büyük dosyalar için iyiydi ama satır bazında okuma, yazma ve tarama sunmuyordu. İlişkisel veritabanları ise bu ölçeğe ve bu esnek şemaya uygun değildi.
+
+Makalenin cevabı: tam bir ilişkisel model yerine **basit bir veri modeli**, ama binlerce makineye ölçeklenen, hem toplu işlerin yüksek hızına hem de kullanıcıya dönük sorguların düşük gecikmesine hizmet eden bir sistem.
+
+## Ana fikirler
+
+1. **Veri modeli bir haritadır.** `(satır, sütun, zaman damgası) → değer`. Satırlar anahtara göre **sıralıdır**; sütunlar ailelere gruplanır; her hücre birden çok sürüm tutabilir.
+2. **Satır aralıkları dağıtım birimidir.** Tablo, sıralı satır aralıklarına (**tablet**) bölünür; her tablet bir tablet sunucusunda servis edilir. Uygulamalar satır anahtarını iyi seçerek yerellikten yararlanır (`com.cnn.www` gibi tersine çevrilmiş alan adları).
+3. **Hazır yapı taşları üzerine kurmak.** Kalıcılık GFS'te, dosya formatı SSTable, koordinasyon Chubby'de. Bigtable'ın kendisi bunları birleştiren bir katmandır.
+4. **LSM yapısı.** Yazmalar önce bir commit log'a ve bellekteki **memtable**'a gider; memtable dolunca değiştirilemez bir SSTable olarak diske yazılır; arka planda SSTable'lar **sıkıştırılarak** birleştirilir.
+5. **Satır seviyesinde atomiklik.** Tek bir satırdaki okuma ve yazmalar atomiktir; satırlar arası işlem yoktur.
+
+<Diyagram
+  baslik="[Bigtable]'ın yapı taşları"
+  ipucu="tablet sunucuları, [Chubby] ve [GFS]"
+  kutular={[
+    { id: "ist", ad: "İstemci", alt: "yerleri cache'ler", tur: "istemci", x: 0, y: 1 },
+    { id: "chu", ad: "Chubby", alt: "kök yer, kilitler", tur: "dis", x: 1.5, y: 0 },
+    { id: "mas", ad: "Master", alt: "tablet ataması", tur: "sunucu", x: 3, y: 0 },
+    { id: "ts", ad: "Tablet sunucusu", alt: "memtable + SSTable", tur: "sunucu", x: 1.5, y: 1.6 },
+    { id: "gfs", ad: "GFS", alt: "commit log, SSTable", tur: "veri", x: 3, y: 1.6 },
+  ]}
+  oklar={[
+    { den: "ist", e: "chu", kesikli: true },
+    { den: "ist", e: "ts", etiket: "okuma, yazma" },
+    { den: "ts", e: "gfs" },
+    { den: "mas", e: "chu", kesikli: true },
+    { den: "ts", e: "chu", kesikli: true },
+  ]}
+  vurgu={["ts"]}
+  aciklama="İstemci kök tablet'in yerini Chubby'den öğrenir ve meta veri tablolarını izleyerek aradığı satırın tablet'ini bulur; sonra doğrudan o tablet sunucusuyla konuşur. Tablet sunucuları verilerini GFS'te tutar ve varlıklarını Chubby'deki kilitlerle kanıtlar. Master tablet'leri sunuculara atar ama veri yolunda değildir."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** Ürün çeşitliliğine ve "geniş uygulanabilirlik, ölçeklenebilirlik, yüksek performans, erişilebilirlik" hedeflerine bak.
+
+**2. Veri modeli.** Mutlaka yavaş oku. Web tablosu (Webtable) şeklini incele: satır anahtarı tersine çevrilmiş URL, `contents:` ailesi sayfa içeriğinin sürümlerini, `anchor:` ailesi gelen bağlantıları tutar. Satırlar, sütun aileleri ve zaman damgalarının her birinin neden var olduğunu kendi cümlelerinle yaz. Sürüm sayısını ya da yaşını sınırlayan çöp toplama ayarlarına dikkat et.
+
+**3. API.** Kısa kod örnekleri; tek satırlık işlemlerin atomikliğini ve tarayıcıların (scanner) nasıl kullanıldığını gör.
+
+**4. Yapı taşları.** GFS, SSTable formatı (sıralı, değiştirilemez, blok indeksli) ve Chubby. Chubby'nin Bigtable'da tam olarak hangi beş iş için kullanıldığını listele; Chubby erişilemez olursa ne olduğuna dikkat et.
+
+**5. Uygulama.** Makalenin kalbi.
+
+- Tablet konumu: üç seviyeli hiyerarşi (Chubby dosyası → kök tablet → METADATA tablet'leri → kullanıcı tablet'leri) ve istemci cache'i. Bunun kaç tablet'i adresleyebildiğini hesapla.
+- Tablet ataması: master'ın, tablet sunucularının Chubby'deki kilitlerini izleyerek kimin canlı olduğunu anlaması.
+- Tablet servisi: yazma yolu (commit log, memtable) ve okuma yolu (memtable ile SSTable'ların birleştirilmiş görüntüsü).
+- Sıkıştırmalar: küçük (minor), birleştiren (merging) ve büyük (major) sıkıştırmanın farkı; silinen verinin ancak büyük sıkıştırmada gerçekten silindiği.
+
+**6. İyileştirmeler.** Hepsi pratik açıdan çok değerli: yerellik grupları, sıkıştırma (compression), iki seviyeli cache, **bloom filter** ([4.9](/veri-katmani/bloom-filter/)), sunucu başına tek commit log ve bunun kurtarmayı nasıl zorlaştırdığı, değiştirilemezliğin sağladığı kolaylıklar.
+
+**7. Performans.** Tek sunucudaki hızlar ve ölçeklenme; rastgele okumaların neden en yavaş işlem olduğuna dikkat et.
+
+**8. Gerçek uygulamalar.** Analytics, Earth ve kişiselleştirilmiş arama; aynı sistemin çok farklı iş yüklerine nasıl uyduğu.
+
+**9. Dersler.** Çok öğretici: beklenmeyen arıza türleri, yeni özellikleri gerçek kullanım gelene kadar eklememek, sistem seviyesinde izleme ve basit tasarımın değeri.
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| sparse, distributed, persistent multi-dimensional sorted map | Seyrek, dağıtık, kalıcı, çok boyutlu ve sıralı harita: veri modelinin tanımı |
+| row key | Satır anahtarı; satırlar buna göre sözlük sırasıyla sıralıdır |
+| column family / qualifier | Sütun ailesi (erişim ve sıkıştırma birimi) / ailedeki sütunun adı |
+| timestamp | Bir hücrenin sürümünü ayıran 64 bitlik zaman damgası |
+| tablet / tablet server | Ardışık satır aralığı / tablet'leri servis eden sunucu |
+| SSTable | Sıralı, değiştirilemez anahtar-değer dosyası |
+| memtable | Son yazmaları tutan bellekteki sıralı tampon |
+| commit log | Yazmaların kalıcı günlüğü (redo log) |
+| minor / merging / major compaction | Memtable'ı diske yazma / birkaç SSTable'ı birleştirme / hepsini tek SSTable'a birleştirip silinenleri temizleme |
+| locality group | Birlikte okunan sütun ailelerinin ayrı SSTable'larda tutulması |
+| METADATA table | Tablet'lerin yerini tutan özel tablo |
+| scanner | Bir satır aralığını sırayla okuyan yineleyici |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Satır, sütun ailesi, zaman damgası modeli | HBase doğrudan, Cassandra benzer bir modelle |
+| Memtable, SSTable, sıkıştırma | LevelDB, RocksDB ve neredeyse bütün LSM motorlarının temeli |
+| Sıralı satır aralıklarıyla bölümleme | Aralık bölümlemeli sistemlerde standart ([4.5](/veri-katmani/partitioning-ve-sharding/)) |
+| Yalnızca tek satırda atomiklik | Halefleri (örneğin Spanner) satırlar ve bölümler arası işlemleri ekledi ([9.22](/ileri-seviye/makale-spanner/)) |
+| Bloom filter ile disk okumalarını azaltmak | LSM motorlarında standart |
+| Kalıcılığı ayrı bir dosya sistemine bırakmak | Depolama ve hesabın ayrılması bugün bulut veritabanlarının temel fikri |
+
+<Tuzak>
+**"Sütun tabanlı" ile "geniş sütunlu" modeli karıştırmak.** Bigtable analitik amaçlı sütun tabanlı bir depo değildir; satırlar anahtara göre sıralı, sütun aileleri esnektir.
+
+**Zaman damgalarını yalnızca bir meta veri sanmak.** Zaman damgası veri modelinin üçüncü boyutudur; aynı hücrenin birden çok sürümü saklanır ve çöp toplama kurallarıyla sınırlanır.
+
+**Satır anahtarı tasarımını önemsiz sanmak.** Yerellik ve yük dağılımı tamamen anahtara bağlıdır; ardışık anahtarlar tek bir tablet'i sıcak noktaya çevirir.
+
+**Silmenin anında yer açtığını düşünmek.** Silme bir işarettir; veri ancak büyük sıkıştırmada gerçekten kaldırılır.
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: Webtable'da satır anahtarı neden 'com.cnn.www' gibi tersine çevrilmiş alan adıdır?">
+Satırlar anahtara göre sözlük sırasıyla saklanır ve ardışık satır aralıkları aynı tablet'te bulunur. Alan adı tersine çevrildiğinde, aynı alan adına ait bütün sayfalar (com.cnn.www, com.cnn.money gibi) yan yana sıralanır. Böylece bir sitenin sayfalarını analiz eden işler az sayıda tablet'i sırayla okur ve sıkıştırma da benzer içerikli sayfalar yan yana olduğu için daha verimli olur.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: Chubby erişilemez olursa Bigtable'a ne olur?">
+Bigtable tablet sunucularının canlılığını, master seçimini, kök tablet'in yerini ve şema bilgisini Chubby'de tutar. Chubby uzun süre erişilemez olursa tablet sunucuları kilitlerini kaybeder ve kendilerini durdurur, istemciler yeni tablet konumlarını bulamaz; Bigtable da erişilemez hale gelir. Makale, Chubby kesintileri yüzünden oluşan Bigtable erişilemezliğinin oranını ölçer ve bunun çok küçük olduğunu gösterir. Bu, bir koordinasyon servisine bağımlılığın hem gücü hem de riskidir.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: tablet sunucusu başına tek commit log neden tercih edildi, bedeli ne?">
+Her tablet için ayrı log dosyası tutmak, GFS'te aynı anda çok sayıda dosyaya küçük yazmalar yapmak demektir; bu disk aramaları ve grup commit verimini düşürür. Tek log, bütün tablet'lerin yazmalarını tek bir sıralı dosyada birleştirerek yazma performansını artırır. Bedeli kurtarmadadır: sunucu ölünce tablet'leri birçok sunucuya dağıtılır ve her biri yalnızca kendi tablet'inin kayıtlarına ihtiyaç duyar. Makale bunu log'u tablet ve sıraya göre sıralayıp her sunucunun yalnızca ilgili kısmı okumasıyla çözer.
+</KendiniSina>
+
+<Ozet>
+- 2006, Google: yapılandırılmış veri için petabayt ölçeğinde bir depolama sistemi.
+- Veri modeli: `(satır, sütun, zaman damgası) → değer`; satırlar sıralı, sütunlar ailelerde.
+- Tablo, sıralı satır aralıkları olan **tablet**'lere bölünür; konum üç seviyeli bir hiyerarşiyle bulunur.
+- **GFS** kalıcılık, **SSTable** dosya formatı, **Chubby** koordinasyon için.
+- **Memtable + commit log + SSTable + sıkıştırma**: büyük ölçekte LSM-tree.
+- Satır seviyesinde atomiklik; yerellik grupları, bloom filter ve cache'lerle performans.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bigtable'ın veri modeli nedir?"**
+
+"Bigtable verileri sıralı ve çok boyutlu bir harita olarak tutar: bir değer satır anahtarı, sütun adı ve zaman damgası ile adreslenir. Satırlar anahtara göre sıralıdır, sütunlar sütun ailelerine gruplanır ve her hücre farklı zamanlara ait birden çok sürüm tutabilir. Tablo seyrektir, yani her satırın her sütunu doldurması gerekmez."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bigtable'da bir yazma ve bir okuma nasıl işler?"**
+
+"Yazma önce tablet sunucusunun GFS'teki commit log'una eklenir, sonra bellekteki sıralı memtable'a yazılır ve onaylanır. Memtable belirli bir boyuta ulaşınca değiştirilemez bir SSTable olarak GFS'e yazılır. Okuma, memtable ile o tablet'in SSTable'larının birleştirilmiş görüntüsü üzerinde yapılır; bloom filter'lar aranan satırı içermeyen SSTable'ların okunmasını önler. Arka planda sıkıştırmalar SSTable sayısını azaltır ve büyük sıkıştırma silinmiş verileri temizler."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bigtable'ın tasarımı bugünün veritabanlarını nasıl etkiledi, sınırları neydi?"**
+
+"Memtable, SSTable ve sıkıştırma döngüsü bugün LevelDB ve RocksDB üzerinden sayısız veritabanının depolama motoru oldu; veri modeli HBase ve Cassandra'ya geçti; kalıcılığı ayrı bir dağıtık dosya sistemine bırakması da depolama ve hesabın ayrıldığı bulut veritabanlarının habercisiydi. Sınırları ise uygulama geliştiricilerin sırtına yük bindiren yerlerdi: yalnızca tek satırda atomiklik, ikincil indeks olmaması ve zayıf sorgu dili. Google'ın sonraki sistemleri bu yüzden satırlar arası işlemler, SQL ve küresel tutarlılık ekledi. Ayrıca Chubby'ye sıkı bağımlılık ve sunucu başına tek commit log gibi kararlar, kurtarma ve erişilebilirlik tarafında dikkatli mühendislik gerektiren takaslardı."
+</Mulakat>
+
+<Gezinti ders="makale-bigtable" />

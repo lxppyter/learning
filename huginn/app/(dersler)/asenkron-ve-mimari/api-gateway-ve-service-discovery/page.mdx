@@ -1,0 +1,163 @@
+export const metadata = {
+  title: "5.7 API gateway ve service discovery",
+  description: "Birçok servisin önüne tek bir giriş kapısı koymak (API gateway): yönlendirme, kimlik doğrulama, istek sınırlama ve cevapları birleştirme; servislerin sürekli değişen adreslerini bulmak (service discovery): kayıt defteri, sağlık kontrolleri ve service mesh.",
+};
+
+<Baslik
+  ders="api-gateway-ve-service-discovery"
+  lead="Uygulama servislere bölündüğünde iki yeni soru doğar: dışarıdaki istemciler bu kadar servise nasıl ulaşacak, ve servisler kopyaları sürekli açılıp kapanan diğer servisleri nasıl bulacak? Bu ders birincinin cevabını, tek bir giriş kapısını; ikincinin cevabını, yaşayan bir adres defterini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın mobil uygulaması ana ekranı açarken altı ayrı servise istek atıyordu: kullanıcılar, kahveciler, kampanyalar, siparişler, puanlar, bildirimler. Her servisin kendi adresi, kendi kimlik kontrolü vardı. Zayıf bir mobil bağlantıda ana ekran **iki saniye** sürüyordu.
+
+Bir gün puan servisi yeni bir adrese taşındı. Uygulamanın eski sürümünü kullanan yüz binlerce telefon eski adrese istek atmaya devam etti; uygulama mağazasından güncelleme gelene kadar puanlar görünmedi.
+
+İçeride de benzer bir sorun vardı: servisler birbirlerinin adreslerini ayar dosyalarında tutuyordu. Otomatik ölçekleme yeni kopyalar açtığında ([3.1](/buyume/dikey-ve-yatay-olcekleme/)) kimse onlardan haberdar olmuyordu.
+</Senaryo>
+
+## API gateway: tek giriş kapısı
+
+**API gateway**, dışarıdan gelen bütün isteklerin girdiği tek bir kapıdır. İstemci yalnızca gateway'in adresini bilir; gateway isteği doğru servise iletir.
+
+<Diyagram
+  baslik="[API gateway] ve kayıt defteri"
+  ipucu="dışarıya tek adres, içeride yaşayan adresler"
+  kutular={[
+    { id: "mobil", ad: "Mobil uygulama", tur: "istemci", x: 0, y: 1 },
+    { id: "gw", ad: "API gateway", alt: "kimlik ve sınır", tur: "sunucu", x: 1.5, y: 1 },
+    { id: "kayit", ad: "Kayıt defteri", alt: "hangi servis nerede", tur: "veri", x: 1.5, y: 2.2 },
+    { id: "kullanici", ad: "Kullanıcılar", alt: "3 kopya", tur: "sunucu", x: 3, y: 0 },
+    { id: "kahveci", ad: "Kahveciler", alt: "5 kopya", tur: "sunucu", x: 3, y: 1 },
+    { id: "puan", ad: "Puanlar", alt: "2 kopya", tur: "sunucu", x: 3, y: 2.2 },
+  ]}
+  oklar={[
+    { den: "mobil", e: "gw", etiket: "tek istek" },
+    { den: "gw", e: "kullanici" },
+    { den: "gw", e: "kahveci" },
+    { den: "gw", e: "kayit", etiket: "sor", kesikli: true },
+    { den: "puan", e: "kayit", etiket: "kaydol", kesikli: true },
+  ]}
+  aciklama="Mobil uygulama yalnızca gateway'i tanır. Gateway hangi servisin hangi adreslerde çalıştığını kayıt defterinden öğrenir; servis kopyaları açılınca kendilerini deftere kaydeder, kapanınca ya da sağlık kontrolünü geçemeyince defterden düşer."
+/>
+
+Gateway'in üstlendiği işler, her servisin ayrı ayrı yapması gereken ortak işlerdir:
+
+- **Yönlendirme:** `/api/puanlar/...` isteklerini puan servisine, `/api/siparisler/...` isteklerini sipariş servisine gönderir. Bir servis taşınınca yalnızca gateway'in yönlendirmesi değişir; istemcilerin hiçbir şeyi değişmez.
+- **Kimlik doğrulama:** gelen isteğin oturum anahtarını bir kez kontrol eder ve servislere "bu istek kullanıcı 42'den" bilgisini iletir ([5.10](/asenkron-ve-mimari/kimlik-ve-yetki/)).
+- **İstek sınırlama:** bir istemcinin saniyede ne kadar istek atabileceğini sınırlar ([6.4](/tasarim-yontemi/rate-limiter/)).
+- **TLS'i sonlandırma, sıkıştırma, kayıt ve ölçüm:** bütün dış trafik için tek bir yerde ([2.4](/ag-ve-api/http-ve-tls/)).
+- **Birleştirme:** birden çok servisin cevabını tek bir cevapta toplayabilir.
+
+<Hesap title="Ana ekran: altı istek mi, bir istek mi?">
+1. Mobil bağlantıda istemci ile sunucu arası gidiş dönüş **80 ms**. Veri merkezi içinde servisler arası **1 ms** ([1.4](/temeller/gecikme-sayilari/)).
+2. Uygulama altı servise ayrı ayrı istek atıyor. Bazıları bir öncekinin sonucuna bağlı (önce kullanıcı, sonra onun şehrindeki kahveciler ve kampanyalar), bu yüzden en az **3 tur** sırayla gidiyor: 3 × 80 = **240 ms**, üstüne her istekte yeni bağlantı ve kimlik kontrolü.
+3. Gateway birleştirince: telefon **bir** istek atar (80 ms). Gateway içeride altı servisi, bağımlılıklarına göre üç turda ve paralel çağırır: 3 × birkaç ms.
+4. Toplam yaklaşık **90-100 ms**. Pahalı olan mobil gidiş dönüşler bire indi; ucuz olan iç çağrılar arttı.
+</Hesap>
+
+### Backend for frontend
+
+Mobil uygulama, web sitesi ve kahvecilerin tablet uygulaması farklı verilere, farklı biçimlerde ihtiyaç duyar. Hepsine tek bir gateway hizmet ederse, gateway her istemcinin özel isteklerini taşıyan şişkin bir yapıya dönüşür. Bunun yerine her istemci türü için ayrı, ince bir gateway kurulabilir. Buna **backend for frontend** (BFF, ön yüze özel arka uç) denir: mobil BFF mobilin ihtiyaç duyduğu cevapları, web BFF web'inkileri hazırlar.
+
+### Gateway'in bedeli
+
+- **Yeni bir hata noktası:** bütün trafik ondan geçer. Birden çok kopya halinde ve load balancer arkasında çalışmalıdır ([3.2](/buyume/load-balancer/)).
+- **Ekstra bir adım:** her isteğe bir ağ geçişi ve biraz gecikme ekler.
+- **İş mantığı mıknatısı:** "şu kuralı da gateway'e koyalım" dendikçe gateway, kimsenin sahiplenmediği yeni bir monolite dönüşür. Gateway yönlendirme ve ortak işler yapmalı; iş kuralları servislerde kalmalıdır.
+
+Gateway, bir reverse proxy'nin ([2.5](/ag-ve-api/proxy-ve-reverse-proxy/)) API'lere özelleşmiş halidir; load balancer'la farkı [3.3](/buyume/load-balancer-ve-reverse-proxy/)'te anlatılan farkın aynısıdır: load balancer yükü aynı servisin kopyalarına dağıtır, gateway istekleri farklı servislere yönlendirir ve onlar adına ortak işleri yapar.
+
+## Service discovery: yaşayan adres defteri
+
+Servislerin kopyaları sürekli değişir: otomatik ölçekleme yeni kopyalar açar, çöken kopyalar yeniden başlar, yeni sürümler eskilerin yerini alır. Her seferinde yeni bir IP adresi. Ayar dosyasına yazılmış sabit adresler bu dünyada çalışmaz.
+
+**Service discovery** (servis keşfi), "puan servisi şu an hangi adreslerde çalışıyor?" sorusunu cevaplayan mekanizmadır. Üç parçası vardır:
+
+1. **Kayıt defteri** (service registry): her servisin çalışan kopyalarının adreslerini tutan bir veritabanı. Consul, etcd ve ZooKeeper ([8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)) bu iş için kullanılır.
+2. **Kayıt:** bir kopya açıldığında kendisini deftere ekler, kapanırken siler. Ya kopyanın kendisi yapar ya da onu çalıştıran platform.
+3. **Sağlık kontrolü:** defter, kayıtlı kopyaları düzenli olarak kontrol eder ve cevap vermeyenleri listeden çıkarır. Çöken bir kopya kendi kaydını silemeyeceği için bu adım şarttır.
+
+İstemci tarafı iki şekilde çalışabilir:
+
+- **İstemci tarafında keşif:** çağıran servis deftere sorar, adres listesini alır ve kopyalardan birini kendisi seçer. Ek bir ağ adımı yoktur, ama her servisin bir keşif kütüphanesi barındırması gerekir.
+- **Sunucu tarafında keşif:** çağıran servis sabit bir adrese (bir load balancer'a ya da bir DNS adına) istek atar; o katman deftere bakıp isteği iletir. Kubernetes'teki servis adları böyle çalışır: `puanlar.default.svc` adı, DNS üzerinden o anki sağlıklı kopyalara çözülür ([2.2](/ag-ve-api/dns/)).
+
+<Hesap title="Ölmüş bir kopyaya ne kadar trafik gider?">
+1. Kayıt defteri her kopyayı **10 saniyede** bir kontrol ediyor ve **3** başarısız kontrolden sonra listeden çıkarıyor: en kötü durumda **30 saniye**.
+2. İstemciler adres listesini her istekte sormamak için **15 saniye** cache'te tutuyor.
+3. Bir kopya çöktüğünde, en kötü durumda **45 saniye** boyunca ona istek gönderilmeye devam edilir.
+4. 10 kopyadan biriyse ve servis saniyede 2.000 istek alıyorsa: 45 × 200 = **9.000** başarısız istek ([3.2](/buyume/load-balancer/)'teki sağlık kontrolü hesabının aynısı).
+5. Bu yüzden istemciler, bağlantı hatası aldıkları kopyayı listeyi beklemeden hemen kenara koymalı ve isteği başka bir kopyayla yeniden denemelidir ([5.8](/asenkron-ve-mimari/dayaniklilik-kaliplari/)).
+</Hesap>
+
+### Service mesh
+
+Servis sayısı arttıkça her serviste aynı işler tekrarlanır: keşif, yeniden deneme, zaman aşımı, servisler arası şifreleme, ölçüm. **Service mesh** bu işleri uygulama kodundan çıkarıp her servis kopyasının yanında çalışan küçük bir vekil sürece (sidecar, çoğu zaman Envoy) devreder. Servisler birbirini çağırdığını sanır; aslında çağrı iki vekil arasında gider ve vekiller keşfi, şifrelemeyi ve yeniden denemeleri kendileri yapar. Istio ve Linkerd bunun örnekleridir.
+
+Bedeli: her kopyanın yanında bir süreç daha, her çağrıya iki vekil geçişi ve öğrenilip işletilmesi gereken büyük bir altyapı. Onlarca servisi olan organizasyonlar için değerlidir; beş servis için çoğu zaman fazladır.
+
+<Takas title="İstemci tarafında mı, sunucu tarafında mı keşif?">
+| | İstemci tarafında | Sunucu tarafında (LB ya da DNS) | Service mesh |
+|---|---|---|---|
+| Ek ağ adımı | Yok | Bir adım | Yerel vekil, iki geçiş |
+| Uygulama kodunda | Keşif kütüphanesi gerekir | Hiçbir şey | Hiçbir şey |
+| Yük dağıtma kararı | Her istemci kendisi | Merkezi katman | Vekiller |
+| Farklı dillerdeki servisler | Her dil için kütüphane | Sorun yok | Sorun yok |
+| İşletme yükü | Az | Orta | Yüksek |
+</Takas>
+
+<Zihin title="havalimanı">
+Bir havalimanının tek bir terminal girişi vardır. Kimlik ve güvenlik kontrolü orada bir kez yapılır; içerideki her kapı ayrı ayrı kontrol yapmaz. Yolcu hangi uçağın hangi kapıdan kalktığını bilmek zorunda değildir: API gateway.
+
+Peki kapılar? Uçuşların kapıları gün içinde değişir. Bunu herkese söyleyen, sürekli güncellenen **uçuş bilgi ekranlarıdır**. Bir uçak arızalanınca ekrandan düşer, yeni bir uçuş açılınca eklenir. Kapıyı ezbere bilen bir yolcu, kapı değiştiğinde yanlış yerde bekler: ayar dosyasına yazılmış sabit adres. Ekranın kendisi yalnızca birkaç dakikada bir güncelleniyorsa, iptal edilmiş bir uçuşun kapısında birkaç dakika boşuna bekleyenler olur.
+</Zihin>
+
+<Tuzak>
+**Gateway'e iş mantığı koymak.** İndirim hesapları, sipariş kuralları ve veri dönüşümleri gateway'e taşındıkça gateway'i değiştirmek her ekibin işi olur ve bütün sürümleri yavaşlatır. Gateway ince kalmalıdır.
+
+**Kayıt defterini tek nokta yapmak.** Defter çökerse hiçbir servis diğerini bulamaz. Defter birden çok kopyayla çalışmalı, istemciler son bildikleri adres listesini cache'te tutmalı ve defter erişilemezken onu kullanmaya devam etmelidir.
+
+**Yalnızca "süreç ayakta mı" diye bakan sağlık kontrolü.** Süreç çalışıyor ama veritabanına bağlanamıyorsa kopya trafik almaya devam eder. Sağlık kontrolü, kopyanın gerçekten istek karşılayabildiğini ölçmeli; ama ortak bir bağımlılık çöktüğünde bütün kopyaları birden listeden düşürecek kadar da derin olmamalıdır ([3.2](/buyume/load-balancer/)).
+</Tuzak>
+
+<KendiniSina soru="Bir web sitesi ve bir mobil uygulama aynı gateway'i kullanıyor. Mobil ekip ana ekran için özel bir birleşik cevap istiyor, web ekibi farklı bir biçim. Gateway her ay daha karmaşık hale geliyor. Ne önerirsin?">
+Her istemci türü için ayrı, ince bir gateway, yani backend for frontend kurmayı. Mobil BFF'yi mobil ekip, web BFF'yi web ekibi sahiplenir; her biri kendi istemcisinin ihtiyaç duyduğu birleştirmeleri ve biçimleri yapar. Kimlik doğrulama ve istek sınırlama gibi ortak işler önlerindeki ortak bir katmanda kalabilir. İş kuralları yine servislerde kalır.
+</KendiniSina>
+
+<KendiniSina soru="Servisler birbirinin adreslerini ayar dosyalarında tutuyor. Otomatik ölçekleme açıldıktan sonra yeni kopyalar hiç trafik almıyor. Neden, nasıl düzeltirsin?">
+Çağıran servisler yalnızca ayar dosyasındaki eski adresleri biliyor; yeni açılan kopyalardan habersizler. Bir kayıt defteri kurarım: kopyalar açılınca kendilerini kaydeder, sağlık kontrolünü geçemeyenler düşer. Çağıranlar adresleri ya defterden alır ya da defterle güncellenen bir DNS adı ya da load balancer üzerinden ulaşır. Böylece ölçekleme ve yeniden başlatmalar kimsenin ayarına dokunmadan yansır.
+</KendiniSina>
+
+<KendiniSina soru="API gateway ile load balancer arasındaki farkı bir cümleyle söyler misin?">
+Load balancer aynı servisin kopyaları arasında yükü dağıtır; API gateway ise istekleri içeriklerine göre farklı servislere yönlendirir ve kimlik doğrulama, istek sınırlama ve birleştirme gibi bütün servislerin ortak işlerini onlar adına tek bir yerde yapar. Pratikte gateway'in kendisi de bir load balancer'ın arkasında birden çok kopya halinde çalışır.
+</KendiniSina>
+
+<Ozet>
+- **API gateway** dışarıya tek bir adres verir: yönlendirme, kimlik doğrulama, istek sınırlama, TLS ve cevap birleştirme.
+- Mobilde pahalı olan gidiş dönüşlerdir; gateway'in birleştirmesi birçok dış isteği bire indirir.
+- **Backend for frontend:** her istemci türüne ayrı, ince bir gateway.
+- Gateway'in bedeli: yeni bir hata noktası, ekstra bir adım, iş mantığı çekme eğilimi. İnce tut.
+- **Service discovery:** kopyalar kayıt defterine kaydolur, sağlık kontrolü düşenleri çıkarır; istemci ya da sunucu tarafında çözülür.
+- **Service mesh** keşfi, şifrelemeyi ve yeniden denemeleri her kopyanın yanındaki vekillere devreder; büyük sistemlerde değerli, küçüklerde fazladır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"API gateway ne işe yarar?"**
+
+"Birden çok arka uç servisinin önünde duran tek giriş noktasıdır. İstemciler yalnızca gateway'i bilir; gateway istekleri doğru servise yönlendirir. Kimlik doğrulama, istek sınırlama ve kayıt tutma gibi her servisin tekrar yapacağı ortak işleri de tek bir yerde üstlenir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Service discovery nasıl çalışır?"**
+
+"Servislerin çalışan kopyalarının adreslerini tutan bir kayıt defteri vardır. Her kopya açıldığında kendini kaydeder; defter düzenli sağlık kontrolleriyle cevap vermeyen kopyaları çıkarır. Bir servis diğerini çağırmak istediğinde ya defterden güncel adres listesini alıp bir kopya seçer, ya da defterle güncellenen bir DNS adına veya load balancer'a istek atar. Böylece otomatik ölçekleme ve yeniden başlatmalar kimsenin ayarına dokunmadan yansır. İstemcilerin listeyi cache'te tuttuğunu ve ölü bir kopyanın birkaç saniye daha trafik alabileceğini bilip bağlantı hatalarında başka kopyayla yeniden denerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir service mesh'e geçmeye ne zaman karar verirsin?"**
+
+"Servisler arası ortak sorunlar, yani keşif, zaman aşımları, yeniden denemeler, servisler arası şifreleme ve istek izleme, birçok dilde ve birçok ekipte tutarsız biçimde çözülmeye başladığında. Mesh bunları uygulama kodundan çıkarıp tek bir yerden, tutarlı politikalarla yönetmemi sağlar ve servisler arası karşılıklı TLS'i zahmetsiz hale getirir. Bedelini de hesaplarım: her kopyanın yanında bir vekil sürecin bellek ve işlemci tüketimi, her çağrıya eklenen gecikme ve mesh'in kendisini işletecek bir platform ekibi ihtiyacı. Az sayıda servis ve tek bir dil varsa iyi bir ortak kütüphane çoğu zaman yeterlidir. Geçişi kademeli yapar, önce gözlemlenebilirlik için açar, sonra politikaları servis servis devreye alırım."
+</Mulakat>
+
+<Gezinti ders="api-gateway-ve-service-discovery" />

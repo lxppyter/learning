@@ -1,0 +1,211 @@
+export const metadata = {
+  title: "9.5 Olay yönetimi ve postmortem",
+  description: "Bir kesinti sırasında ve sonrasında ne yapılır: olayı ilan etmek, rolleri ayırmak (olay yöneticisi, operasyon, iletişim), önce kanamayı durdurmak, değişiklikleri geri almak, düzenli durum güncellemeleri; nöbet düzeni ve yükü; suçlamasız postmortem, kök sebep yerine katkıda bulunan etkenler, takip işlerinin gerçekten yapılması ve olaylardan öğrenmek.",
+};
+
+<Baslik
+  ders="olay-yonetimi"
+  lead="Ne kadar iyi tasarlanırsa tasarlansın, her sistem bir gün kesinti yaşar. O anda farkı yaratan şey tasarım değil, ekibin nasıl çalıştığıdır: kim karar veriyor, kim ne yapıyor, kullanıcılara ne söyleniyor. Ve olay bittikten sonra sorulan soru: aynı şeyin tekrar olmaması için ne öğrendik? Bu ders, olay yönetimini ve olaydan öğrenmenin aracı olan postmortem'i anlatıyor."
+/>
+
+<Senaryo>
+Bir cuma akşamı Fincan'da siparişlerin yarısı başarısız olmaya başladı. Alarm beş mühendisi aynı anda uyandırdı. Beşi de aynı sohbet kanalına girdi ve her biri kendi bildiği şeyi denemeye başladı: biri veritabanını yeniden başlattı, biri son sürümü geri aldı, biri cache'i temizledi, biri load balancer ayarlarını değiştirdi.
+
+Kimse diğerinin ne yaptığını tam bilmiyordu. Veritabanının yeniden başlatılması 10 dakikalık ek kesinti yarattı. Cache temizliği veritabanına ani bir yük bindirdi. Destek ekibi bir saat boyunca ne olduğunu öğrenemedi; kahvecilere "bakıyoruz" demekten başka söyleyecek bir şeyleri yoktu.
+
+Olay 2 saat sonra çözüldü. Ertesi hafta toplantıda herkes sorunun kimin yüzünden çıktığını tartıştı. Sürümü çıkaran mühendis bir sonraki ay hiç sürüm yapmadı.
+</Senaryo>
+
+## Olayı ilan etmek
+
+İlk adım, bir şeyin **olay** olduğunu açıkça söylemektir. "Bir bakayım" ile başlayan ve kimsenin olay demediği bir sorun, kimsenin sorumlu olmadığı bir soruna dönüşür. Ölçütler önceden yazılır:
+
+- Bir SLO'nun hızlı yanma alarmı çaldıysa ([9.3](/ileri-seviye/izleme-ve-alarm/)).
+- Kullanıcıların görebildiği bir özellik çalışmıyorsa.
+- Veri kaybı ya da güvenlik ihlali şüphesi varsa.
+- 30 dakikada çözülemeyen her sorun.
+
+Şüphe varsa ilan edilir. Gereksiz ilan edilen bir olayı kapatmak kolaydır; geç ilan edilen bir olayın kaybettirdiği zaman geri gelmez. Olayın bir **önem derecesi** de olur: bütün kullanıcıları etkileyen bir kesinti ile tek bir iç aracın yavaşlığı aynı şekilde yönetilmez.
+
+## Roller
+
+Senaryodaki kargaşanın sebebi, herkesin her şeyi yapmasıdır. Olay sırasında roller ayrılır:
+
+- **Olay yöneticisi:** olayın sahibidir. Kendisi düzeltme yapmaz; resmin tamamını tutar, kararları verir, işleri dağıtır, kimin neyi değiştirdiğini takip eder. "Veritabanını yeniden başlatmadan önce bana söyle."
+- **Operasyon:** sistemde değişiklik yapan kişi ya da küçük grup. Yalnızca onlar üretime dokunur; yapılan her değişiklik olay kanalına yazılır.
+- **İletişim:** destek ekibine, yönetime ve kullanıcılara düzenli güncellemeler verir. Mühendislerin dikkatini dağıtmadan dışarıya bilgi akışını sağlar.
+- **Not tutan:** zaman çizelgesini kaydeder: ne zaman ne görüldü, ne denendi, sonuç ne oldu. Postmortem için en değerli belge budur.
+
+Küçük olaylarda bir kişi birden fazla rol alabilir, ama **olay yöneticisi** her zaman tektir ve açıkça bellidir. Olay uzarsa roller devredilir; yorgun insanlar kötü karar verir.
+
+## Önce kanamayı durdur
+
+Olay sırasındaki ilk hedef **sebebi bulmak değil, kullanıcıların etkilenmesini durdurmaktır**. Sebep, olay bittikten sonra rahatça araştırılabilir. Hızlı ve geri alınabilir önlemler önce gelir:
+
+1. **Son değişikliği geri al:** sürüm, yapılandırma değişikliği, özellik bayrağı. Olayların büyük kısmı bir değişiklikten sonra başlar ve geri almak genellikle en hızlı çözümdür ([9.6](/ileri-seviye/surum-muhendisligi/)).
+2. **Trafiği kaydır:** sorunlu bölgeden ya da sunucu grubundan sağlıklı olana ([8.3](/dagitik-sistemler/erisilebilirlik-kaliplari/)).
+3. **Kapasite ekle** ya da **yük at**: aşırı yük kaynaklı sorunlarda ([9.4](/ileri-seviye/asiri-yuk/)).
+4. **Özelliği kapat:** sorunlu bir özellik bayrağı kapatılır, sistem kademeli bozulur.
+
+Her önlemden önce sorulacak soru: "Bu geri alınabilir mi ve durumu kötüleştirebilir mi?" Senaryodaki veritabanı yeniden başlatma, geri alınamayan ve durumu kötüleştiren bir adımdı.
+
+## İletişim
+
+Olay boyunca, değişiklik olmasa bile **düzenli aralıklarla** (örneğin 30 dakikada bir) güncelleme verilir:
+
+```
+[19:42] Durum: Siparişlerin ~%50'si başarısız. Etkilenen: bütün bölgeler.
+        Ne biliyoruz: 19:05'teki sürümden sonra başladı.
+        Ne yapıyoruz: sürüm geri alınıyor, 20 dakika içinde tamamlanması bekleniyor.
+        Sonraki güncelleme: 20:10.
+```
+
+İyi bir güncelleme **ne etkileniyor**, **ne biliniyor**, **ne yapılıyor** ve **bir sonraki güncellemenin ne zaman geleceği** sorularını cevaplar. Bilinmeyen şey "bilmiyoruz" diye yazılır; tahminler gerçek gibi sunulmaz.
+
+## Nöbet
+
+Olayları karşılayan kişiler bir **nöbet** düzeniyle çalışır:
+
+- **Birincil ve ikincil nöbetçi:** birincil cevap vermezse belirli bir süre sonra ikincile geçilir.
+- **Yük sınırı:** bir nöbet vardiyasında birkaç olaydan fazlası, insanlar için sürdürülemez ve sistemin ya da alarmların düzeltilmesi gerektiğini gösterir ([9.3](/ileri-seviye/izleme-ve-alarm/)).
+- **Çalışma kılavuzları:** her alarm için "önce şuna bak, şu komutla kontrol et, şu durumda şunu yap". Gece yarısı uyanan biri sıfırdan düşünmek zorunda kalmamalı.
+- **Devir:** vardiya sonunda açık sorunlar ve yarım kalan işler yazılı olarak devredilir.
+- **Sistemi yazanlar nöbet tutar:** gece uyanmanın acısını yaşayan ekip, sistemi daha güvenilir yapmaya en çok motive olan ekiptir.
+
+<Diyagram
+  baslik="Olay sırasında roller"
+  ipucu="tek karar verici, tek değişiklik kanalı"
+  kutular={[
+    { id: "yon", ad: "Olay yöneticisi", alt: "karar, koordinasyon", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "ops", ad: "Operasyon", alt: "üretime dokunur", tur: "sunucu", x: 0, y: 1.5 },
+    { id: "ilt", ad: "İletişim", alt: "30 dk'da bir", tur: "sunucu", x: 1.5, y: 1.5 },
+    { id: "not", ad: "Not tutan", alt: "zaman çizelgesi", tur: "sunucu", x: 3, y: 1.5 },
+    { id: "sis", ad: "Üretim sistemi", tur: "veri", x: 0, y: 2.8 },
+    { id: "pay", ad: "Destek, kullanıcı", tur: "istemci", x: 1.5, y: 2.8 },
+  ]}
+  oklar={[
+    { den: "yon", e: "ops" },
+    { den: "yon", e: "ilt" },
+    { den: "yon", e: "not" },
+    { den: "ops", e: "sis", etiket: "değişiklik" },
+    { den: "ilt", e: "pay", etiket: "güncelle" },
+  ]}
+  vurgu={["yon"]}
+  aciklama="Olay yöneticisi kararları verir ve işleri dağıtır; kendisi sisteme dokunmaz. Yalnızca operasyon rolündekiler üretimde değişiklik yapar. İletişim rolü destek ekibine ve kullanıcılara düzenli güncelleme verir, not tutan zaman çizelgesini kaydeder."
+/>
+
+## Postmortem
+
+Olay bittikten sonra, birkaç gün içinde yazılı bir **postmortem** hazırlanır. Amacı suçlu bulmak değil, **sistemin** nasıl bu duruma düştüğünü anlamak ve tekrarını önlemektir.
+
+### Suçlamasızlık
+
+Senaryonun ikinci dersi: sürümü çıkaran mühendisi suçlamak, bir sonraki olayda kimsenin doğruyu anlatmamasına yol açar. İnsanlar hatalarını saklarsa, sistemin zayıflıkları görünmez kalır.
+
+Suçlamasız postmortem şunu varsayar: **herkes o an elindeki bilgiyle makul olanı yaptı.** Soru "kim hata yaptı?" değil, "sistem, bir insanın bu hatayı yapmasına ve hatanın kullanıcılara ulaşmasına nasıl izin verdi?" sorusudur. Bir mühendisin tek bir komutla bütün veritabanını silebildiği bir sistemde sorun mühendis değil, sistemdir.
+
+### Kök sebep değil, katkıda bulunan etkenler
+
+Karmaşık sistemlerde olayların tek bir "kök sebebi" nadiren vardır. Senaryodaki olayda:
+
+- Sürümde bir hata vardı (yeni kod, eksik bir yapılandırma alanında çöküyordu).
+- Testler bu yapılandırma birleşimini kapsamıyordu.
+- Sürüm bütün sunuculara aynı anda yapılmıştı; kademeli sürüm olsaydı ilk %5'te fark edilirdi.
+- Geri alma işlemi 25 dakika sürüyordu.
+- Roller belli değildi; veritabanı yeniden başlatma ek kesinti yarattı.
+
+Her biri tek başına olayı açıklamaz; birlikte açıklarlar. Her biri için ayrı bir önlem alınabilir.
+
+### Bir postmortem'in bölümleri
+
+```
+Özet:           Ne oldu, ne kadar sürdü, kimler etkilendi (bir paragraf).
+Etki:           Başarısız sipariş sayısı, süre, harcanan error budget.
+Zaman çizelgesi: Tespit, ilan, önlemler, çözüm; dakika dakika.
+Katkı etkenleri: Olayı mümkün kılan ve büyüten etkenler.
+İyi gidenler:   Alarm 3 dakikada çaldı; geri alma işe yaradı.
+Kötü gidenler:  Roller belirsizdi; geri alma uzun sürdü.
+Şanslı olduklarımız: Olay en yoğun saatten önce oldu.
+Takip işleri:   Her biri bir sahip ve tarihle.
+```
+
+"Şanslı olduklarımız" bölümü sık atlanır ama değerlidir: bir sonraki olayda şans olmayabilir.
+
+### Takip işleri
+
+Postmortem'in değeri, takip işlerinin **gerçekten yapılmasıyla** ölçülür. Her iş bir sahip, bir tarih ve bir öncelikle kaydedilir ve düzenli olarak gözden geçirilir. Yaygın takip türleri:
+
+- **Önleme:** bu hatanın tekrar olmasını engellemek (test kapsamı, yapılandırma doğrulaması).
+- **Tespit:** benzer bir sorunu daha hızlı fark etmek (yeni alarm, daha iyi pano).
+- **Azaltma:** etkiyi küçültmek (kademeli sürüm, daha hızlı geri alma).
+- **Süreç:** olay yönetimini iyileştirmek (roller, kılavuzlar).
+
+Postmortem'ler bütün organizasyonla paylaşılır; bir ekibin olayından diğer ekipler de öğrenir. Benzer etkenler farklı olaylarda tekrar ediyorsa, bu bir eğilimdir ve daha büyük bir yatırım gerektirir.
+
+<Takas title="Olay sırasında hangi önlem?">
+| | Değişikliği geri al | Trafiği kaydır | Yük at, kapasite ekle | Sebebi bulup düzelt |
+|---|---|---|---|---|
+| Hız | Dakikalar | Dakikalar | Dakikalar | Saatler olabilir |
+| Geri alınabilirlik | Yüksek | Yüksek | Yüksek | Değişir |
+| Ne zaman uygun | Olay bir değişiklikten sonra başladıysa | Sorun bir bölgeye ya da gruba özelse | Aşırı yük kaynaklıysa | Hızlı önlemler işe yaramadıysa |
+| Risk | Geri almanın kendisi test edilmemişse | Kalan bölgenin kapasitesi yetmeyebilir | Kullanıcıların bir kısmı reddedilir | Baskı altında hatalı düzeltme |
+</Takas>
+
+<Zihin title="itfaiye">
+Bir yangına giden itfaiye ekibinde herkes hortumu alıp kendi bildiği yere su sıkmaz. Bir amir vardır; kendisi hortum tutmaz, yangını dışarıdan görür ve kimin nereye gideceğine karar verir (olay yöneticisi). Hortumları yalnızca belirlenen ekipler kullanır (operasyon). Bir kişi telsizle merkeze ve bekleyen ailelere bilgi verir (iletişim).
+
+İlk hedef yangının sebebini bulmak değil, yayılmasını durdurmak ve insanları kurtarmaktır. Sebep, yangın söndükten sonra uzmanlarca araştırılır. Ve rapor "elektrikçi hata yaptı" diye bitmez; "binada neden yangın kapısı yoktu, alarm neden geç çaldı?" diye sorar (suçlamasız postmortem).
+</Zihin>
+
+<Tuzak>
+**Olayı ilan etmemek.** "Bir bakayım" diye başlayan sorunlar sahipsiz kalır ve büyür. Ölçütleri önceden yaz; şüphe varsa ilan et.
+
+**Herkesin aynı anda değişiklik yapması.** Değişiklikler birbirini bozar ve neyin işe yaradığı anlaşılamaz. Tek bir olay yöneticisi ve tek bir değişiklik kanalı kullan.
+
+**Önce sebebi bulmaya çalışmak.** Kullanıcılar etkilenirken saatlerce sebep aramak yerine önce geri alınabilir önlemlerle etkiyi durdur.
+
+**Suçlayan postmortem.** İnsanlar hatalarını saklamaya başlar ve sistemin zayıflıkları görünmez kalır. Sistemin hataya nasıl izin verdiğini sor.
+
+**Takip işlerinin yapılmaması.** Sahipsiz ve tarihsiz takip işleri unutulur; aynı olay tekrar yaşanır.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki olay yeniden yaşansa, ilk 15 dakikada neler olmasını isterdin?">
+Alarmı alan ilk nöbetçi olayı ilan eder ve olay yöneticisi rolünü alır ya da birine verir. Bir kişi operasyon rolüne atanır ve yalnızca o üretimde değişiklik yapar; diğerleri gözlem yapar ve öneri verir. Olay saat 19:05'teki sürümden sonra başladığı için ilk önlem o sürümü geri almaktır; veritabanını yeniden başlatmak gibi geri alınamayan adımlar olay yöneticisinin onayı olmadan yapılmaz. Bir kişi iletişim rolünü alır ve destek ekibine ilk güncellemeyi verir, bir sonrakinin zamanını söyler. Bir kişi de zaman çizelgesini kaydeder.
+</KendiniSina>
+
+<KendiniSina soru="Bir postmortem'in sonuç kısmında 'mühendis X dikkatli olmalıydı' yazıyor. Neden bu yetersiz, nasıl yeniden yazarsın?">
+Bu cümle sistemi değiştirmez; yarın başka bir mühendis aynı hatayı yapabilir. Ayrıca suçlayıcıdır ve insanların bir sonraki olayda doğruyu anlatmasını zorlaştırır. Bunun yerine sistemin bu hataya nasıl izin verdiğini sorarım: hatalı yapılandırmayı yakalayacak bir doğrulama ya da test neden yoktu, sürüm neden bütün sunuculara aynı anda yapıldı, geri alma neden uzun sürdü? Her biri için sahibi ve tarihi olan bir takip işi yazarım: yapılandırma doğrulaması, kademeli sürüm, daha hızlı geri alma.
+</KendiniSina>
+
+<KendiniSina soru="Olay sırasındaki ilk hedef neden sebebi bulmak değil de etkiyi durdurmaktır?">
+Kullanıcılar etkilendiği her dakika sipariş, güven ve error budget kaybedilir. Sebebi bulmak saatler sürebilir ve baskı altında yapılan araştırma hatalara açıktır. Son değişikliği geri almak, trafiği kaydırmak ya da yük atmak gibi hızlı ve geri alınabilir önlemler genellikle dakikalar içinde etkiyi durdurur. Sebep, olay bittikten sonra zaman çizelgesi ve kayıtlar üzerinden rahatça araştırılabilir.
+</KendiniSina>
+
+<Ozet>
+- Olay ölçütleri **önceden yazılır**; şüphe varsa olay **ilan edilir**.
+- Roller ayrılır: **olay yöneticisi** karar verir, **operasyon** sisteme dokunur, **iletişim** güncelleme verir, biri **zaman çizelgesini** tutar.
+- İlk hedef **etkiyi durdurmaktır**: geri al, trafiği kaydır, yük at, özelliği kapat. Sebep sonra aranır.
+- Güncellemeler düzenli ve dürüsttür: ne etkileniyor, ne biliniyor, ne yapılıyor, sonraki güncelleme ne zaman.
+- **Nöbet** düzeni: birincil ve ikincil nöbetçi, yük sınırı, kılavuzlar, yazılı devir.
+- **Suçlamasız postmortem**: tek bir kök sebep yerine **katkıda bulunan etkenler** ve sahibi, tarihi olan **takip işleri**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Postmortem nedir ve neden suçlamasız olmalıdır?"**
+
+"Postmortem, bir olaydan sonra yazılan ve olayın ne olduğunu, nasıl geliştiğini, neden olduğunu ve tekrarını önlemek için neler yapılacağını anlatan bir belgedir. Suçlamasız olmalıdır, çünkü insanları suçlamak onların hatalarını saklamasına yol açar ve sistemin zayıflıkları görünmez kalır. Amaç kimin hata yaptığını değil, sistemin bu hataya nasıl izin verdiğini bulmaktır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir kesinti sırasında olay yöneticisi olsan ne yaparsın?"**
+
+"Önce olayın kapsamını ve önem derecesini netleştiririm ve rolleri dağıtırım: üretime kimin dokunacağını, kimin iletişimi yürüteceğini ve kimin not tutacağını belirlerim. Kendim değişiklik yapmam, resmin tamamını tutarım. İlk hedefim etkiyi durdurmaktır; olay bir değişiklikten sonra başladıysa onu geri aldırırım, değilse trafiği kaydırmak ya da özelliği kapatmak gibi hızlı ve geri alınabilir önlemleri değerlendiririm. Her değişikliğin kanala yazılmasını isterim. Düzenli aralıklarla destek ekibine ve yönetime güncelleme verdiririm. Olay uzarsa rolleri devrederim. Olay çözüldükten sonra postmortem için sahibi ve tarihi belirlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir organizasyonda olay yönetimi kültürünü nasıl kurarsın?"**
+
+"Olay ilan ölçütlerini, önem derecelerini ve rolleri yazılı bir sürece dönüştürür, bunu araçlarla destekleyerek ilan etmeyi tek bir komut kadar kolaylaştırırım. Ekipleri olay yöneticisi rolü için eğitir, düzenli tatbikatlar yaparım. Nöbet yükünü ölçer, vardiya başına olay sayısı belirli bir sınırı aşan ekiplere güvenilirlik işi için zaman ayırırım. Postmortem'leri suçlamasız tutar, belirli eşikleri aşan her olay için zorunlu kılar ve bütün organizasyonla paylaşırım. Takip işlerini sahip ve tarihle izler, gecikenleri düzenli toplantılarda gözden geçiririm. Olaylar arasında tekrar eden etkenleri arayıp onları organizasyon düzeyinde yatırımlara dönüştürürüm. En önemlisi, yöneticilerin postmortem'lerde kimseyi suçlamamasını ve hatayı açıkça anlatan insanları takdir etmesini sağlarım."
+</Mulakat>
+
+<Gezinti ders="olay-yonetimi" />

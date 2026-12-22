@@ -1,0 +1,157 @@
+export const metadata = {
+  title: "1.5 Kabaca hesap: QPS, depolama, bant genişliği",
+  description: "Bir sistemin saniyedeki istek sayısını, yıllık depolama ihtiyacını ve bant genişliğini birkaç varsayımla adım adım kestirmek; hesabın kararlara nasıl dönüştüğü.",
+};
+
+<Baslik
+  ders="kabaca-hesap"
+  lead="Bir tasarıma başlamadan önce büyüklüğünü bilmek gerekir: saniyede kaç istek, yılda kaç terabayt, saniyede kaç gigabit. Bu ders bu üç sayıyı birkaç varsayımdan yola çıkarak, bir kâğıt ve kalemle nasıl bulacağını adım adım gösteriyor."
+/>
+
+<Senaryo>
+Ayşe'nin kahvecisi bir zincire dönüştü. Şimdi aklında daha büyük bir fikir var: ülkenin dört bir yanındaki kahvecilerin fotoğraflarının paylaşıldığı, kullanıcıların yorum yazıp birbirini takip ettiği bir uygulama. Adını **Fincan** koydu.
+
+Yatırımcıyla toplantıda bir soru geldi: "Bu iş tutarsa altyapı ne kadar büyük olacak? On sunucu mu, bin sunucu mu? Depolamaya ayda ne kadar para gider?"
+
+Ayşe'nin elinde henüz tek satır kod yok. Ama bu soruyu yanıtlamak için koda gerek yok: birkaç makul varsayım ve biraz çarpma yeter.
+</Senaryo>
+
+## Hesabın amacı
+
+**Kabaca hesap** (back-of-the-envelope estimation), bir sistemin büyüklüğünü doğru sırasıyla, yani "yüz mü, bin mi, milyon mu?" düzeyinde kestirmektir. Amaç kesin sayıyı bulmak değil, tasarımı yönlendirecek büyüklüğü bulmaktır.
+
+Saniyede 10 istek ile saniyede 10.000 istek arasında tasarım bakımından dağlar kadar fark vardır. 10 isteği tek bir sunucu rahatça karşılar; 10.000 istek için yük dağıtımı, cache ve belki birden çok veritabanı gerekir. 10.000 ile 12.000 arasında ise neredeyse hiç fark yoktur. Kabaca hesap birinci farkı yakalar, ikincisiyle uğraşmaz.
+
+## Dört adım
+
+1. **Varsayımları yaz.** Kaç kullanıcı, her biri günde ne yapıyor, bir kayıt ne büyüklükte. Varsayımları açıkça söylemek hesabın yarısıdır: biri itiraz ederse yalnızca o satırı değiştirirsin.
+2. **Saniyedeki isteği bul (QPS).** Günlük işi bir gündeki saniyeye böl, sonra tepe yük için çarp.
+3. **Depolamayı bul.** Günlük yeni veriyi yıllara yay, kopyaları da hesaba kat.
+4. **Bant genişliğini bul.** Saniyedeki isteği, bir isteğin taşıdığı veriyle çarp.
+
+**QPS** (queries per second) saniyedeki istek sayısıdır. Okuma ve yazma çoğu zaman ayrı ayrı hesaplanır, çünkü farklı biçimde ölçeklenirler.
+
+## Fincan için hesap
+
+### Varsayımlar
+
+| Varsayım | Değer |
+|---|---|
+| Günlük aktif kullanıcı (DAU) | 10 milyon |
+| Bir kullanıcının günde gördüğü gönderi | 20 |
+| Bir kullanıcının günde paylaştığı fotoğraf | 0,1 (on günde bir) |
+| Bir fotoğrafın ortalama boyutu | 500 KB |
+| Verinin saklanma süresi | 5 yıl |
+| Tepe yük / ortalama yük | 3 |
+
+### Saniyedeki istek
+
+<Hesap title="Okuma QPS">
+1. Günlük okuma: 10 milyon × 20 = **200 milyon** gönderi görüntüleme.
+2. Bir gün ≈ 10⁵ saniye: 2 × 10⁸ / 10⁵ = **2.000 istek/saniye** ortalama.
+3. Tepe: 2.000 × 3 = **6.000 istek/saniye**.
+</Hesap>
+
+<Hesap title="Yazma QPS">
+1. Günlük yazma: 10 milyon × 0,1 = **1 milyon** fotoğraf.
+2. 10⁶ / 10⁵ = **10 istek/saniye** ortalama.
+3. Tepe: 10 × 3 = **30 istek/saniye**.
+</Hesap>
+
+İlk karar hemen ortaya çıktı: okuma yazmanın **200 katı**. Bu bir **okuma ağırlıklı** sistem. Tasarımın yükünü okumalar taşıyacak, dolayısıyla cache ve CDN ilk düşünülecek parçalar olacak.
+
+### Depolama
+
+<Hesap title="Fotoğraflar için depolama">
+1. Günlük: 1 milyon × 500 KB = 5 × 10⁸ KB = **500 GB/gün**.
+2. Yıllık: 500 GB × 365 ≈ **180 TB/yıl**.
+3. Beş yıl: 180 × 5 ≈ **900 TB**, yani yaklaşık **1 PB**.
+4. Her fotoğraf kaybolmasın diye **3 kopya** tutulursa: yaklaşık **3 PB**.
+</Hesap>
+
+Gönderi metinleri, yorumlar ve kullanıcı bilgileri de yer kaplar, ama fotoğrafların yanında küçük kalır. Bir gönderinin metin ve bilgileri 1 KB olsa bile günde 1 milyon gönderi yalnızca 1 GB eder. Kabaca hesapta küçük kalemleri bilerek atlarız: önemli olan en büyük kalemdir.
+
+İkinci karar: petabayt düzeyindeki fotoğraflar sıradan bir veritabanında değil, **nesne depolamada** tutulur ([4.10 Nesne depolama](/veri-katmani/nesne-depolama/)). Veritabanında yalnızca fotoğrafın adresi durur.
+
+### Bant genişliği
+
+<Hesap title="Okuma ve yazma bant genişliği">
+1. Okuma: 200 milyon görüntüleme × 500 KB = 10⁸ MB = **100 TB/gün**.
+2. Saniyede: 10¹⁴ bayt / 10⁵ ≈ **1 GB/s** ortalama. Bit olarak 8 ile çarp: yaklaşık **8 Gbps**.
+3. Tepe: 8 × 3 ≈ **24 Gbps**.
+4. Yazma: 500 GB / 10⁵ ≈ **5 MB/s**; okumanın yanında küçük.
+</Hesap>
+
+Üçüncü karar: her gün 100 TB fotoğrafı kendi sunucularından dağıtmak hem pahalı hem yavaş olur. Fotoğraflar bir **CDN** üzerinden, kullanıcıya yakın sunuculardan dağıtılmalı ([3.7 CDN](/buyume/cdn/)). Ayrıca her ekranda 500 KB'lık özgün fotoğrafı göndermek gerekmez; akışta küçük bir önizleme gösterilir, özgün boyut yalnızca fotoğrafa tıklanınca yüklenir. Bu tek karar okuma bant genişliğini birkaç kat azaltır.
+
+<Diyagram
+  baslik="Hesaptan çıkan ilk resim"
+  ipucu="üç sayı, üç karar"
+  kutular={[
+    { id: "kullanici", ad: "Kullanıcılar", alt: "10 M / gün", tur: "istemci", x: 0, y: 1 },
+    { id: "cdn", ad: "CDN", alt: "~24 Gbps tepe", tur: "cache", x: 1, y: 0 },
+    { id: "uygulama", ad: "Uygulama", alt: "6.000 okuma/sn", tur: "sunucu", x: 1, y: 2 },
+    { id: "nesne", ad: "Nesne depolama", alt: "~3 PB", tur: "veri", x: 3, y: 0 },
+    { id: "db", ad: "Veritabanı", alt: "30 yazma/sn", tur: "veri", x: 3, y: 2 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "cdn", etiket: "fotoğraf" },
+    { den: "kullanici", e: "uygulama", etiket: "akış" },
+    { den: "cdn", e: "nesne", etiket: "ilk istek" },
+    { den: "uygulama", e: "db" },
+  ]}
+  aciklama="Henüz tek satır kod yok, ama sayılar tasarımın iskeletini çizdi: fotoğraflar nesne depolamada durur ve CDN ile dağıtılır; uygulama okuma ağırlıklı çalışır; veritabanına yazma yükü küçüktür."
+/>
+
+Yatırımcının sorusunun cevabı artık hazır: "Tepe yükte saniyede birkaç bin okuma, birkaç düzine yazma. Beş yılda kopyalarla birlikte birkaç petabayt fotoğraf ve onlarca gigabitlik dağıtım. On sunucu değil; ama doğru tasarımla bin sunucu da değil."
+
+<Tuzak>
+**Kesin sayı peşinde koşmak.** 2.314 istek/saniye yazmak, 2.000 yazmaktan daha doğru değildir; yalnızca daha doğruymuş gibi görünür. Varsayımların kendisi zaten kaba.
+
+**Tepe yükü unutmak.** Sistem ortalamada değil, en yoğun anda çöker.
+
+**Kopyaları unutmak.** Depolamayı tek kopya üzerinden hesaplamak gerçeğin üçte biridir.
+
+**Bit ile baytı karıştırmak.** Depolama bayt, ağ bit ile konuşur; arada 8 kat fark var.
+</Tuzak>
+
+<KendiniSina soru="Bir mesajlaşma uygulamasında günde 50 milyon aktif kullanıcı var ve her biri günde 40 mesaj gönderiyor. Ortalama ve tepe yazma QPS'i kabaca nedir? (Tepe çarpanı 3)">
+Günlük mesaj: 5 × 10⁷ × 40 = 2 × 10⁹. Ortalama: 2 × 10⁹ / 10⁵ = **20.000 yazma/saniye**. Tepe: **60.000 yazma/saniye**. Bu, yazmaların tek bir veritabanına sığmayacağını ve bölünmesi gerektiğini düşündürür.
+</KendiniSina>
+
+<KendiniSina soru="Aynı uygulamada bir mesaj ortalama 200 bayt ve mesajlar 5 yıl saklanıyor. Yalnızca mesaj metni için depolama kabaca ne kadar? (3 kopya)">
+Günlük: 2 × 10⁹ × 200 bayt = 4 × 10¹¹ bayt = **400 GB/gün**. Yıllık: yaklaşık 146 TB, kabaca **150 TB**. Beş yıl: yaklaşık **750 TB**. Üç kopyayla: yaklaşık **2,2 PB**.
+</KendiniSina>
+
+<KendiniSina soru="Fincan'da akıştaki her fotoğrafı 500 KB yerine 50 KB'lık bir önizlemeyle gösterirsek, tepe okuma bant genişliği kabaca ne olur?">
+Bant genişliği gönderilen veriyle doğru orantılıdır: 500 KB'tan 50 KB'a inmek **10 kat** azaltır. Tepe yaklaşık 24 Gbps'ten **2,4 Gbps** civarına iner (özgün fotoğrafa tıklayanların yükü hariç). Tasarımda tek bir karar, altyapının boyutunu bir büyüklük sırası değiştirebilir.
+</KendiniSina>
+
+<Ozet>
+- Kabaca hesap kesin sayıyı değil, **büyüklük sırasını** bulur.
+- Dört adım: **varsayımları yaz → QPS → depolama → bant genişliği.**
+- Bir gün ≈ 10⁵ saniye; tepe yük için ortalamayı bir çarpanla büyüt.
+- Okuma ve yazmayı ayrı hesapla; oranları tasarımı belirler.
+- Depolamada kopyaları, ağda bit ile baytı unutma.
+- Her sayı bir karara dönüşmeli: cache mi, CDN mi, nesne depolama mı, bölme mi?
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Günde 1 milyon aktif kullanıcısı olan bir uygulamanın saniyedeki istek sayısını nasıl kestirirsin?"**
+
+"Önce bir kullanıcının günde kaç istek yaptığını varsayarım, diyelim 50. Günde 5 × 10⁷ istek eder. Bir günü yaklaşık 10⁵ saniye alırsam ortalama saniyede 500 istek bulurum. En yoğun saatleri hesaba katmak için bunu 2 ya da 3 ile çarparım, yani tepe yük saniyede yaklaşık 1.000 ile 1.500 istek."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Hesabında okuma yazmanın 100 katı çıktı. Bu tasarımını nasıl etkiler?"**
+
+"Sistemin yükünü okumalar taşıyacak demektir. Okuma yolunu hızlandırmaya odaklanırım: sık okunan veriyi cache'lerim, statik içeriği CDN'e koyarım, gerekirse okumaları veritabanı replikalarına dağıtırım. Yazma yolu basit kalabilir. Ters durumda, yani yazma ağırlıklı bir sistemde ise yazmaları bölmeyi ve kuyruğa almayı düşünürdüm."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Kabaca hesabın yanlış çıkarsa ne olur?"**
+
+"Hesap kararları yönlendirmek içindir, bu yüzden önemli olan hangi varsayıma ne kadar duyarlı olduğunu bilmektir. Sonucu en çok etkileyen varsayımları ayırırım; Fincan örneğinde fotoğraf boyutu ve kullanıcı başına görüntüleme sayısı. Tasarımı bu varsayımlar iki ya da üç kat yanılsa da çalışacak şekilde kurarım: yatay büyüyebilen katmanlar, ayarlanabilir cache kapasitesi. Sistem yayına girince de bu varsayımları gerçek ölçümlerle değiştiririm."
+</Mulakat>
+
+<Gezinti ders="kabaca-hesap" />

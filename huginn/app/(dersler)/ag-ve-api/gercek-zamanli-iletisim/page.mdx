@@ -1,0 +1,200 @@
+export const metadata = {
+  title: "2.7 Polling, SSE, WebSocket ve webhook",
+  description: "Sunucunun bir şey olduğunda istemciye haber vermesinin yolları: kısa ve uzun polling, server-sent events, WebSocket, servisler arası webhook ve iki cihazın doğrudan konuştuğu WebRTC; her birinin maliyeti ve ne zaman seçildiği.",
+};
+
+<Baslik
+  ders="gercek-zamanli-iletisim"
+  lead="HTTP'de konuşmayı hep istemci başlatır: sorar, cevap alır. Ama bazen haberi olan sunucudur: sipariş hazırlandı, yeni bir yorum geldi, ödeme onaylandı. Bu ders sunucunun istemciye, ya da bir servisin ötekine, kendiliğinden haber vermesinin dört yolunu anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın sipariş özelliği tuttu. Müşteri siparişini veriyor ve ekranda "Hazırlanıyor" yazısını görüyor. Kahveci siparişi hazırlayınca ekranda "Hazır, gelip alabilirsin" yazmalı.
+
+İlk sürümde uygulama her iki saniyede bir sunucuya "Siparişim hazır mı?" diye soruyordu. Bir öğle saatinde aynı anda 100.000 müşteri sipariş bekliyordu ve sunucular sorulara cevap yetiştiremedi. Cevapların neredeyse hepsi aynıydı: "Henüz değil."
+
+Aynı hafta iki istek daha geldi. Canlı yayınlarda yorumların anında akması isteniyordu. Ödeme sağlayıcısı da ödemeler tamamlanınca Fincan'a haber vermek için bir adres istiyordu.
+</Senaryo>
+
+## Kısa polling: sürekli sormak
+
+**Kısa polling** (short polling), istemcinin belli aralıklarla sunucuya sorması demektir. En basit yöntemdir: sıradan HTTP istekleri, hiçbir özel altyapı gerekmez.
+
+<Hesap title="Öğle saatindeki sorular">
+1. Aynı anda sipariş bekleyen müşteri: **100.000**.
+2. Her biri **2 saniyede** bir soruyor: 100.000 / 2 = **50.000 istek/saniye**.
+3. Bir sipariş ortalama 5 dakikada hazırlanıyor. Müşteri başına 300 / 2 = **150 soru**, bunlardan yalnızca **1'i** "Hazır" cevabı alıyor.
+4. İsteklerin **%99'dan fazlası** boşa gidiyor.
+</Hesap>
+
+Aralığı uzatırsan yük azalır ama haber geç gelir; kısaltırsan haber çabuk gelir ama yük artar. Kısa polling, haberin seyrek olduğu ve birkaç saniyelik gecikmenin önemsiz olduğu yerlerde iyidir; çok sayıda istemcinin seyrek bir olayı beklediği yerde savurgandır.
+
+## Uzun polling: cevabı bekletmek
+
+**Uzun polling** (long polling) yöntemiyle istemci yine sorar, ama sunucu "henüz değil" demek yerine isteği **açık tutar**. Sipariş hazır olunca ya da belli bir süre (örneğin 30 saniye) dolunca cevap verir. İstemci cevabı alır almaz yeniden sorar.
+
+Boş cevaplar büyük ölçüde ortadan kalkar ve haber, olduğu anda gelir. Bedeli, sunucunun aynı anda çok sayıda açık isteği tutmasıdır.
+
+## SSE: sunucudan tek yönlü akış
+
+**Server-sent events** (SSE), istemcinin açtığı tek bir HTTP bağlantısı üzerinden sunucunun dilediği zaman olay göndermesidir. Bağlantı açık kalır; sunucu her yeni olayda bir satır yazar.
+
+- Yalnızca **sunucudan istemciye** akar.
+- Sıradan HTTP'dir; proxy'ler ve load balancer'lar genellikle sorunsuz geçirir.
+- Bağlantı koparsa tarayıcı kendiliğinden yeniden bağlanır ve son aldığı olaydan devam etmek isteyebilir.
+
+Sipariş durumu, bildirimler, canlı skor, bir yapay zekâ modelinin cevabını kelime kelime göstermek gibi tek yönlü akışlar için çok uygundur.
+
+## WebSocket: iki yönlü açık hat
+
+**WebSocket**, bir HTTP isteğiyle başlayıp ardından **iki yönlü, sürekli açık** bir bağlantıya dönüşen bir protokoldür. İki taraf da istediği an mesaj gönderebilir.
+
+Canlı yayın yorumları, sohbet, çok oyunculu oyunlar ve ortak belge düzenleme gibi iki yönün de sık konuştuğu yerlerde kullanılır.
+
+Bedeli, bağlantıların **durumlu** olmasıdır:
+
+- Her açık bağlantı sunucuda bellek tutar; yüz binlerce bağlantı birçok sunucuya dağılmalıdır.
+- Bir kullanıcıya mesaj göndermek için onun **hangi sunucuya** bağlı olduğunu bilmek gerekir. Sunucular arasında mesajları taşıyan bir katman (çoğunlukla bir pub/sub sistemi, [5.2](/asenkron-ve-mimari/pub-sub/)) gerekir.
+- Bir sunucu yeniden başlatılınca ona bağlı herkes kopar ve aynı anda yeniden bağlanmaya çalışır.
+
+<Zihin title="tabela, garson ve telefon hattı">
+Kısa polling, her iki dakikada bir mutfağa gidip "yemeğim hazır mı?" diye sormaktır.
+
+Uzun polling, mutfağın kapısında beklemektir: aşçı yemek hazır olunca sana verir.
+
+SSE, mutfaktaki bir ekranın senin masandaki ekrana bağlanmasıdır: mutfak haber yazar, sen okursun. Sen ekrana bir şey yazamazsın.
+
+WebSocket ise mutfakla aranda açık bir telefon hattıdır: iki taraf da istediği an konuşur.
+</Zihin>
+
+## Webhook: servisten servise haber
+
+Şimdiye kadarki yöntemler bir istemcinin sunucudan haber almasıyla ilgiliydi. **Webhook** ise iki sunucu arasındadır: bir servis, bir olay olduğunda **senin verdiğin adrese** bir HTTP isteği gönderir.
+
+Fincan ödeme sağlayıcısına bir adres verir: `https://fincan.app/webhook/odeme`. Ödeme tamamlanınca sağlayıcı bu adrese bir `POST` isteği atar. Fincan'ın her siparişte "ödeme tamamlandı mı?" diye sağlayıcıya sorması gerekmez.
+
+<Diyagram
+  baslik="Ödeme webhook'u"
+  ipucu="hızlı cevap ver, işi sonra yap"
+  kutular={[
+    { id: "saglayici", ad: "Ödeme sağlayıcı", tur: "dis", x: 0, y: 0 },
+    { id: "uc", ad: "Webhook ucu", alt: "imzayı doğrula", tur: "sunucu", x: 1, y: 0 },
+    { id: "kuyruk", ad: "Kuyruk", tur: "kuyruk", x: 2, y: 0 },
+    { id: "siparis", ad: "Sipariş servisi", tur: "sunucu", x: 3, y: 0 },
+  ]}
+  oklar={[
+    { den: "saglayici", e: "uc", etiket: "POST" },
+    { den: "uc", e: "kuyruk" },
+    { den: "kuyruk", e: "siparis", kesikli: true },
+  ]}
+  aciklama="Webhook ucu isteğin gerçekten ödeme sağlayıcısından geldiğini doğrular, olayı bir kuyruğa koyar ve hemen 200 döner. Asıl işi sipariş servisi kendi hızında yapar."
+/>
+
+Webhook'un üç kuralı var:
+
+1. **İmzayı doğrula.** Adres herkese açıktır; biri sahte bir "ödeme tamamlandı" isteği gönderebilir. Sağlayıcılar her isteği gizli bir anahtarla imzalar; uç bu imzayı kontrol eder.
+2. **Hızlı cevap ver.** Sağlayıcı birkaç saniye içinde cevap alamazsa isteği başarısız sayar ve yeniden gönderir. Uzun işler bir kuyruğa bırakılır.
+3. **Aynı olayı iki kez işlemeye hazır ol.** Yeniden gönderimler yüzünden aynı olay iki kez gelebilir. Olayın kimliği kaydedilir ve ikinci kez gelirse yok sayılır ([2.8](/ag-ve-api/api-tasarimi/)).
+
+## WebRTC: sunucuyu aradan çıkarmak
+
+Fincan yeni bir özellik deniyor: müşteri, kahveciyle görüntülü konuşarak çekirdek seçebilecek. Buraya kadarki yöntemlerin hepsinde her mesaj **sunucudan geçiyordu**. Birkaç kelimelik bir yorum için bu sorun değil. Ama saniyede onlarca kare görüntü ve ses için sunucudan geçmek hem yolu uzatır hem de bütün o veriyi sunucunun taşıması demektir.
+
+**WebRTC**, iki tarayıcının ya da uygulamanın görüntü, ses ve veriyi **birbirine doğrudan** göndermesini sağlayan bir teknolojidir. Sunucu yalnızca tanıştırır, konuşmanın kendisine karışmaz.
+
+Kulağa basit geliyor, ama [2.1](/ag-ve-api/osi-ve-ip/)'de gördüğümüz bir engel var: telefonların çoğu bir modemin arkasında, **özel bir adresle** duruyor. Müşterinin telefonu `192.168.1.37`, kahvecinin tableti `10.0.0.12`; ikisi de internette kimse tarafından doğrudan bulunamaz. Bağlantı kurmak için üç yardımcı gerekir:
+
+1. **Sinyal sunucusu:** iki tarafın birbirine "ben buradayım, şu biçimde görüntü gönderebilirim" bilgisini ilettiği yer. Çoğunlukla bir WebSocket bağlantısıdır. Görüntü buradan geçmez, yalnızca tanışma mesajları geçer.
+2. **STUN sunucusu:** cihaza "internetten bakınca senin adresin şu" diye söyler. Cihaz bu genel adresi sinyal sunucusu aracılığıyla karşı tarafa iletir. Çoğu durumda bu yeterlidir ve iki cihaz doğrudan bağlanır.
+3. **TURN sunucusu:** bazı ağlar, özellikle şirket ağları ve bazı mobil operatörler, doğrudan bağlantıya izin vermez. O zaman görüntü bir TURN sunucusu üzerinden **aktarılır**. Bağlantı yine kurulur, ama artık bütün veri sunucudan geçer.
+
+<Diyagram
+  baslik="Görüntülü görüşme"
+  ipucu="önce doğrudan, olmazsa aktarıcı"
+  kutular={[
+    { id: "musteri", ad: "Müşteri", alt: "telefon", tur: "istemci", x: 0, y: 1 },
+    { id: "kahveci", ad: "Kahveci", alt: "tablet", tur: "istemci", x: 2, y: 1 },
+    { id: "sinyal", ad: "Sinyal sunucusu", alt: "tanıştırır", tur: "sunucu", x: 1, y: 2 },
+    { id: "turn", ad: "TURN sunucusu", alt: "gerekirse aktarır", tur: "sunucu", x: 1, y: 0 },
+  ]}
+  oklar={[
+    { den: "musteri", e: "kahveci", etiket: "görüntü", cift: true },
+    { den: "musteri", e: "sinyal" },
+    { den: "kahveci", e: "sinyal" },
+    { den: "musteri", e: "turn", kesikli: true },
+    { den: "kahveci", e: "turn", kesikli: true },
+  ]}
+  aciklama="İki taraf sinyal sunucusu üzerinden tanışır ve görüntüyü birbirine doğrudan gönderir. Ağlardan biri buna izin vermezse görüntü kesikli yoldan, TURN sunucusu üzerinden akar."
+/>
+
+<Hesap title="TURN sunucusunun faturası">
+1. Aynı anda **1.000** görüntülü görüşme var. Her taraf yaklaşık **1,5 Mbps** gönderiyor; görüşme başına 2 × 1,5 = **3 Mbps**.
+2. Hepsi sunucudan geçseydi: 1.000 × 3 = **3.000 Mbps**, yani **3 Gbps** sürekli trafik.
+3. Görüşmelerin çoğu doğrudan kurulur. Diyelim ki **%20**'si TURN'e düşüyor: 200 × 3 = **600 Mbps**.
+4. Sunucudan geçmesi gereken trafik beşte birine iner. Ama TURN'ü hiç kurmazsan o %20 hiç bağlanamaz; kurman şarttır, yalnızca az kullanılmasını umarsın.
+</Hesap>
+
+WebRTC, iki ya da birkaç kişilik görüntülü konuşma, ses ve dosya paylaşımı için uygundur. Kalabalık bir canlı yayında ise herkesin herkese doğrudan göndermesi imkânsızdır; orada görüntü bir sunucuda toplanıp dağıtılır. Bunu [7.6](/orta-problemler/video-platformu/)'da video platformunu tasarlarken göreceğiz.
+
+<Takas title="Hangisi ne zaman?">
+| | Kısa polling | Uzun polling | SSE | WebSocket | Webhook |
+|---|---|---|---|---|---|
+| Yön | İstemci sorar | İstemci sorar, sunucu bekletir | Sunucu → istemci | İki yönlü | Servis → servis |
+| Gecikme | Aralık kadar | Düşük | Düşük | Çok düşük | Düşük |
+| Sunucu yükü | Boş istekler | Açık istekler | Açık bağlantılar | Açık, durumlu bağlantılar | Olay başına bir istek |
+| Karmaşıklık | Çok az | Az | Az | Yüksek | Orta (imza, tekrar) |
+| Örnek | Günde bir kez değişen veri | Eski tarayıcılarla bildirim | Sipariş durumu, bildirim | Sohbet, canlı yorum, oyun | Ödeme, kargo, Git olayları |
+</Takas>
+
+Fincan'ın kararları: sipariş durumu için **SSE**, canlı yayın yorumları için **WebSocket**, ödeme sağlayıcısı için **webhook**.
+
+<Tuzak>
+**Her yere WebSocket koymak.** Yalnızca sunucudan istemciye haber akıyorsa SSE daha basittir; durumlu bağlantıların bütün yükünü taşımaz.
+
+**Webhook'u kuyruksuz ve kontrolsüz işlemek.** Uzun süren bir işi webhook isteğinin içinde yapmak zaman aşımına, zaman aşımı yeniden gönderime, yeniden gönderim de aynı siparişin iki kez onaylanmasına yol açar.
+</Tuzak>
+
+<KendiniSina soru="Bir hava durumu uygulaması verisini saatte bir güncelliyor. Kullanıcılara yeni veriyi göstermek için ne kullanırsın?">
+Kısa polling yeterlidir. Veri seyrek değişiyor ve birkaç dakikalık gecikme önemsiz. Uygulama birkaç dakikada bir sorabilir; cevaplar da cache'e (önbelleğe) alınabilir. WebSocket ya da SSE için açık bağlantı tutmak burada gereksiz bir yük olur.
+</KendiniSina>
+
+<KendiniSina soru="Ödeme sağlayıcısı aynı 'ödeme tamamlandı' olayını iki kez gönderdi ve müşteriye iki kez kahve hazırlandı. Ne eksikti?">
+Webhook işleyicisi idempotent değildi. Her olayın bir kimliği vardır; işleyici bu kimliği kaydetmeli ve aynı kimlik yeniden gelirse olayı yok saymalıydı. Yeniden gönderim, webhook'ların normal bir davranışıdır; buna hazırlıklı olmak işleyicinin görevidir.
+</KendiniSina>
+
+<KendiniSina soru="Görüntülü görüşmeler evlerde sorunsuz çalışıyor, ama bazı şirket ağlarından katılan müşteriler hiç bağlanamıyor. Ne eksik?">
+Şirket ağları çoğu zaman doğrudan bağlantıları ve sıra dışı portları engeller. Doğrudan bağlantı kurulamayınca görüntünün bir TURN sunucusu üzerinden aktarılması gerekir; TURN sunucusu yoksa ya da yalnızca engellenen bir portta çalışıyorsa bağlantı hiç kurulmaz. TURN'ü, şirket ağlarının da izin verdiği 443 portundan hizmet verecek biçimde kurmak gerekir.
+</KendiniSina>
+
+<KendiniSina soru="WebSocket sunucularından biri yeniden başlatıldı ve kısa bir süre bütün sistem yavaşladı. Neden?">
+O sunucuya bağlı bütün istemciler aynı anda koptu ve aynı anda yeniden bağlanmaya çalıştı. Diğer sunuculara ani bir bağlantı ve kimlik doğrulama dalgası bindi. Çözüm, istemcilerin yeniden bağlanmadan önce rastgele bir süre beklemesi ve sunucuların kapanırken bağlantıları yavaş yavaş boşaltmasıdır.
+</KendiniSina>
+
+<Ozet>
+- **Kısa polling** basit ama haber seyrekse savurgan; **uzun polling** cevabı haber gelene kadar bekletir.
+- **SSE** sunucudan istemciye tek yönlü, sıradan HTTP üzerinde bir olay akışıdır.
+- **WebSocket** iki yönlü, sürekli açık bir hattır; durumlu bağlantılar ölçeklemeyi zorlaştırır.
+- **Webhook** bir servisin, olay olduğunda senin adresine istek göndermesidir: imzayı doğrula, hızlı cevap ver, tekrarlara hazırlıklı ol.
+- **WebRTC** iki cihazın görüntü ve sesi birbirine doğrudan göndermesidir. Sinyal sunucusu tanıştırır, STUN genel adresi bulur, doğrudan bağlantı olmazsa **TURN** aktarır.
+- Seçim; yöne, gecikme ihtiyacına ve sunucunun taşıyabileceği yüke göre yapılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"WebSocket ile HTTP polling arasındaki fark nedir?"**
+
+"Polling'de istemci belli aralıklarla sunucuya sorar; çoğu cevap 'yeni bir şey yok' olur ve haber, aralık kadar gecikir. WebSocket'te istemci ile sunucu arasında sürekli açık, iki yönlü bir bağlantı kurulur; sunucu bir şey olduğu anda haber gönderebilir. WebSocket daha hızlıdır ama açık bağlantıları yönetmek daha karmaşıktır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir webhook işleyicisi yazarken nelere dikkat edersin?"**
+
+"İsteğin gerçekten beklediğim servisten geldiğini imzasından doğrularım. Uzun işleri isteğin içinde yapmam; olayı bir kuyruğa koyup hemen başarılı cevap dönerim. Aynı olay birden fazla gelebileceği için olay kimliğini kaydeder, tekrarları yok sayarım. Olayların sırası da garanti olmayabilir; örneğin 'iade edildi' olayı 'ödendi' olayından önce gelebilir, işleyiciyi buna göre yazarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir milyon eşzamanlı kullanıcısı olan bir sohbet sisteminde WebSocket bağlantılarını nasıl yönetirsin?"**
+
+"Bağlantıları taşıyan sunucuları iş mantığından ayırırım: bağlantı sunucuları yalnızca açık hatları tutar ve mesajları iletir. Bir kullanıcının hangi bağlantı sunucusunda olduğunu bir kayıtta tutarım; mesajlar sunucular arasında bir pub/sub katmanıyla taşınır. Bağlantı başına belleği ölçüp sunucu sayısını buna göre planlarım. Sürüm çıkarken bağlantıları yavaş yavaş boşaltırım, istemcilere de rastgele beklemeli yeniden bağlanma koyarım; aksi halde bir sunucunun yeniden başlaması bütün sisteme bir bağlantı fırtınası olarak yansır."
+</Mulakat>
+
+<Gezinti ders="gercek-zamanli-iletisim" />

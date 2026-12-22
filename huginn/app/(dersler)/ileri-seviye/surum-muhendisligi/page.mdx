@@ -1,0 +1,193 @@
+export const metadata = {
+  title: "9.6 Sürüm mühendisliği ve dağıtım stratejileri",
+  description: "Kodu üretime güvenle taşımak: tekrar üretilebilir derlemeler ve değişmez paketler, sürekli entegrasyon ve dağıtım hattı; rolling, blue-green ve canary dağıtımları, otomatik canary analizi; özellik bayrakları ile dağıtımı yayından ayırmak, geri alma, veritabanı şeması değişikliklerinde genişlet ve daralt, yapılandırma değişikliklerinin de bir sürüm olması.",
+};
+
+<Baslik
+  ders="surum-muhendisligi"
+  lead="Kesintilerin büyük çoğunluğu bir değişiklikle başlar: yeni bir kod sürümü, bir yapılandırma ayarı, bir şema değişikliği. Bu yüzden güvenilirliğin en büyük kaldıracı, değişiklikleri üretime nasıl taşıdığımızdır. Amaç değişiklik yapmamak değil; değişikliği küçük, kademeli, gözlemlenebilir ve geri alınabilir yapmaktır. Bu ders sürümlerin ve dağıtımların nasıl güvenli hale getirileceğini anlatıyor."
+/>
+
+<Senaryo>
+Fincan'da sürümler ayda bir, cumartesi gecesi yapılıyordu. Bir ay boyunca biriken 200 değişiklik tek bir pakette, bütün sunuculara aynı anda dağıtılıyordu. Paket, bir mühendisin bilgisayarında derleniyordu.
+
+Bir gece sürümden sonra kahveci paneli açılmaz oldu. 200 değişiklikten hangisinin sorunu yarattığı belli değildi. Geri almak için önceki sürümü yeniden derlemek gerekti; ama o mühendisin bilgisayarındaki kütüphane sürümleri değişmişti ve eski paket aynı şekilde üretilemedi. Geri alma 3 saat sürdü.
+
+Ertesi ay ekip "daha dikkatli olalım" dedi ve sürümleri iki ayda bire indirdi. Bir sonraki sürüm 400 değişiklik içeriyordu.
+</Senaryo>
+
+## Küçük ve sık sürümler
+
+Senaryodaki ekip sezgisel ama yanlış bir sonuç çıkardı: sürümler riskliyse, daha az sürüm yapalım. Oysa sürüm seyrekleştikçe her sürüm daha büyük ve daha riskli olur:
+
+- **Hatayı bulmak zorlaşır:** 400 değişiklikten hangisi bozdu?
+- **Etki büyür:** çok sayıda değişiklik aynı anda kullanıcıya ulaşır.
+- **Geri almak zorlaşır:** geri almak, 399 sorunsuz değişikliği de geri almak demektir.
+- **Pratik azalır:** ayda bir yapılan bir işlem otomatikleşmez ve her seferinde unutulan bir adım olur.
+
+Doğru yön tam tersidir: **küçük, sık ve otomatik** sürümler. Günde birçok kez, birkaç değişiklik içeren sürümler, her birinin riskini ve geri alma maliyetini küçültür.
+
+## Derleme hattı
+
+**Tekrar üretilebilir derleme:** aynı kaynak kodu ve aynı bağımlılık sürümleri, her zaman bit bit aynı paketi üretmelidir. Bağımlılık sürümleri sabitlenir; derleme bir mühendisin bilgisayarında değil, temiz ve kayıtlı bir ortamda yapılır.
+
+**Değişmez paketler:** bir kez derlenen paket (örneğin bir konteyner imajı) bir **sürüm kimliğiyle** saklanır ve bir daha değiştirilmez. Test ortamında denenen paket ile üretime giden paket **aynı pakettir**; ortamlar arasında yalnızca yapılandırma değişir. Geri almak, önceki paketi yeniden dağıtmaktır; yeniden derlemek gerekmez.
+
+**Sürekli entegrasyon ve dağıtım:** her değişiklik ana dala birleştirilmeden önce otomatik testlerden geçer. Ana daldaki her değişiklik otomatik olarak paketlenir ve bir dizi aşamadan geçerek üretime ilerler:
+
+```
+değişiklik → testler → paket (v812) → test ortamı → canary (%1)
+           → %10 → %50 → %100
+```
+
+Her aşamada otomatik kontroller vardır ve herhangi biri başarısız olursa hat durur.
+
+## Dağıtım stratejileri
+
+**Rolling (sıralı):** sunucular küçük gruplar halinde sırayla güncellenir; her grup güncellenip sağlıklı olduğu doğrulanınca sonrakine geçilir. Ek kaynak gerektirmez. Ama geçiş boyunca iki sürüm aynı anda çalışır ve sorun fark edildiğinde geri almak da sıralı olarak dakikalar sürer.
+
+**Blue-green:** yeni sürüm, mevcut ortamın (mavi) tam bir kopyası olan ikinci bir ortama (yeşil) kurulur. Yeşil doğrulanınca load balancer trafiği tek seferde yeşile çevirir. Geri almak, trafiği maviye geri çevirmektir: **saniyeler**. Bedeli, geçiş süresince iki katı kaynaktır.
+
+**Canary:** yeni sürüm önce trafiğin küçük bir kısmına (%1) açılır. Canary sunucularının hata oranı, gecikmesi ve iş metrikleri, eski sürümde çalışan **kontrol grubuyla** karşılaştırılır. Fark yoksa oran kademeli olarak artırılır; fark varsa canary geri çekilir ve kullanıcıların yalnızca %1'i etkilenmiş olur.
+
+<Hesap title="Canary'nin koruduğu kullanıcılar">
+1. Saniyede **10.000** istek. Yeni sürümde bir hata, isteklerin **%5**'ini başarısız yapıyor.
+2. **Hepsine birden dağıtım:** hata 10 dakikada fark edilip geri alınırsa 10.000 × 0,05 × 600 = **300.000** başarısız istek. %99,95'lik aylık bütçe (600 milyon istekte 300.000) tek olayda **bitti**.
+3. **Canary %1:** canary'ye saniyede 100 istek, bunların 5'i başarısız. Otomatik analiz 10 dakikada fark eder: 5 × 600 = **3.000** başarısız istek. Bütçenin **%1**'i.
+4. Ama canary küçükse istatistik zayıftır: %0,1'lik bir hata artışını saniyede 100 istekle ayırt etmek için daha uzun gözlem gerekir. Canary süresi ve oranı, yakalanmak istenen hatanın büyüklüğüne göre seçilir.
+</Hesap>
+
+### Otomatik canary analizi
+
+Canary'yi bir insanın panoya bakarak değerlendirmesi yavaş ve tutarsızdır. Otomatik analiz, canary ve kontrol grubunun metriklerini (hata oranı, gecikme persentilleri, bellek, iş metrikleri) istatistiksel olarak karşılaştırır ve "ilerle" ya da "geri çek" kararı verir. Kontrol grubunun **aynı anda** ve **aynı büyüklükte** olması önemlidir; canary'yi dünkü metriklerle karşılaştırmak, günün saatine bağlı farkları hata sanır.
+
+<Diyagram
+  baslik="Canary dağıtımı"
+  ipucu="küçük grup, karşılaştırmalı karar"
+  kutular={[
+    { id: "lb", ad: "Load balancer", tur: "sunucu", x: 0, y: 1 },
+    { id: "eski", ad: "Mevcut sürüm", alt: "v811, %98", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "kon", ad: "Kontrol grubu", alt: "v811, %1", tur: "sunucu", x: 1.5, y: 1 },
+    { id: "can", ad: "Canary", alt: "v812, %1", tur: "sunucu", x: 1.5, y: 2 },
+    { id: "ana", ad: "Otomatik analiz", alt: "ilerle / geri çek", tur: "veri", x: 3, y: 1.5 },
+  ]}
+  oklar={[
+    { den: "lb", e: "eski" },
+    { den: "lb", e: "kon" },
+    { den: "lb", e: "can" },
+    { den: "kon", e: "ana", kesikli: true },
+    { den: "can", e: "ana", kesikli: true },
+  ]}
+  vurgu={["can"]}
+  aciklama="Trafiğin büyük kısmı mevcut sürüme gider. Yeni sürüm küçük bir canary grubunda çalışır; aynı büyüklükte bir kontrol grubu eski sürümü çalıştırır. Otomatik analiz iki grubun metriklerini karşılaştırır ve dağıtımın ilerlemesine ya da geri çekilmesine karar verir."
+/>
+
+## Özellik bayrakları
+
+Bir sürümü **dağıtmak** (kodu sunuculara koymak) ile bir özelliği **yayınlamak** (kullanıcılara açmak) ayrı işlerdir. **Özellik bayrağı** (feature flag), kodun içinde bir özelliği çalışma anında açıp kapatan bir anahtardır:
+
+- Yeni özellik kapalı olarak dağıtılır; kod üretimdedir ama çalışmaz.
+- Önce iç kullanıcılara, sonra kullanıcıların %5'ine, sonra herkese açılır.
+- Sorun olursa bayrak kapatılır: yeniden dağıtım gerekmez, **saniyeler** içinde geri alınır ([9.5](/ileri-seviye/olay-yonetimi/)).
+
+Bayrakların da bir bedeli vardır: her bayrak kodda bir dal, test edilmesi gereken bir birleşimdir. Bayraklar tamamen açıldıktan sonra **koddan temizlenir**; yıllarca biriken bayraklar kimsenin anlayamadığı bir yapılandırma karmaşasına dönüşür.
+
+## Geri alma ve ileri gitme
+
+- **Geri alma her zaman mümkün olmalı** ve düzenli olarak denenmelidir. Önceki paket saklanır, geri alma tek bir komut ya da düğmedir.
+- **Olay sırasında önce geri al:** "Hızlıca bir düzeltme yazıp çıkaralım" (ileri gitme) cazip gelir ama baskı altında yazılan düzeltme yeni bir hata getirebilir. Geri almak, test edilmiş ve bilinen bir duruma dönmektir.
+- **Geri alınamayan değişiklikler** en tehlikelileridir: veri biçimini değiştiren, veritabanı şemasını kıran ya da dış sistemlere geri dönüşü olmayan mesajlar gönderen değişiklikler. Bunlar özel bir tasarım gerektirir.
+
+## Veritabanı şeması: genişlet ve daralt
+
+Kod geri alınabilir, ama bir sütunu silen şema değişikliği geri alınamaz. Ayrıca rolling dağıtım sırasında eski ve yeni kod **aynı anda** aynı veritabanıyla çalışır. Bu yüzden şema değişiklikleri birden çok sürüme bölünür (**genişlet ve daralt**):
+
+```
+Amaç: siparisler tablosunda "adres" sütununu "teslimat_adresi" yapmak.
+
+1. Genişlet:  yeni sütunu ekle (boş). Eski kod etkilenmez.
+2. Çift yaz:  kod hem eski hem yeni sütuna yazar, eskiden okur.
+3. Doldur:    arka planda eski satırların yeni sütununu doldur.
+4. Geçiş:     kod yeni sütundan okur, hâlâ ikisine yazar.
+5. Daralt:    kod yalnızca yeni sütuna yazar; birkaç gün sonra eski sütun silinir.
+```
+
+Her adım ayrı bir sürümdür ve her adımdan bir öncekine geri dönülebilir; yalnızca son adım geri alınamaz ve o noktada eski sütunu kullanan hiçbir kod kalmamıştır.
+
+## Yapılandırma da bir sürümdür
+
+Büyük kesintilerin önemli bir kısmı kod değil, **yapılandırma** değişikliklerinden çıkar: yanlış bir zaman aşımı değeri, hatalı bir yönlendirme kuralı, bir ayarın yanlış ortama gitmesi. Yapılandırma değişiklikleri de kod gibi ele alınır:
+
+- Sürüm kontrolünde saklanır ve gözden geçirilir.
+- Otomatik doğrulamadan geçer (biçim, değer aralıkları).
+- Kademeli olarak, önce küçük bir gruba dağıtılır.
+- Geri alınabilir.
+
+<Takas title="Dağıtım stratejileri">
+| | Hepsine birden | Rolling | Blue-green | Canary |
+|---|---|---|---|---|
+| Ek kaynak | Yok | Yok ya da az | Geçiş boyunca iki kat | Az |
+| Hatanın etkisi | Bütün kullanıcılar | Güncellenen grup kadar | Geçişte herkes (hızlı geri dönüş) | Küçük bir yüzde |
+| Geri alma süresi | Yeniden dağıtım | Sıralı, dakikalar | Saniyeler | Saniyeler |
+| İki sürüm aynı anda | Hayır | Evet | Kısa süre | Evet |
+| Uygun yer | Küçük iç araçlar | Çoğu servis | Tek seferde geçiş gereken sistemler | Kullanıcıya dönük kritik servisler |
+</Takas>
+
+<Zihin title="yeni bir yemek tarifi">
+Bir restoran zinciri menüsüne yeni bir yemek eklemek istiyor. Bütün şubelerde aynı gün menüye koyarsa ve tarifte bir sorun varsa, binlerce müşteri aynı akşam kötü bir yemek yer (hepsine birden).
+
+Bunun yerine önce tek bir şubede, yalnızca birkaç masaya sunar ve o masaların memnuniyetini, aynı akşam eski menüden yiyen yan masalarla karşılaştırır (canary ve kontrol grubu). Sorun yoksa birkaç şubeye, sonra hepsine yayar. Yemek mutfakta hazırdır ama garsonlar onu yalnızca müdür izin verince önerir (özellik bayrağı); bir sorun çıkarsa müdür "önermeyin" der ve yemek anında menüden kalkar.
+</Zihin>
+
+<Tuzak>
+**Sürümleri seyrekleştirerek güvenli yapmaya çalışmak.** Her sürüm büyür, riski ve geri alma maliyeti artar. Küçük ve sık sürümler yap.
+
+**Ortama göre yeniden derlemek.** Testte denenen paket ile üretime giden paket farklı olur. Bir kez derle, aynı paketi her ortama taşı; yalnızca yapılandırma değişsin.
+
+**Canary'yi geçmiş verilerle karşılaştırmak.** Günün saati ve trafik farkları hata sanılır ya da gerçek hatayı gizler. Aynı anda çalışan bir kontrol grubu kullan.
+
+**Geri alınamayan şema değişikliklerini kodla birlikte tek adımda yapmak.** Rolling sırasında eski kod kırılır ve geri dönüş kalmaz. Genişlet ve daralt kullan.
+
+**Yapılandırma değişikliklerini sürüm saymamak.** Doğrudan üretime yazılan bir ayar, kod sürümünden daha büyük bir kesinti yaratabilir. Yapılandırmayı da gözden geçir, doğrula ve kademeli dağıt.
+</Tuzak>
+
+<KendiniSina soru="Senaryodaki Fincan'ın sürüm sürecini nasıl değiştirirsin?">
+Derlemeyi bir mühendisin bilgisayarından alıp bağımlılıkları sabitlenmiş, temiz bir derleme ortamına taşırım; her paket bir sürüm kimliğiyle değişmez olarak saklanır. Her değişiklik birleşmeden önce otomatik testlerden geçer ve ana daldaki değişiklikler otomatik olarak paketlenip dağıtım hattına girer. Sürümleri günde birkaç kez yapılan küçük sürümlere çeviririm. Dağıtımı canary ile başlatırım: önce %1, otomatik analiz, sonra kademeli artış. Yeni özellikleri bayraklarla kapalı dağıtıp ayrıca açarım. Geri alma, önceki paketi tek komutla yeniden dağıtmak olur ve bunu düzenli olarak denerim.
+</KendiniSina>
+
+<KendiniSina soru="Bir tablodaki sütunun adını değiştirmek istiyorsun ve servis rolling dağıtımla güncelleniyor. Neden tek adımda yapamazsın?">
+Rolling dağıtım boyunca bazı sunucular eski, bazıları yeni kodu çalıştırır ve hepsi aynı veritabanını kullanır. Sütun adı tek adımda değiştirilirse, eski kodu çalıştıran sunucular eski sütunu bulamaz ve hata verir; ayrıca geri almak için kodu eski sürüme döndürmek de işe yaramaz, çünkü veritabanı artık eski sütunu içermez. Bunun yerine önce yeni sütunu ekler, kodu iki sütuna yazacak şekilde güncelleyip eski verileri doldurur, sonra okumayı yeni sütuna taşır ve en son, eski sütunu kullanan hiçbir kod kalmadığında eski sütunu silerim.
+</KendiniSina>
+
+<KendiniSina soru="Canary %1'de çalışıyor ve hata oranı kontrol grubuyla aynı görünüyor. Dağıtımı hemen %100'e çıkarır mısın?">
+Hemen çıkarmam. Canary küçük olduğu için küçük hata artışlarını ve düşük trafikli uç noktalardaki sorunları istatistiksel olarak ayırt etmek zaman alır; bazı hatalar da yalnızca yük arttığında ya da belirli saatlerde ortaya çıkar. Dağıtımı kademeli olarak, örneğin %10, %50, %100 şeklinde, her aşamada yeterli gözlem süresi ve otomatik analizle ilerletirim. Bellek sızıntısı gibi yavaş gelişen sorunlar için de her aşamada bekleme süresi bırakırım.
+</KendiniSina>
+
+<Ozet>
+- Kesintilerin çoğu **değişikliklerden** doğar; çözüm değişikliği azaltmak değil, **küçük, sık, kademeli ve geri alınabilir** yapmaktır.
+- **Tekrar üretilebilir derleme** ve **değişmez paketler**: test edilen paket, üretime giden pakettir.
+- Dağıtım stratejileri: **rolling**, **blue-green** (saniyeler içinde geri dönüş) ve **canary** (küçük grup, kontrol grubuyla otomatik karşılaştırma).
+- **Özellik bayrakları** dağıtımı yayından ayırır; bayraklar iş bitince temizlenir.
+- Olay sırasında önce **geri al**; geri alınamayan değişiklikler özel tasarım ister.
+- Şema değişiklikleri **genişlet ve daralt** adımlarıyla yapılır; **yapılandırma da bir sürümdür**.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Canary dağıtımı nedir?"**
+
+"Yeni bir sürümü önce kullanıcıların küçük bir kısmına, örneğin %1'ine açmaktır. Bu gruptaki hata oranı ve gecikme, eski sürümü kullanan gruplarla karşılaştırılır. Sorun yoksa sürüm kademeli olarak daha fazla kullanıcıya açılır; sorun varsa geri çekilir ve kullanıcıların yalnızca küçük bir kısmı etkilenmiş olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Blue-green ve canary dağıtımı arasındaki fark nedir, hangisini ne zaman seçersin?"**
+
+"Blue-green'de yeni sürüm ayrı ve tam bir ortama kurulur, doğrulandıktan sonra bütün trafik tek seferde ona geçer; geri almak trafiği eski ortama çevirmek kadar hızlıdır ama geçiş süresince iki kat kaynak gerekir ve geçiş anında bütün kullanıcılar yeni sürüme gider. Canary'de yeni sürüm küçük bir yüzdeyle başlar ve kademeli olarak artar; hatanın etkisi küçük kalır ama iki sürüm uzun süre birlikte çalışır. İki sürümün aynı anda çalışamadığı ya da tek seferde geçiş gerektiren sistemlerde blue-green'i, kullanıcıya dönük ve sık sürüm yapılan kritik servislerde canary'yi seçerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Günde yüzlerce sürüm yapan bir organizasyonun dağıtım hattını nasıl tasarlarsın?"**
+
+"Her değişikliğin birleşmeden önce otomatik testlerden geçtiği, ana daldaki her değişikliğin tekrar üretilebilir ve değişmez bir pakete dönüştüğü bir hat kurarım. Dağıtım aşamalarını otomatik yaparım: test ortamı, canary, kademeli artış; her aşamada aynı anda çalışan kontrol grubuyla otomatik canary analizi olur. Dağıtımları bölgeler arasında zamana yayarım, böylece bir hata aynı anda bütün bölgelere ulaşmaz. Yeni özellikleri bayraklarla kapalı dağıtır, yayını ayrı ve kademeli yaparım; bayrakların bir yaşam döngüsü ve temizlik kuralı olur. Geri almayı tek komut yapar ve düzenli olarak denerim. Şema değişiklikleri için genişlet ve daralt kurallarını hat seviyesinde zorlarım. Yapılandırma değişikliklerini de aynı hattan, doğrulama ve kademeli dağıtımla geçiririm. Error budget tükenmişse hattın riskli değişiklikleri otomatik olarak durdurmasını sağlarım."
+</Mulakat>
+
+<Gezinti ders="surum-muhendisligi" />

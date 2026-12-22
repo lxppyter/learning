@@ -1,0 +1,155 @@
+export const metadata = {
+  title: "9.18 Makale: MapReduce",
+  description: "MapReduce makalesini okumaya hazırlık: hangi problemi çözdüğü, map ve reduce programlama modeli, master ve işçiler, arızada görevleri yeniden çalıştırmak, veri yerelliği, yedek görevler ve yavaş makineler, combiner ve bölümleme fonksiyonu; bölüm bölüm ne aranmalı, terim sözlüğü ve makalenin bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-mapreduce"
+  lead="Bu ders bir makale okuma rehberi. Konunun kendisini 8.13'te anlattık; burada amaç, makaleyi açtığında neyi neden okuduğunu bilmen, İngilizce terimlerde takılmaman ve makalenin kararlarını bugünün sistemleriyle ilişkilendirebilmen. Makaleyi bu rehberle yan yana oku."
+/>
+
+## Makale hakkında
+
+Jeffrey Dean ve Sanjay Ghemawat, "MapReduce: Simplified Data Processing on Large Clusters", OSDI 2004. Google'da yazılmış, kısa (12-13 sayfa) ve çok okunaklı bir makale. Dağıtık sistemler makalelerine başlamak için en iyi seçeneklerden biridir: matematik yok, örnekler bol.
+
+Önce [8.13](/dagitik-sistemler/mapreduce-ve-gfs/) dersini okumanı öneririz; MapReduce'un GFS ile birlikte nasıl çalıştığını orada anlattık.
+
+## Hangi problemi çözüyordu
+
+2000'lerin başında Google'ın mühendisleri yüzlerce farklı "büyük veri" işi yazıyordu: taranan sayfalardan ters indeks üretmek, bağlantı grafiğini analiz etmek, sorgu günlüklerinden istatistik çıkarmak. Her işin hesap kısmı basitti; ama binlerce ucuz makineye dağıtmak, arızalanan makineleri tolere etmek, veriyi bölmek ve yükü dengelemek her seferinde yeniden yazılıyordu ve asıl kodu bu altyapı kodu boğuyordu.
+
+Makalenin önerisi: programcı yalnızca iki fonksiyon yazsın (**map** ve **reduce**); paralelleştirme, dağıtım, arıza toleransı ve yük dengeleme kütüphanenin işi olsun.
+
+## Ana fikirler
+
+1. **Kısıtlı bir programlama modeli, güçlü bir altyapı.** Map her girdi kaydından ara anahtar-değer çiftleri üretir; reduce aynı anahtarın bütün değerlerini birleştirir. Model kısıtlı olduğu için altyapı her şeyi otomatik yapabilir.
+2. **Fonksiyonel olmak arıza toleransını kolaylaştırır.** Map ve reduce yan etkisiz (deterministik) olduğu için başarısız bir görev basitçe **yeniden çalıştırılır**.
+3. **Veriyi hesaba değil, hesabı veriye götür.** Ağ en kıt kaynaktır; master, map görevlerini girdi verisinin bir kopyasını tutan makinede ya da ona yakın çalıştırmaya çalışır.
+4. **Yavaş makineler arızalı makineler kadar tehlikelidir.** İşin sonuna doğru kalan görevlerin **yedek kopyaları** başka makinelerde çalıştırılır; hangisi önce biterse o kazanır.
+
+<Diyagram
+  baslik="Bir MapReduce işinin akışı"
+  ipucu="master görevleri dağıtır"
+  kutular={[
+    { id: "gir", ad: "Girdi parçaları", alt: "GFS'te, 16-64 MB", tur: "veri", x: 0, y: 1.2 },
+    { id: "mas", ad: "Master", alt: "görev durumu", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "map", ad: "Map işçileri", alt: "M görev", tur: "sunucu", x: 1, y: 1.2 },
+    { id: "ara", ad: "Ara dosyalar", alt: "yerel disk, R bölüm", tur: "veri", x: 2, y: 2.4 },
+    { id: "red", ad: "Reduce işçileri", alt: "R görev", tur: "sunucu", x: 2, y: 1.2 },
+    { id: "cik", ad: "Çıktı dosyaları", alt: "GFS'te", tur: "veri", x: 3, y: 1.2 },
+  ]}
+  oklar={[
+    { den: "gir", e: "map" },
+    { den: "map", e: "ara" },
+    { den: "ara", e: "red" },
+    { den: "red", e: "cik" },
+    { den: "mas", e: "map", kesikli: true },
+    { den: "mas", e: "red", kesikli: true },
+  ]}
+  vurgu={["mas"]}
+  aciklama="Girdi M parçaya bölünür. Master her parçayı bir map işçisine verir; map çıktısı anahtarın hash'ine göre R bölüme ayrılıp işçinin yerel diskine yazılır. Reduce işçileri kendi bölümlerini bütün map işçilerinden çeker, anahtara göre sıralar, reduce fonksiyonunu çalıştırır ve sonucu GFS'e yazar."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** Motivasyonu oku: "basit hesap, karmaşık altyapı" problemi. Makalenin katkı listesini not et; sonraki bölümler bu listeyi sırayla açar.
+
+**2. Programlama modeli.** Kelime sayma örneğini kâğıt üzerinde izle: hangi anahtar-değer çiftleri üretilir, reduce neye çağrılır? Ardından gelen örnekleri (dağıtık grep, URL erişim sayısı, ters bağlantı grafiği, ters indeks, dağıtık sıralama) atlamadan oku; her birinin map ve reduce'unu kendin yazmaya çalış. Bu, modelin sınırlarını hissetmenin en iyi yolu.
+
+**3. Uygulama.** Makalenin kalbi. Şunlara dikkat et:
+
+- Yürütme akışındaki numaralı adımlar: master'ın rolü, M ve R'nin anlamı, map çıktısının neden **yerel diske** yazıldığı.
+- Arıza toleransı: işçi arızasında **tamamlanmış** map görevleri neden yeniden çalıştırılır ama tamamlanmış reduce görevleri çalıştırılmaz? (İpucu: çıktılar nerede duruyor?)
+- Master arızası: makale bunu neden "işi iptal et" ile geçiştiriyor? Tek master'ın riskini nasıl gerekçelendiriyor?
+- Yarı yolda kalan çıktıların atomik olarak "geçici dosyayı yeniden adlandırma" ile tamamlanması ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+- Görev boyutu: M ve R neden işçi sayısından çok daha büyük seçilir?
+- Yedek görevler ve bunun sıralama işinde yarattığı fark.
+
+**4. İyileştirmeler.** Hepsi kısa; özellikle bölümleme fonksiyonu, **combiner** (map tarafında ön toplama), bozuk kayıtları atlama ve sayaçlar önemli. Combiner'ın hangi koşulda reduce ile aynı fonksiyon olabileceğini düşün.
+
+**5. Performans.** Grep ve sıralama deneyleri. Grafiklerde veri aktarım hızının zamana göre değişimine bak; yedek görevler kapatıldığında ve makineler kasıtlı olarak öldürüldüğünde sürelerin nasıl değiştiğini not et.
+
+**6. Deneyim.** Google içinde kaç işin MapReduce'a taşındığı ve indeksleme sisteminin yeniden yazılmasının nasıl sadeleştiği. Makalenin "neden işe yaradı" argümanı burada.
+
+**7-8. İlgili çalışmalar ve sonuç.** Önceki paralel programlama modelleriyle farkı; hızlıca geçebilirsin.
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| map / reduce | Kaydı ara çiftlere dönüştüren fonksiyon / aynı anahtarın değerlerini birleştiren fonksiyon |
+| intermediate key/value pairs | Map'in ürettiği, reduce'a giden ara anahtar-değer çiftleri |
+| master / worker | Görevleri dağıtan ve izleyen koordinatör / görevleri çalıştıran makine |
+| split | Girdinin bir map görevine verilen parçası |
+| partitioning function | Ara anahtarın hangi reduce görevine gideceğini seçen fonksiyon (varsayılan: hash mod R) |
+| shuffle | Ara verinin map işçilerinden reduce işçilerine taşınması ve sıralanması |
+| combiner | Map tarafında, ağa göndermeden önce yapılan yerel ön toplama |
+| straggler | İşin sonunu geciktiren, beklenmedik şekilde yavaş makine |
+| backup task | Yavaş görevin başka makinede çalıştırılan yedek kopyası |
+| locality | Görevi verinin bulunduğu makinede çalıştırma |
+| re-execution | Arızalı işçinin görevlerini başka işçide yeniden çalıştırma |
+| deterministic | Aynı girdiye her seferinde aynı çıktıyı veren |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Map ve reduce olarak iki aşamalı model | Birçok aşamayı bir grafik olarak planlayan motorlar (örneğin Spark, Flink); SQL ile ifade edilen toplu işler |
+| Ara veriyi diske yazmak | Mümkün olduğunda bellekte tutmak; diske yalnızca gerektiğinde taşmak |
+| Başarısız görevi yeniden çalıştırmak | Hâlâ temel ilke; aşamalar arası soy (lineage) bilgisiyle yeniden hesap |
+| Hesabı veriye götürmek | Nesne depolama ve hesap ayrıldıkça zayıfladı; yerine sütun formatları ve hızlı ağlar |
+| Yedek görevler | "Spekülatif yürütme" adıyla neredeyse her toplu iş motorunda var |
+| Tek master | Hâlâ yaygın; master durumunu kalıcı tutup hızlı devralma eklendi |
+
+Model olarak MapReduce bugün doğrudan az yazılır; ama "kısıtlı model + otomatik dağıtım + yeniden çalıştırarak arıza toleransı" fikri bütün toplu ve akış işleme sistemlerinin temelidir ([5.5](/asenkron-ve-mimari/batch-ve-stream/)).
+
+<Tuzak>
+**"MapReduce bir veritabanıdır" diye okumak.** Makale indeks, sorgu planlayıcı ya da işlem sunmaz; bütün veriyi baştan sona tarayan toplu işler için tasarlanmıştır.
+
+**Yerel diske yazmayı bir zayıflık sanmak.** Map çıktısının yerel diskte olması bilinçli bir takastır: GFS'e yazmanın kopyalama maliyetinden kaçınır, bedeli de işçi arızasında map görevlerinin yeniden çalıştırılmasıdır.
+
+**Yan etkili map ve reduce yazılabileceğini düşünmek.** Yeniden çalıştırma ve yedek görevler, fonksiyonların deterministik olduğu varsayımına dayanır. Makale yan etkileri kullanıcının sorumluluğuna bırakır.
+
+**Performans sayılarını bugünün donanımıyla kıyaslamak.** Deneyler 2004 donanımıyla yapıldı; önemli olan mutlak sayılar değil, yedek görevlerin ve arızaların etkisini gösteren göreli farklardır.
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: bir işçi arızalandığında tamamlanmış map görevleri neden yeniden çalıştırılır da tamamlanmış reduce görevleri çalıştırılmaz?">
+Map görevlerinin çıktısı işçinin kendi yerel diskindedir; işçi ölünce bu çıktılara erişilemez ve henüz okumamış reduce görevleri onlara ihtiyaç duyar, bu yüzden map görevleri başka bir işçide yeniden çalıştırılır. Reduce görevlerinin çıktısı ise GFS'e, yani kopyalanmış ve kalıcı bir dosya sistemine yazılmıştır; işçi ölse de çıktı yerinde durur. Bu fark, ara veriyi ucuz ama kırılgan yerel diske, sonucu pahalı ama dayanıklı GFS'e yazma kararının doğrudan sonucudur.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: yedek görevler neden işin yalnızca sonuna doğru başlatılır?">
+İşin başında ve ortasında bekleyen çok sayıda görev vardır; boş bir işçiye yedek görev vermek yerine yeni bir görev vermek daha verimlidir. Sona doğru ise birkaç yavaş makine bütün işin bitişini bekletir; tam o noktada kalan görevlerin yedeklerini başlatmak, az miktarda ek kaynakla işin toplam süresini belirgin şekilde kısaltır. Makale bunu, sıralama deneyinde yedek görevler kapatıldığında sürenin belirgin şekilde uzamasıyla gösterir.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: combiner hangi durumda reduce ile aynı fonksiyon olabilir?">
+Reduce fonksiyonu değişmeli ve birleşmeli olduğunda: toplama, en büyük değeri bulma gibi işlemlerde değerlerin hangi sırayla ve hangi gruplarla birleştirildiği sonucu değiştirmez. Kelime saymada her map işçisi kendi içinde 'kahve' kelimesinin sayılarını toplayıp tek bir çift gönderebilir; reduce bu kısmi toplamları toplar ve sonuç aynıdır. Ortalama gibi işlemlerde ise doğrudan olmaz; combiner'ın toplam ve adet çiftini göndermesi gerekir.
+</KendiniSina>
+
+<Ozet>
+- 2004, Google: binlerce makinede büyük veri işleri için **map** ve **reduce** modeli.
+- Programcı iki fonksiyon yazar; dağıtım, arıza toleransı ve yük dengeleme kütüphanededir.
+- Arıza toleransı **deterministik görevlerin yeniden çalıştırılmasıyla**; map çıktısı yerel diskte, reduce çıktısı GFS'te.
+- **Veri yerelliği**, **combiner**, **bölümleme fonksiyonu** ve **yedek görevler** pratikteki performansın anahtarları.
+- En önemli bölüm: **Uygulama** (3); en öğretici deney: yedek görevler kapatıldığında sıralama süresi.
+- Bugün model değil, fikirler yaşıyor: çok aşamalı motorlar, spekülatif yürütme, soy bilgisiyle yeniden hesap.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"MapReduce makalesinin ana fikri nedir?"**
+
+"Büyük veri işlerinde hesap kısmı genellikle basittir ama binlerce makineye dağıtmak ve arızaları yönetmek zordur. MapReduce programcıdan yalnızca iki fonksiyon ister: her kaydı anahtar-değer çiftlerine dönüştüren map ve aynı anahtarın değerlerini birleştiren reduce. Paralelleştirme, makinelere dağıtım, arızalı görevlerin yeniden çalıştırılması ve yük dengeleme altyapı tarafından otomatik yapılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"MapReduce arızaları nasıl tolere eder?"**
+
+"Master işçilere düzenli olarak ping atar; cevap vermeyen işçinin görevleri başka işçilere verilir. Map ve reduce fonksiyonları deterministik olduğu için bir görevi yeniden çalıştırmak aynı sonucu üretir. Tamamlanmış map görevleri de yeniden çalıştırılır, çünkü çıktıları ölen işçinin yerel diskindedir; tamamlanmış reduce görevleri ise çıktıları GFS'te olduğu için çalıştırılmaz. Çıktılar önce geçici dosyalara yazılıp atomik olarak yeniden adlandırıldığı için yeniden çalıştırma yarım çıktı bırakmaz. Yavaş makineler için işin sonunda yedek görevler başlatılır."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"MapReduce'un tasarım kararlarından hangileri bugün hâlâ geçerli, hangileri değişti?"**
+
+"Kısıtlı bir programlama modeli karşılığında otomatik dağıtım ve deterministik görevlerin yeniden çalıştırılmasıyla arıza toleransı hâlâ bütün veri işleme motorlarının temelidir; yedek görevler de spekülatif yürütme olarak yaşıyor. Değişenler: iki aşamalı katı model yerine çok aşamalı grafikler planlanıyor ve aşamalar arası veri mümkünse bellekte tutuluyor; tekrarlı işler ve etkileşimli sorgular bu sayede hızlandı. Hesabı veriye götürme ilkesi, hesap ile depolamanın ayrıldığı bulut mimarilerinde zayıfladı; yerini hızlı ağlar, sütun formatları ve cache'ler aldı. Ayrıca kullanıcılar artık çoğunlukla map ve reduce değil, SQL ya da yüksek seviyeli arayüzler yazıyor; MapReduce modeli bunların altında bir yürütme ayrıntısına dönüştü."
+</Mulakat>
+
+<Gezinti ders="makale-mapreduce" />

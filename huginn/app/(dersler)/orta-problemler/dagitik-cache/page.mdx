@@ -1,0 +1,208 @@
+export const metadata = {
+  title: "7.9 Dağıtık cache",
+  description: "Birçok makineye yayılmış bir bellek içi cache tasarlamak: anahtarları düğümlere tutarlı hash ile dağıtmak, düğüm içinde LRU ve TTL, istemci tarafında yönlendirme, kopyalar ve düğüm kaybı, sıcak anahtarlar, cache çığı ve aynı anda gelen kaçırmalar, bellek parçalanması ve ölçeklemenin bedeli.",
+};
+
+<Baslik
+  ders="dagitik-cache"
+  lead="Şimdiye kadar cache'i hazır bir parça olarak kullandık: 'buraya bir cache koy' dedik ve geçtik. Bu derste o parçanın içine bakıyoruz: yüzlerce gigabaytlık veriyi birçok makinenin belleğine nasıl dağıtırsın, bir makine çöktüğünde ne olur ve bütün sistemin önündeki bu katman, arkasındaki veritabanını nasıl hem korur hem de bazen yıkar?"
+/>
+
+<Senaryo>
+Fincan'ın tek bir cache sunucusu vardı: 64 GB bellekli bir makine, menüleri, kahveci profillerini ve oturumları tutuyordu ([3.4](/buyume/cache-katmanlari/)). Veri büyüyünce sunucu doldu ve sık kullanılan anahtarlar da bellekten atılmaya başladı; veritabanına giden okuma sayısı üç katına çıktı.
+
+Ekip ikinci ve üçüncü bir cache sunucusu ekledi ve anahtarları `hash(anahtar) % 3` ile dağıttı. Her şey iyiydi; ta ki dördüncü sunucu eklenene kadar. Formül `% 4` olunca anahtarların **dörtte üçü** başka bir sunucuya düştü; cache bir anda neredeyse boşalmış gibi davrandı ve bütün okumalar veritabanına aktı. Veritabanı on dakika boyunca cevap veremedi.
+</Senaryo>
+
+## 1. Gereksinimler
+
+**Fonksiyonel:**
+
+- `al(anahtar)`, `koy(anahtar, deger, ttl)`, `sil(anahtar)`.
+- Bellek dolunca az kullanılan anahtarlar atılır (LRU, [3.6](/buyume/eviction-ve-invalidation/)).
+- Anahtarlar TTL dolunca geçersiz olur.
+
+**Fonksiyonel olmayan:**
+
+- **Çok düşük gecikme:** p99 **1 ms**'nin altında.
+- **Yatay ölçek:** düğüm ekleyip çıkararak kapasite büyütülebilmeli; bunu yaparken cache'in büyük kısmı boşalmamalı.
+- **Erişilebilirlik:** bir düğümün kaybı, arkadaki veritabanını çökertmemeli.
+- **Tutarlılık:** cache bir **kopyadır**; kısa süreli eski veri kabul edilir, ama sonsuza kadar eski veri kabul edilmez.
+
+**Kapsam dışı:** cache'i kalıcı bir veritabanı gibi kullanmak (o bir key-value deposu: [9.8](/ileri-seviye/key-value-store/)).
+
+## 2. Kabaca hesap
+
+<Hesap title="Kapasite, düğüm sayısı ve trafik">
+1. Tutulacak veri: **2 milyar** anahtar, ortalama değer **500 bayt**, anahtar ve yapı ek yüküyle öğe başına ~**600 bayt**: **1,2 TB**.
+2. Bellek parçalanması ve boş pay için %30 ek: **1,6 TB**.
+3. Düğüm başına **64 GB** kullanılabilir bellek: 1.600 / 64 = **25** düğüm. Her anahtarın bir kopyası daha tutulursa **50**.
+4. Trafik: saniyede **2 milyon** okuma, **100.000** yazma. Düğüm başına saniyede 100.000 işlem rahatça kaldırılabiliyorsa, 25 düğüm ortalamada saniyede 84.000 ile yeterli ama tepeler için dar; **40** düğüm hedeflenir.
+5. Ağ: saniyede 2 milyon × 500 bayt = **1 GB/s** toplam; düğüm başına ~25 MB/s, sorun değil. Ama tek bir sıcak anahtar tek bir düğümün ağını doldurabilir (aşağıda).
+</Hesap>
+
+## 3. API
+
+```
+al(anahtar)                     → deger | yok
+koy(anahtar, deger, ttl_sn)     → tamam
+sil(anahtar)                    → tamam
+coklu_al([anahtar, ...])        → { anahtar: deger, ... }
+```
+
+`coklu_al` önemlidir: bir sayfa 50 anahtar istiyorsa 50 ayrı gidiş dönüş yerine, aynı düğüme düşen anahtarlar tek istekte toplanır ([1.4](/temeller/gecikme-sayilari/)).
+
+## 4. Veri modeli
+
+Her düğümün içinde iki yapı vardır:
+
+```
+hash tablosu     anahtar → { deger, son_kullanma, liste_konumu }
+LRU listesi      en son kullanılan ... en uzun süredir kullanılmayan
+```
+
+Hash tablosu anahtarı sabit sürede bulur; çift yönlü bağlı liste her erişimde öğeyi başa taşır ve bellek dolunca sondakini atar. İkisi birlikte `al` ve `koy` işlemlerini sabit sürede yapar. TTL'i dolan öğeler ya okunurken fark edilip atılır ya da arka planda örneklenerek temizlenir.
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="İstemci tarafında yönlendirme"
+  ipucu="her istemci halkayı bilir"
+  kutular={[
+    { id: "app", ad: "Uygulama sunucusu", alt: "cache istemcisi", tur: "sunucu", x: 1, y: 0 },
+    { id: "konf", ad: "Yapılandırma", alt: "düğüm listesi", tur: "veri", x: 3, y: 0 },
+    { id: "c1", ad: "Cache düğümü A", tur: "cache", x: 0, y: 1.3 },
+    { id: "c2", ad: "Cache düğümü B", tur: "cache", x: 1, y: 1.3 },
+    { id: "c3", ad: "Cache düğümü C", tur: "cache", x: 2, y: 1.3 },
+    { id: "db", ad: "Veritabanı", tur: "veri", x: 3, y: 1.3 },
+  ]}
+  oklar={[
+    { den: "app", e: "c1" },
+    { den: "app", e: "c2", etiket: "hash" },
+    { den: "app", e: "c3" },
+    { den: "konf", e: "app", kesikli: true },
+    { den: "app", e: "db", etiket: "kaçırırsa", kesikli: true },
+  ]}
+  vurgu={["c2"]}
+  aciklama="Uygulama sunucusundaki cache istemcisi, düğüm listesini bir yapılandırma servisinden alır ve tutarlı hash halkasını kendi içinde kurar. Her anahtar için hangi düğüme gideceğini kendisi hesaplar ve doğrudan oraya bağlanır. Anahtar cache'te yoksa veritabanından okur ve cache'e yazar."
+/>
+
+Kim hangi düğüme gideceğine nasıl karar verir? İki yol vardır:
+
+- **İstemci tarafında:** her uygulama sunucusundaki kütüphane, düğüm listesini bilir ve anahtarın düğümünü kendisi hesaplar. Arada ek bir atlama yoktur; en hızlısı budur. Bedeli, düğüm listesi değiştiğinde **bütün istemcilerin** yeni listeyi kısa sürede alması gerekmesidir (bir yapılandırma servisi, [8.8](/dagitik-sistemler/zookeeper-ve-kilitler/)).
+- **Arada bir yönlendirici (proxy):** istemciler tek bir adrese bağlanır; yönlendirici anahtarı doğru düğüme iletir. İstemciler basitleşir, düğüm değişiklikleri tek bir yerde yönetilir; bedeli her istekte ek bir ağ atlamasıdır ([2.5](/ag-ve-api/proxy-ve-reverse-proxy/)).
+
+## 6. Derinleşme
+
+### Tutarlı hash: dördüncü düğümün bedeli
+
+Senaryodaki çöküş, `hash % N` formülünün doğasıdır: N değişince neredeyse bütün anahtarların düğümü değişir. **Tutarlı hash**te düğümler ve anahtarlar aynı halkaya yerleştirilir; her anahtar halkada kendisinden sonraki ilk düğüme aittir ([4.6](/veri-katmani/consistent-hashing/)). Yeni bir düğüm eklendiğinde yalnızca onun halkadaki komşusunun anahtarlarının bir kısmı ona geçer.
+
+<Hesap title="Düğüm eklerken boşalan cache">
+1. **3** düğümden **4**'e çıkılıyor.
+2. `hash % N` ile anahtarın düğümünün değişmeme ihtimali yaklaşık 1/4: anahtarların **%75**'i başka düğüme düşer. Saniyede 2 milyon okumanın %75'i bir anda kaçırır: veritabanına saniyede **1,5 milyon** okuma.
+3. Tutarlı hash ile yalnızca yeni düğümün payı, yani **%25** yer değiştirir; ve sanal düğümlerle bu pay diğer üç düğümden eşit olarak alınır.
+4. %25 bile saniyede **500.000** kaçırma demektir. Düğümler yoğun olmayan saatlerde ve **birer birer** eklenir; her eklemeden sonra cache ısınana kadar beklenir.
+</Hesap>
+
+**Sanal düğümler:** her fiziksel düğüm halkaya tek bir noktayla değil, örneğin 100-200 noktayla yerleşir. Böylece anahtarlar düğümlere daha dengeli dağılır, bir düğüm çıktığında yükü tek bir komşuya değil bütün düğümlere eşit dağılır ve güçlü makinelere daha çok nokta verilerek daha fazla yük verilebilir.
+
+### Bir düğüm çökerse
+
+Kopya yoksa, çöken düğümün anahtarları halkadaki sonraki düğümlere düşer ve oralarda **kaçırır**: veritabanı, kaybolan düğümün trafiğinin tamamını bir anda alır. 25 düğümlü bir sistemde bu, okumaların %4'ü kadardır; çoğu veritabanı bunu taşır. Ama düğüm sayısı azsa, ya da cache veritabanının kaldıramayacağı bir yükü taşıyorsa, tek bir düğüm kaybı veritabanını çökertir.
+
+Bunun için kopyalar tutulur: her anahtar halkada sonraki **iki** düğüme yazılır; okuma birincisinden yapılır, cevap vermezse ikincisinden. Kopya iki katı bellek demektir; değerlendirilmesi gereken soru şudur: **cache'siz kaldığımızda veritabanı ayakta kalabiliyor mu?** Kalabiliyorsa kopya bir lükstür; kalamıyorsa zorunluluktur.
+
+Kopyalar arasında küçük tutarsızlıklar olabilir (bir yazma birine ulaştı, diğerine ulaşmadı). Cache bir kopya olduğu ve TTL ile sınırlı ömürlü olduğu için bu genellikle kabul edilir; kesinlik gereken veri cache'ten değil kaynaktan okunur ([8.12](/dagitik-sistemler/cache-tutarliligi/)).
+
+### Sıcak anahtarlar
+
+Bazı anahtarlar diğerlerinden binlerce kat fazla okunur: ana sayfanın kampanya listesi, ünlü bir kahvecinin profili. Tutarlı hash bir anahtarı **tek bir düğüme** koyar; o anahtarın bütün trafiği o düğüme gider. Saniyede 300.000 okuma tek bir düğümün işlemcisini ya da ağını doldurur. Çözümler:
+
+- **Uygulama içi küçük cache:** her uygulama sunucusu en sıcak birkaç yüz anahtarı kendi belleğinde birkaç saniyeliğine tutar. Sıcak anahtarın trafiği cache katmanına bile ulaşmaz. Bedeli, birkaç saniyelik ek eskiliktir.
+- **Anahtarı çoğaltmak:** sıcak anahtar `kampanya#1`, `kampanya#2` ... `kampanya#10` gibi on kopya olarak yazılır; okuyucu rastgele birini seçer. On kopya on farklı düğüme düşer; yük onda birine iner. Bedeli, güncellemede on yazma.
+
+### Cache çığı: aynı anda kaçıranlar
+
+Popüler bir anahtarın TTL'i doldu. O anda gelen 5.000 istek aynı anda kaçırır ve **5.000'i birden** veritabanına aynı sorguyu gönderir. Buna **cache çığı** (stampede) denir ([3.6](/buyume/eviction-ve-invalidation/)). Önlemler:
+
+- **İstek birleştirme:** kaçırmada yalnızca **bir** istek veritabanına gider; diğerleri onun sonucunu bekler. Bir uygulama sunucusunun içinde basit bir kilitle, sunucular arasında cache'te kısa ömürlü bir "yükleniyor" işaretiyle yapılır.
+- **Erken yenileme:** TTL dolmadan biraz önce, istekler arasından rastgele birkaçı değeri arka planda yeniler; anahtar hiç boş kalmaz.
+- **TTL'lere rastgelelik:** aynı anda yazılan binlerce anahtarın TTL'i tam olarak aynı anda dolmasın diye TTL'lere küçük rastgele farklar eklenir.
+- **Eski değeri sunmak:** yenileme sürerken süresi geçmiş değer kısa bir süre daha döndürülür.
+
+### Bellek ve büyük değerler
+
+Bellek, değerlerin boyutları çok farklı olduğunda **parçalanır**: küçük ve büyük nesneler sürekli eklenip atıldıkça bellekte kullanılamayan boşluklar kalır. Cache sunucuları belleği farklı boyutlar için ayrılmış sınıflara bölerek bunu sınırlar. Çok büyük değerler (megabaytlarca) ise cache'e uygun değildir: bir düğümün ağını kısa süre kilitler ve LRU'yu bozar; bu tür nesneler nesne depolamada ve CDN'de durur. Değerleri sıkıştırmak bellekten kazandırır, işlemciden harcar.
+
+## 7. Darboğazlar ve takaslar
+
+- **Veritabanı, cache'in güvenlik ağı değildir:** cache büyüdükçe veritabanı onun arkasında küçülür ve cache'siz yükü taşıyamaz hale gelir. Bu bir bağımlılıktır ve öyle yönetilmelidir: düğümler birer birer değiştirilir, ısınma beklenir, çöküş senaryoları prova edilir.
+- **Yapılandırma değişiklikleri:** düğüm listesi bütün istemcilere tutarlı olarak ulaşmazsa, farklı istemciler aynı anahtarı farklı düğümlerde arar; tutarsız ve kaçırmalı bir dönem yaşanır.
+- **Ağ ve bağlantılar:** binlerce uygulama sunucusu × düzinelerce düğüm, her biri bağlantı havuzu: bağlantı sayısı patlayabilir. Yönlendirici katmanı bu sayıyı azaltır.
+- **Yaptığımız takaslar:** kesinlikten verip hız ve yük azaltımı aldık; kopyalarla bellek harcayıp düğüm kaybına dayanıklılık aldık; istemci tarafı yönlendirmeyle gecikmeyi düşürüp yapılandırma dağıtımını zorlaştırdık.
+
+<Takas title="Düğüm kaybına hazırlığın bedeli">
+| | Kopyasız | Bir kopya | Uygulama içi ek cache |
+|---|---|---|---|
+| Bellek | 1× | 2× | 1× + her sunucuda küçük pay |
+| Düğüm kaybında | Payı kadar trafik veritabanına | Kopyadan devam | Sıcak anahtarlar etkilenmez |
+| Tutarlılık | Tek kaynak | Kopyalar arası küçük farklar | Saniyelerce ek eskilik |
+| Uygun yer | Veritabanı kaybı taşıyabiliyorsa | Veritabanı cache'siz yaşayamıyorsa | Az sayıda çok sıcak anahtar |
+</Takas>
+
+<Zihin title="mahalle kütüphaneleri">
+Bir şehrin merkez kütüphanesi var (veritabanı); her mahallede küçük, hızlı bir şube (cache düğümü). Hangi kitabın hangi şubede tutulduğu, kitabın adının baş harflerine göre değil, şehrin haritasındaki dairesel bir rotaya göre belirlenir (tutarlı hash). Yeni bir şube açıldığında yalnızca rotada ondan önceki şubenin kitaplarının bir kısmı oraya taşınır; bütün şehrin kitapları yer değiştirmez.
+
+Bir şube su bastığı için kapanırsa, oranın okurları merkeze akın eder. Merkez bunu kaldırabiliyorsa sorun yok; kaldıramıyorsa en çok okunan kitaplar iki şubede birden tutulur (kopya). Çok popüler bir romanı ise her okul kendi sınıf kitaplığında da bulundurur (uygulama içi cache). Ve bir kitabın ödünç süresi bittiğinde bütün okurlar aynı anda merkeze koşmasın diye, şube kitabı süresi bitmeden yeniler (erken yenileme).
+</Zihin>
+
+<Tuzak>
+**Anahtarları `hash % N` ile dağıtmak.** Düğüm sayısı değiştiğinde neredeyse bütün anahtarlar yer değiştirir ve cache bir anda boşalmış gibi davranır. Tutarlı hash ve sanal düğümler kullan.
+
+**Cache'siz yaşayamayan bir veritabanını fark etmemek.** Cache uzun süre sorunsuz çalıştığında veritabanı onun arkasında küçültülür; ilk büyük düğüm kaybı ya da yeniden başlatma bütün sistemi çökertir. Cache'siz yükü ölç ve kopyaları ya da ısınma süreçlerini buna göre planla.
+
+**Sıcak anahtarları ve çığları hesaba katmamak.** Ortalama yük her şeyin yolunda olduğunu söylerken tek bir anahtar bir düğümü, tek bir TTL bitişi veritabanını kilitleyebilir.
+</Tuzak>
+
+<KendiniSina soru="Neden sanal düğümler kullanıyoruz? Her fiziksel düğüm halkada tek bir noktada dursa ne olurdu?">
+Tek noktada duran düğümler halkayı rastgele ve dengesiz bölerdi: bir düğüm halkanın yüzde kırkını, başka biri yüzde beşini alabilirdi. Bir düğüm çıktığında da bütün yükü halkadaki tek bir komşusu üstlenir ve o da zorlanırdı. Her fiziksel düğüm halkada yüzlerce noktaya yerleşince her biri halkanın birçok küçük parçasını alır; dağılım dengelenir, bir düğüm çıktığında yükü bütün düğümlere eşit dağılır ve güçlü makinelere daha çok nokta vererek daha fazla iş yüklenebilir.
+</KendiniSina>
+
+<KendiniSina soru="Ana sayfadaki kampanya listesinin TTL'i dolduğunda veritabanında ani bir sıçrama görüyorsun. Neler yaparsın?">
+Bu bir cache çığıdır: aynı anda kaçıran binlerce istek aynı sorguyu veritabanına gönderiyor. Önce istek birleştirme eklerim, böylece kaçırmada yalnızca bir istek veritabanına gider ve diğerleri onun sonucunu bekler. Sonra erken yenileme kullanırım; değer süresi dolmadan önce arka planda yenilenir ve anahtar hiç boş kalmaz. Yenileme sürerken eski değeri kısa bir süre daha sunarım. Bu anahtar çok sıcak olduğu için ayrıca uygulama sunucularında birkaç saniyelik yerel bir kopya tutarım.
+</KendiniSina>
+
+<KendiniSina soru="Cache kümesine her anahtarın ikinci bir kopyasını eklemek belleği iki katına çıkarıyor. Bu kararı nasıl verirsin?">
+Asıl soru, bir düğümün ya da birkaç düğümün kaybında veritabanının kaçırma yükünü taşıyıp taşıyamayacağıdır. Bunu ölçerim: bir düğüm payı kadar trafiği veritabanına yönlendirip gecikmeye ve hata oranına bakarım. Veritabanı taşıyabiliyorsa kopyalar pahalı bir lükstür; düğüm kaybında birkaç dakikalık yavaşlamayı kabul ederim. Taşıyamıyorsa kopya ya da en azından en sıcak anahtarlar için kopya zorunludur. Kopyanın getirdiği tutarsızlığın bu veride kabul edilebilir olup olmadığına da bakarım.
+</KendiniSina>
+
+<Ozet>
+- Dağıtık cache, anahtarları **tutarlı hash** ve **sanal düğümlerle** düğümlere dağıtır; düğüm ekleyip çıkarmak yalnızca küçük bir payı taşır.
+- Her düğüm içinde **hash tablosu + LRU listesi** ve TTL temizliği vardır.
+- Yönlendirme **istemci tarafında** (hızlı) ya da **yönlendiricide** (basit istemci) yapılır.
+- Düğüm kaybında anahtarlar kaçırır; veritabanı bunu taşıyamıyorsa **kopyalar** gerekir.
+- **Sıcak anahtarlar** için uygulama içi küçük cache ya da anahtarı çoğaltmak.
+- **Cache çığına** karşı istek birleştirme, erken yenileme, rastgele TTL ve eski değeri sunmak.
+- Cache büyüdükçe veritabanı ona **bağımlı** hale gelir; ısınma ve düğüm değişiklikleri dikkatle yapılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Cache sunucularına anahtarları neden `hash(anahtar) % N` ile dağıtmamalıyız?"**
+
+"Düğüm sayısı N değiştiğinde formül neredeyse bütün anahtarlar için farklı bir düğüm verir. Bir düğüm eklemek ya da bir düğüm kaybetmek, anahtarların büyük çoğunluğunun yanlış düğümde aranmasına ve cache'in bir anda boşalmış gibi davranmasına yol açar; bütün okumalar veritabanına gider. Tutarlı hash ile yalnızca eklenen ya da çıkan düğümün payı kadar anahtar yer değiştirir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Dağıtık bir cache'te tek bir anahtar çok fazla okunuyorsa ne yaparsın?"**
+
+"Tutarlı hash o anahtarı tek bir düğüme koyduğu için bütün trafik o düğümde toplanır. İlk adım olarak uygulama sunucularında en sıcak anahtarları birkaç saniyeliğine yerel bellekte tutarım; trafiğin büyük kısmı cache katmanına hiç ulaşmaz. Gerekirse anahtarı birkaç sonekle çoğaltıp farklı düğümlere yazarım ve okuyucular rastgele birini seçer. Sıcak anahtarları fark etmek için düğüm başına istek sayılarını ve en çok okunan anahtarları izlerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Cache kümesinin bakımı ve büyütülmesi sırasında veritabanını nasıl korursun?"**
+
+"Önce cache'siz durumda veritabanının ne kadar yük taşıyabildiğini ölçer ve bunu bir sınır olarak belgelerim. Düğüm eklemeyi ya da değiştirmeyi yoğun olmayan saatlerde, birer birer yapar, her adımdan sonra isabet oranı eski düzeyine dönene kadar beklerim. Gerekirse yeni düğümü trafiğe almadan önce en sıcak anahtarlarla doldururum. Yapılandırma değişikliğini bütün istemcilere tutarlı ve atomik olarak dağıtırım. İstek birleştirme ve erken yenileme gibi çığ önlemlerinin her zaman açık olduğundan emin olurum. Veritabanının önünde bir yük atma mekanizması tutarım ki kaçırma dalgası onu çökertmek yerine bazı istekleri reddetsin. Ve bu senaryoları düzenli olarak prova ederim."
+</Mulakat>
+
+<Gezinti ders="dagitik-cache" />

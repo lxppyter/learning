@@ -1,0 +1,201 @@
+export const metadata = {
+  title: "1.1 Sistem tasarımı nedir?",
+  description: "Sistem tasarımının ne olduğu, hangi soruları sorduğu, fonksiyonel ve fonksiyonel olmayan gereksinimler, takaslar ve işte ve mülakatta ne beklendiği.",
+};
+
+<Baslik
+  ders="sistem-tasarimi-nedir"
+  lead="Bir uygulama yalnızca koddan oluşmaz. O kodun üzerinde çalıştığı sunucular, verinin durduğu yerler ve bunları birbirine bağlayan ağ da uygulamanın parçasıdır. Bu ders, bütün bu parçaları birlikte düşünmenin ne demek olduğunu ve bu rehberin seni nereye götüreceğini anlatıyor."
+/>
+
+<Senaryo>
+Ayşe'nin bir kahvecisi var. Müşteriler sırada beklemesin diye basit bir sipariş sitesi yazdı: menüyü gösteriyor, sipariş alıyor, sipariş hazır olunca haber veriyor. Hepsi kiraladığı tek bir sunucuda çalışıyor. Uygulama da veritabanı da aynı makinede.
+
+Aylarca sorun çıkmadı. Günde elli, bilemedin yüz sipariş geliyordu.
+
+Bir akşam tanınmış bir hesap kahveciyi paylaştı. İki saat içinde siteye yirmi bin kişi girdi. Sayfalar açılmadı, bazı siparişler kayboldu, bazı müşterilere aynı siparişin onayı iki kez gitti. Ertesi gün Ayşe kodunu satır satır okudu. Tek bir hata bulamadı.
+
+Çünkü sorun kodda değil, kodun üzerinde çalıştığı sistemdeydi.
+</Senaryo>
+
+## Sistem tasarımı ne demek?
+
+Ayşe'nin kodu doğruydu. Bir kullanıcı geldiğinde doğru menüyü gösteriyor, doğru siparişi kaydediyordu. Ama "yirmi bin kişi aynı anda gelirse ne olur?" sorusunu kod tek başına cevaplayamaz. Bu soru, kodun etrafındaki her şeyle ilgili: kaç sunucu olduğu, verinin nerede durduğu, istekleri kimin karşıladığı, bir parça bozulunca diğerlerinin ne yaptığı.
+
+**Sistem tasarımı**, bir yazılımı oluşturan parçaları, bu parçaların birbiriyle nasıl konuştuğunu ve bütünün büyürken ve bozulurken nasıl davrandığını önceden düşünmektir.
+
+Kod tasarımında sınıflar, fonksiyonlar ve modüller konuşulur. Sistem tasarımında ise kutular ve oklar konuşulur: bir kutu bir web sunucusu, bir veritabanı ya da bir cache olabilir; oklar da aralarındaki istekler ve veri akışıdır.
+
+Ayşe'nin sistemi kutu ve oklarla şöyle görünüyor:
+
+<Diyagram
+  baslik="Ayşe'nin sipariş sitesi"
+  ipucu="her şey tek makinede"
+  kutular={[
+    { id: "musteri", ad: "Müşteriler", alt: "tarayıcı", tur: "istemci", x: 0, y: 0 },
+    { id: "uygulama", ad: "Uygulama", alt: "menü, sipariş", tur: "sunucu", x: 1, y: 0 },
+    { id: "veritabani", ad: "Veritabanı", alt: "siparişler", tur: "veri", x: 2, y: 0 },
+  ]}
+  oklar={[
+    { den: "musteri", e: "uygulama", etiket: "HTTP" },
+    { den: "uygulama", e: "veritabani", etiket: "SQL" },
+  ]}
+  gruplar={[{ ad: "tek sunucu", kutular: ["uygulama", "veritabani"] }]}
+  aciklama="Bu resimde iki şey hemen göze çarpıyor: bütün istekler tek bir kutudan geçiyor ve o kutu çökerse arkasındaki her şey ulaşılmaz oluyor. Kod okuyarak bu ikisini görmek zor; resim çizince görmemek zor."
+/>
+
+<Zihin title="bina ve şehir">
+Kod tasarımı bir binanın mimarisine benzer: odalar nerede, merdiven nereden çıkıyor, kapılar nereye açılıyor.
+
+Sistem tasarımı ise şehir planlamasıdır. Binalar ne kadar iyi olursa olsun, yollar dar kalırsa trafik tıkanır. Elektrik tek bir hattan geliyorsa o hat koptuğunda bütün mahalle karanlıkta kalır. Şehir planlamacısı tek tek binalarla değil, binaların birlikte nasıl yaşadığıyla ilgilenir.
+</Zihin>
+
+Sistem tasarımı şu tür sorular sorar:
+
+- Kaç kullanıcı var, en yoğun anda saniyede kaç istek geliyor?
+- Bir sunucu çökerse ne olur? Kullanıcı bunu fark eder mi?
+- Veri kaybı kabul edilebilir mi? Bir siparişin kaybolması mı daha kötü, birkaç saniye geç görünmesi mi?
+- Kullanıcılar tek bir ülkede mi, dünyanın her yerinde mi?
+- Bütün bunlar ne kadara mal olur?
+
+## İki tür gereksinim
+
+Bir sistemden beklenenler iki gruba ayrılır.
+
+**Fonksiyonel gereksinimler** sistemin *ne yaptığını* söyler: müşteri menüyü görür, sipariş verir, sipariş hazır olunca bildirim alır. Ayşe'nin sitesi bunların hepsini yapıyordu.
+
+**Fonksiyonel olmayan gereksinimler** ise sistemin bunları *nasıl* yaptığını söyler: ne kadar hızlı, ne kadar güvenilir, kaç kullanıcıya kadar dayanıklı. Ayşe'nin sitesi o akşam bunlarda başarısız oldu.
+
+| Gereksinim | Sorduğu soru | Ayşe'nin sitesinde |
+|---|---|---|
+| Ölçeklenebilirlik (scalability) | Yük artınca sistem büyüyebiliyor mu? | Tek sunucu, büyüyemedi |
+| Erişilebilirlik (availability) | Sistem ne kadar süre ayakta? | Sayfalar açılmadı |
+| Gecikme (latency) | Bir istek ne kadar sürede cevaplanıyor? | Saniyeler sürdü, sonra hiç cevap gelmedi |
+| Dayanıklılık (durability) | Kaydedilen veri kaybolmadan kalıyor mu? | Bazı siparişler kayboldu |
+| Tutarlılık (consistency) | Herkes aynı doğru veriyi görüyor mu? | Aynı onay iki kez gitti |
+| Maliyet | Bütün bunlar ne kadara mal oluyor? | Ucuzdu, yük gelince pahalıya patladı |
+
+Sistem tasarımının asıl işi bu ikinci gruptur. Fonksiyonel gereksinimler çoğu zaman bellidir; zor olan, onları yük altında ve bir şeyler bozulurken de yerine getirmektir.
+
+## Her karar bir takas
+
+Ayşe ertesi gün iki seçeneği düşündü.
+
+<Takas title="Daha güçlü tek sunucu mu, birkaç sunucu mu?">
+| | Daha güçlü tek sunucu | Birkaç sunucu ve önlerinde bir dağıtıcı |
+|---|---|---|
+| Kazanırsın | Kurulumu basit, kod değişmez | Yük arttıkça sunucu eklenir; biri çökerse diğerleri çalışır |
+| Kaybedersin | Bir sınırı var; o sunucu çökerse her şey durur | Daha çok parça, daha çok iş; sunucular arasında veri paylaşımı düşünülmeli |
+| Ne zaman | Yük tahmin edilebilir ve kesinti kabul edilebilirse | Yük dalgalıysa ve kesinti pahalıysa |
+</Takas>
+
+Birkaç sunucu seçeneği kutu ve oklarla şöyle görünür:
+
+<Diyagram
+  baslik="Birkaç sunucu ve bir dağıtıcı"
+  ipucu="ikinci seçenek"
+  kutular={[
+    { id: "musteri", ad: "Müşteriler", tur: "istemci", x: 0, y: 1 },
+    { id: "lb", ad: "Dağıtıcı", alt: "load balancer", tur: "sunucu", x: 1, y: 1 },
+    { id: "s1", ad: "Uygulama 1", tur: "sunucu", x: 2, y: 0 },
+    { id: "s2", ad: "Uygulama 2", tur: "sunucu", x: 2, y: 1 },
+    { id: "s3", ad: "Uygulama 3", tur: "sunucu", x: 2, y: 2 },
+    { id: "db", ad: "Veritabanı", tur: "veri", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "musteri", e: "lb" },
+    { den: "lb", e: "s1" },
+    { den: "lb", e: "s2" },
+    { den: "lb", e: "s3" },
+    { den: "s1", e: "db" },
+    { den: "s2", e: "db" },
+    { den: "s3", e: "db" },
+  ]}
+  vurgu={["lb"]}
+  aciklama="Bir uygulama sunucusu çökerse dağıtıcı istekleri diğer ikisine gönderir. Ama dikkat: veritabanı hâlâ tek. Bir sorunu çözerken başka bir yerde aynı sorun kalabilir; bunu 1.6'da tek hata noktası adıyla göreceğiz."
+/>
+
+İkisi de "doğru" değil. Hangisinin daha iyi olduğu Ayşe'nin bütçesine, kahvecinin ne kadar büyüyeceğine ve bir akşamlık kesintinin ona neye mal olduğuna bağlı. Sistem tasarımında neredeyse her karar böyledir: bir şey kazanırken başka bir şeyden vazgeçersin. Bu yüzden iyi bir tasarımcıdan beklenen tek doğru cevap değil, **gerekçeli** bir cevaptır.
+
+<NedenOnemli>
+Bir koddaki hata çoğu zaman bir günde düzeltilir. Tasarımdaki bir hata ise aylar sürebilir: sistem yayına girdikten sonra veritabanını değiştirmek ya da verinin nasıl bölüneceğini yeniden kurmak, çalışan bir uçağın motorunu havada değiştirmeye benzer. Bu yüzden bu sorular kod yazılmadan önce sorulur.
+</NedenOnemli>
+
+## Bir sayı, bir karar
+
+Sistem tasarımında sayılar kararları belirler. Ayşe'nin akşamını kabaca hesaplayalım.
+
+<Hesap title="O akşam saniyede kaç istek geldi?">
+1. İki saatte 20.000 kişi geldi. Her biri menüye baktı, birkaç ürün inceledi, sipariş verdi: kişi başı yaklaşık **10 istek** diyelim.
+2. Toplam istek: 20.000 × 10 = **200.000**.
+3. İki saat 7.200 saniye. Ortalama: 200.000 / 7.200 ≈ **28 istek/saniye**.
+4. İnsanlar eşit aralıklarla gelmez; paylaşımdan hemen sonra bir yığılma olur. En yoğun anın ortalamanın **3 katı** olduğunu varsayalım: yaklaşık **85 istek/saniye**.
+</Hesap>
+
+Bu sayı kesin değil, olması da gerekmiyor. Ama artık "tek bir sunucu saniyede 85 isteği, üstelik her siparişte veritabanına yazarak karşılayabilir mi?" diye somut bir soru sorabiliriz. Kabaca hesabı [1.5 Kabaca hesap](/temeller/kabaca-hesap/) dersinde adım adım öğreneceksin.
+
+## İşte ve mülakatta
+
+**İşte** sistem tasarımı şu anlarda karşına çıkar: yeni bir özellik için bir tasarım dokümanı yazarken, bir başkasının tasarımını gözden geçirirken, gelecek yılın yükü için kapasite planlarken ve bir kesintiden sonra "bu neden oldu, bir daha olmasın diye ne değiştirmeliyiz?" diye sorarken.
+
+**Mülakatta** ise genellikle 45 ile 60 dakikalık bir oturumda kasıtlı olarak belirsiz bir soru gelir: "Bir URL kısaltıcı tasarla." ya da "Bir sohbet uygulaması tasarla." Tek bir doğru cevap beklenmez. Görüşmeci şunlara bakar:
+
+- Soruyu netleştiriyor musun: kimler kullanacak, ne kadar yük var, neler kapsam dışı?
+- Kabaca hesapla büyüklükleri ortaya koyuyor musun?
+- Önce üst düzey bir tasarım çizip sonra önemli parçalara iniyor musun?
+- Her seçimin takasını söyleyebiliyor musun?
+- Düşünceni yüksek sesle ve anlaşılır biçimde anlatıyor musun?
+
+Bu adımların hepsine yöntem dersinde ([6.1 Tasarım yöntemi](/tasarim-yontemi/yontem/)) ayrıntılı olarak döneceğiz.
+
+<Tuzak>
+Soruyu duyar duymaz kutu çizmeye başlamak. "Bir URL kısaltıcı tasarla" sorusunda günde bin link mi kısaltılıyor, bir milyar mı? Linkler süresiz mi kalıyor? Bu sorular sorulmadan çizilen tasarım, başka bir problemi çözüyor olabilir.
+
+Bir de ünlü teknolojilerin adlarını gerekçesiz saymak: "Buraya Kafka, şuraya Cassandra koyarız." Neden o, neden başkası değil? Gerekçe söylenmeyen bir ad, tasarıma bir şey katmaz.
+</Tuzak>
+
+## Bu rehber nasıl ilerliyor?
+
+Huginn dokuz aşamada ilerler. İlk üç aşama dili ve temel parçaları öğretir (Junior). Ortadaki aşamalar yapı taşlarını, mimariyi ve ilk tasarım problemlerini işler (Mid). Son iki aşama dağıtık sistemlerin doğasına, güvenilirliğe ve en zor problemlere iner (Senior).
+
+Her ders bir senaryoyla açılır, kavramı adım adım anlatır, takasları gösterir ve sonunda kendini sınaman için sorular sorar. Bütün sırayı [yol haritasında](/yol-haritasi/) görebilirsin.
+
+<KendiniSina soru="Ayşe kodunda hata bulamadı ama site yine de çöktü. Neden?">
+Çünkü sorun fonksiyonel değildi. Kod tek bir kullanıcı için doğru çalışıyordu; ama bütün sistem tek bir sunucuya dayanıyordu ve o sunucu yirmi bin kişinin yükünü kaldıramadı. Ölçeklenebilirlik ve erişilebilirlik gibi fonksiyonel olmayan gereksinimler hiç düşünülmemişti.
+</KendiniSina>
+
+<KendiniSina soru="&quot;Sipariş onayı müşteriye 200 milisaniye içinde dönmeli.&quot; Bu fonksiyonel bir gereksinim mi?">
+Hayır. Sipariş onayının dönmesi fonksiyonel bir gereksinimdir; ama "200 milisaniye içinde" kısmı sistemin bunu *nasıl* yaptığıyla, yani gecikmeyle ilgilidir. Bu yüzden fonksiyonel olmayan bir gereksinimdir.
+</KendiniSina>
+
+<KendiniSina soru="Ayşe'nin akşamında ortalama yük 28 istek/saniye idi. Tasarımı neden ortalamaya göre değil, tepe yüke göre yaparız?">
+Çünkü sistem ortalamada değil, en yoğun anda çöker. Ortalama 28 olsa da paylaşımdan hemen sonraki dakikalarda yük birkaç kat artar. Sistem o anı kaldıramıyorsa, gecenin geri kalanında ne kadar rahat olduğu bir şey değiştirmez.
+</KendiniSina>
+
+<Ozet>
+- Sistem tasarımı, parçaları, aralarındaki iletişimi ve bütünün büyürken ve bozulurken nasıl davrandığını önceden düşünmektir.
+- Fonksiyonel gereksinim sistemin **ne** yaptığını, fonksiyonel olmayan gereksinim **nasıl** yaptığını söyler. Sistem tasarımının asıl işi ikincisidir.
+- Her karar bir takastır. Beklenen tek doğru cevap değil, gerekçeli bir cevaptır.
+- Kararlar sayılarla verilir: kabaca bir hesap, tartışmayı somutlaştırır.
+- Tasarım ortalamaya göre değil, tepe yüke göre yapılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Sistem tasarımı ile kod tasarımı arasındaki fark nedir?"**
+
+"Kod tasarımı tek bir programın içini düzenler: sınıflar, fonksiyonlar, modüller. Sistem tasarımı ise o programın çalıştığı bütünü düşünür: kaç sunucu var, veri nerede duruyor, parçalar birbiriyle nasıl konuşuyor, yük artınca ya da bir parça bozulunca ne oluyor. Kod tek bir kullanıcı için doğru olabilir ama sistem yirmi bin kullanıcıda çökebilir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Bir tasarım sorusuna nasıl başlarsın?"**
+
+"Çizmeye başlamadan önce soruyu netleştiririm. Önce fonksiyonel gereksinimleri, yani sistemin ne yapacağını, sonra fonksiyonel olmayanları sorarım: kaç kullanıcı, ne kadar yük, ne kadar gecikme kabul edilebilir, veri kaybı kabul edilebilir mi. Bunlardan kabaca bir hesapla tepe yükü ve depolama ihtiyacını çıkarırım. Ancak bundan sonra üst düzey bir tasarım çizerim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir tasarımın 'iyi' olduğunu nasıl anlarsın?"**
+
+"Her şeyde en iyi olan bir tasarım yok; iyi tasarım, gereksinimlerin önem sırasına uygun takaslar yapan tasarımdır. Bu yüzden önce neyin vazgeçilmez olduğunu netleştiririm: bir ödeme sisteminde tutarlılık ve dayanıklılık, bir sosyal akışta erişilebilirlik ve düşük gecikme öne çıkar. Sonra tasarımın bu önceliklere göre nerelerden vazgeçtiğini açıkça yazarım ve bir parça bozulduğunda ne olacağını tek tek düşünürüm. Gerekçesi söylenmiş bir takas, söylenmemiş bir mükemmellikten daha değerlidir."
+</Mulakat>
+
+<Gezinti ders="sistem-tasarimi-nedir" />

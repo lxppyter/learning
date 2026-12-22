@@ -1,0 +1,160 @@
+export const metadata = {
+  title: "9.20 Makale: Dynamo",
+  description: "Amazon Dynamo makalesini okumaya hazırlık: her zaman yazılabilir bir anahtar-değer deposu, 99,9. yüzdelik dilim SLA'leri, sanal düğümlü tutarlı hash, gevşek quorum ve hinted handoff, vector clock ile sürümleme ve okumada uzlaştırma, Merkle ağaçlarıyla kopya senkronu, gossip ile üyelik; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-dynamo"
+  lead="Bu ders bir makale okuma rehberi. Dynamo, yeni bir algoritma icat etmekten çok, bilinen tekniklerin (tutarlı hash, quorum, vector clock, Merkle ağaçları, gossip) gerçek bir iş ihtiyacı için nasıl bir araya getirildiğini anlatır. Bu yüzden onu bir 'mühendislik kararları kataloğu' olarak okumak en verimlisidir."
+/>
+
+## Makale hakkında
+
+Giuseppe DeCandia ve diğerleri (Amazon), "Dynamo: Amazon's Highly Available Key-value Store", SOSP 2007. Yaklaşık 16 sayfa. Cassandra, Riak ve Voldemort gibi birçok açık kaynak sistemin doğrudan esin kaynağı oldu.
+
+Kavramları [8.5](/dagitik-sistemler/dynamo/)'te, Dynamo tarzı bir depoyu ise [9.8](/ileri-seviye/key-value-store/)'de baştan tasarladık. Bu rehber, makalenin kendisinde neyi nerede bulacağına odaklanıyor.
+
+## Hangi problemi çözüyordu
+
+Amazon'un alışveriş sepeti gibi servisleri için **yazma erişilebilirliği** her şeyden önemliydi: bir müşteri sepetine ürün ekleyemiyorsa satış kaybolur. Disk, ağ ya da bütün bir veri merkezi arızalanırken bile "sepete ekle" çalışmalıydı. Bu servislerin çoğu yalnızca birincil anahtarla erişiyordu; ilişkisel bir veritabanının sorgu gücüne ihtiyaçları yoktu ama onun erişilebilirlik sınırlarından zarar görüyorlardı.
+
+Makalenin cevabı: tutarlılığı gevşeten, her zaman yazılabilir ve uzlaşmayı okuma anına bırakan merkezsiz bir anahtar-değer deposu ([8.1](/dagitik-sistemler/cap/)).
+
+## Ana fikirler
+
+1. **Her zaman yazılabilir.** Çakışmalar yazma anında reddedilmez; sürümler birlikte saklanır ve **okuma anında** uzlaştırılır (sepet için: birleştir).
+2. **Ortalama değil, kuyruk.** SLA'ler 99,9. yüzdelik dilim üzerinden tanımlanır; tasarım kararları en yavaş isteklere göre verilir ([9.2](/ileri-seviye/sli-slo-sla/)).
+3. **Merkezsizlik ve simetri.** Her düğüm aynı rolü taşır; tek bir koordinatör yoktur.
+4. **Ayarlanabilir N, R, W.** Her uygulama kopya sayısını ve okuma ile yazma quorum'larını kendi ihtiyacına göre seçer.
+5. **Geçici ve kalıcı arızalar ayrı ele alınır.** Geçici arızalara hinted handoff, kalıcı farklılaşmalara Merkle ağaçlarıyla arka plan senkronu.
+
+<Diyagram
+  baslik="Halka, tercih listesi ve sürümler"
+  ipucu="her zaman yazılabilir"
+  kutular={[
+    { id: "ist", ad: "İstemci", tur: "istemci", x: 0, y: 1 },
+    { id: "koo", ad: "Koordinatör", alt: "tercih listesinin ilki", tur: "sunucu", x: 1.2, y: 1 },
+    { id: "b", ad: "Düğüm B", alt: "sanal düğümler", tur: "veri", x: 2.6, y: 0 },
+    { id: "c", ad: "Düğüm C", alt: "kapalı", tur: "veri", x: 2.6, y: 2 },
+    { id: "d", ad: "Düğüm D", alt: "ipucuyla geçici", tur: "veri", x: 1.2, y: 2.6 },
+  ]}
+  oklar={[
+    { den: "ist", e: "koo", etiket: "put" },
+    { den: "koo", e: "b", etiket: "kopya" },
+    { den: "koo", e: "c", kesikli: true },
+    { den: "koo", e: "d", etiket: "ipucu" },
+    { den: "d", e: "c", etiket: "geri dönünce", kesikli: true },
+  ]}
+  vurgu={["koo"]}
+  aciklama="Anahtar halkada konumlanır; tercih listesindeki ilk düğüm koordinatör olur ve yazmayı N kopyaya gönderir. Kopyalardan biri kapalıysa yazma, ipucuyla birlikte listedeki bir sonraki sağlıklı düğüme gider. Kapalı düğüm geri döndüğünde ipucunu tutan düğüm veriyi ona devreder. Yazma W cevapla tamamlanır."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** Amazon ölçeğindeki erişilebilirlik ihtiyacını ve "güvenilirlik ölçekle birlikte zorlaşır" argümanını oku.
+
+**2. Arka plan.** Mutlaka oku: sistem varsayımları (birincil anahtar erişimi, küçük nesneler, güvenilir iç ortam), 99,9. yüzdelik dilim SLA'lerinin gerekçesi ve şekildeki servis mimarisi. Tasarım ilkeleri (artımlı ölçeklenebilirlik, simetri, merkezsizlik, heterojenlik) sonraki bölümlerin anahtarıdır. "Çakışmayı ne zaman ve kim çözer?" sorusunun iki cevabı burada.
+
+**3. İlgili çalışmalar.** Eşler arası sistemler ve dağıtık dosya sistemleri; Dynamo'nun neden "sıfır atlamalı DHT" olduğunu not et.
+
+**4. Sistem mimarisi.** Makalenin kalbi. Teknik ve çözdüğü problem eşleştirme tablosuyla başla; sonra her alt bölümü o tablodaki bir satır olarak oku:
+
+- Arayüz: `get` ve `put`, ve **bağlam** (context) nesnesi.
+- Bölümleme: tutarlı hash ve sanal düğümlerin üç faydası ([4.6](/veri-katmani/consistent-hashing/)).
+- Kopyalama ve tercih listesi.
+- Sürümleme: vector clock şeklindeki örneği (D1'den D5'e) kâğıt üzerinde izle. Bu, makalenin en öğretici şeklidir.
+- `get` ve `put` yürütmesi: R ve W, ve R + W > N.
+- Geçici arızalar: gevşek quorum ve hinted handoff.
+- Kalıcı arızalar: Merkle ağaçları.
+- Üyelik ve arıza tespiti: gossip ve tohum düğümler ([8.4](/dagitik-sistemler/hata-tespiti/)).
+
+**5. Uygulama.** Takılabilir depolama motorları ve durum makinesi olarak koordinasyon; hızlıca geçilebilir.
+
+**6. Deneyimler ve dersler.** En az 4. bölüm kadar değerli. Özellikle:
+
+- Performans ve dayanıklılık dengesi: yazmaları bellekte tamponlamak.
+- Yük dağılımı için **üç bölümleme stratejisi** ve neden üçüncüsüne geçildiği.
+- Farklılaşan sürümlerin gerçekte ne kadar nadir olduğu.
+- İstemci tarafı ile sunucu tarafı koordinasyon.
+
+**7. Sonuç.**
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| always writeable | Arızalarda bile yazmaları reddetmeyen |
+| consistent hashing / ring | Anahtarları ve düğümleri aynı halkaya yerleştiren bölümleme |
+| virtual node | Fiziksel bir düğümün halkadaki birçok konumundan biri |
+| preference list | Bir anahtarı saklamakla sorumlu düğümlerin sıralı listesi |
+| coordinator | Bir isteği yürüten, tercih listesindeki düğüm |
+| N, R, W | Kopya sayısı, okuma için gereken cevap, yazma için gereken cevap |
+| sloppy quorum | İlk N sağlıklı düğümle kurulan gevşek çoğunluk |
+| hinted handoff | Asıl sahibine geri verilmek üzere ipucuyla geçici saklama |
+| vector clock | Sürümlerin nedensel ilişkisini izleyen (düğüm, sayaç) listesi |
+| reconciliation | Birbirinden bağımsız sürümleri uzlaştırma (sepet için birleştirme) |
+| anti-entropy / Merkle tree | Kopyaları arka planda eşitleme / farkı hızla bulan hash ağacı |
+| gossip | Düğümlerin üyelik bilgisini rastgele eşlerle yayması |
+| seed node | Herkesin bildiği, üyeliğin bölünmesini önleyen düğüm |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Tutarlı hash ve sanal düğümler | Cassandra, Riak ve birçok cache kümesinde standart |
+| Ayarlanabilir quorum | Cassandra'nın istek başına tutarlılık seviyeleri |
+| Vector clock ve istemci tarafı uzlaştırma | Çoğu sistem "son yazan kazanır"a ya da CRDT'lere geçti; vector clock'lar pratikte zor bulundu |
+| Merkle ağaçlarıyla onarım | Hâlâ yaygın (onarım işleri) |
+| Gossip ile üyelik | Birçok sistemde, ama koordinasyon servisleriyle birlikte |
+| Sistemin adı | Amazon'un DynamoDB servisi adını alır ama mimarisi farklıdır: tek liderli bölümler ve güçlü tutarlılık seçeneği |
+
+<Tuzak>
+**Dynamo makalesini DynamoDB'nin tasarımı sanmak.** Bulut servisi adı paylaşır ama mimarisi farklıdır; makale 2007'deki iç sistemi anlatır.
+
+**R + W > N'nin güçlü tutarlılık garantisi verdiğini düşünmek.** Gevşek quorum ve hinted handoff yüzünden okunan ve yazılan kümeler gerçekte kesişmeyebilir; makale bunu açıkça kabul eder.
+
+**Vector clock örneğini atlamak.** Uzlaştırmanın neden istemciye bırakıldığını ve sepetten silinen ürünlerin neden geri gelebildiğini bu örnek açıklar.
+
+**6. bölümü önemsiz sanmak.** Bölümleme stratejilerinin evrimi ve sürüm farklılaşması istatistikleri, teorinin pratikte nasıl düzeltildiğini gösterir.
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: Dynamo çakışmaları neden yazarken değil okurken çözer?">
+Yazarken çözmek, çakışma olduğunda yazmayı reddetmek ya da bir kopyanın onayını beklemek demektir; bu da ağ bölünmelerinde ve düğüm arızalarında yazmaların başarısız olmasına yol açar. Amazon'un sepet gibi servisleri için yazmanın reddedilmesi kabul edilemezdi. Dynamo bu yüzden bütün yazmaları kabul eder, birbirinden bağımsız sürümleri vector clock'larla birlikte saklar ve okuma anında hepsini istemciye verir. İstemci uygulamaya özgü bir kuralla, sepet için birleştirerek, uzlaştırır ve sonucu yeni bir sürüm olarak yazar.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: sanal düğümler hangi üç problemi çözer?">
+Birincisi, bir düğüm kapandığında onun yükü halkada tek bir komşuya değil, birçok düğüme dağılır. İkincisi, yeni bir düğüm eklendiğinde mevcut düğümlerin hepsinden biraz yük alır, böylece yük dengeli kalır. Üçüncüsü, güçlü makinelere daha çok sanal düğüm verilerek heterojen donanım desteklenir. Makalenin deneyimler bölümü, sanal düğüm yerleşiminin zamanla nasıl daha da düzenli bir bölümleme stratejisine evrildiğini anlatır.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: hinted handoff ile Merkle ağaçları neden birlikte gerekir?">
+Hinted handoff geçici arızalar içindir: kapalı düğümün yazmaları ipucuyla başka bir düğümde tutulur ve düğüm geri dönünce devredilir. Ama ipucunu tutan düğüm de devretmeden önce kalıcı olarak kaybolabilir ya da arıza uzun sürebilir; o zaman kopyalar kalıcı olarak farklılaşır. Merkle ağaçları bu kalıcı farkları bulmak için arka planda çalışır: iki kopya ağaçlarının köklerini karşılaştırır ve yalnızca farklı dalları inerek eksik anahtarları az veri aktarımıyla bulur. Biri hızlı ve geçici, diğeri yavaş ama kapsamlı bir onarımdır.
+</KendiniSina>
+
+<Ozet>
+- 2007, Amazon: sepet gibi servisler için **her zaman yazılabilir** bir anahtar-değer deposu.
+- **99,9. yüzdelik dilim** SLA'leri ve merkezsiz, simetrik düğümler.
+- **Tutarlı hash + sanal düğümler**, **tercih listesi**, ayarlanabilir **N, R, W**.
+- Geçici arızalara **gevşek quorum ve hinted handoff**, kalıcı farklara **Merkle ağaçları**, üyeliğe **gossip**.
+- **Vector clock** ile sürümleme ve okumada **uzlaştırma**.
+- En değerli bölümler: 4 (mimari) ve 6 (deneyimler); DynamoDB ile karıştırma.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Dynamo neden tutarlılık yerine erişilebilirliği seçti?"**
+
+"Amazon'un alışveriş sepeti gibi servislerinde bir müşterinin sepete ürün ekleyememesi doğrudan satış kaybıdır. Dynamo bu yüzden arızalarda ve ağ bölünmelerinde bile yazmaları kabul eder. Bunun bedeli, aynı anahtarın farklı kopyalarında farklı sürümlerin oluşabilmesidir; bu sürümler daha sonra okuma anında uzlaştırılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Dynamo'da N, R ve W nedir ve nasıl seçilir?"**
+
+"N bir anahtarın kaç düğümde kopyalandığı, R bir okumanın başarılı sayılması için kaç kopyadan cevap gerektiği, W ise bir yazmanın başarılı sayılması için kaç kopyanın onay vermesi gerektiğidir. Tipik ayar N=3, R=2, W=2'dir; R + W > N olduğu için okuma ve yazma kümeleri normalde kesişir. Yazma erişilebilirliği çok önemliyse W=1 seçilebilir, okuma hızı önemliyse R=1. Ancak gevşek quorum yüzünden arızalarda bu kesişim garanti değildir; Dynamo bunu uzlaştırma ve arka plan onarımıyla telafi eder."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Dynamo'nun hangi kararları zamanla terk edildi ve neden?"**
+
+"En belirgini vector clock'lar ve istemci tarafı uzlaştırmadır: her uygulamanın birleştirme mantığı yazması zor ve hataya açıktı, sepetten silinen ürünlerin geri gelmesi gibi kullanıcıya görünen sorunlar doğurdu. Birçok sistem son yazan kazanır kuralına, daha sonra da CRDT'lere geçti. Tamamen merkezsiz üyelik de operasyonel olarak zorlayıcı bulundu; yeni sistemler üyelik ve bölüm sahipliğini çoğunlukla bir koordinasyon servisiyle yönetiyor. Amazon'un kendi bulut servisi de bölüm başına tek liderli kopyalamaya ve güçlü tutarlılık seçeneğine yöneldi; çünkü çoğu müşteri için anlaşılır tutarlılık, son birkaç yüzdelik erişilebilirlik kazancından daha değerliydi. Kalıcı olanlar ise tutarlı hash, sanal düğümler, ayarlanabilir quorum'lar ve Merkle ağaçlarıyla onarımdır."
+</Mulakat>
+
+<Gezinti ders="makale-dynamo" />

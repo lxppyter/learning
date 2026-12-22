@@ -1,0 +1,165 @@
+export const metadata = {
+  title: "3.1 Dikey ve yatay ölçekleme",
+  description: "Yük arttığında bir sistemi büyütmenin iki yolu: makineyi büyütmek ya da makine eklemek. Her birinin sınırı, maliyeti ve yatay ölçeklemenin ön koşulu olan durumsuz sunucular.",
+};
+
+<Baslik
+  ders="dikey-ve-yatay-olcekleme"
+  lead="Bir sunucu yetmemeye başladığında iki seçenek vardır: daha güçlü bir sunucu almak ya da yanına bir sunucu daha koymak. İlki kolaydır ama bir yerde biter; ikincisi sınırsız gibi görünür ama sistemin baştan buna göre yazılmasını ister."
+/>
+
+<Senaryo>
+Fincan'ın ilk yılında her şey tek bir sunucudaydı: uygulama, veritabanı, yüklenen fotoğraflar. Aylık kirası 40 dolardı ve fazlasıyla yetiyordu.
+
+Sonra Fincan bir televizyon programında anlatıldı. Program biter bitmez kullanıcılar uygulamaya akın etti. Sunucunun işlemcisi %100'e dayandı, sayfalar 10 saniyede açılmaya başladı, sonra hiç açılmadı.
+
+Ekip gece yarısı toplandı. Biri "Daha büyük bir makine alalım" dedi, öteki "Hayır, beş tane küçük makine alalım." İkisi de haklıydı; ama hangisinin ne zaman haklı olduğunu bilmiyorlardı.
+</Senaryo>
+
+## İlk adım: işleri ayırmak
+
+Büyütmeden önce yapılacak en ucuz şey, tek makinede birbirine engel olan işleri **ayırmaktır**. Fincan'ın sunucusunda uygulama ile veritabanı aynı belleği ve aynı işlemciyi paylaşıyordu. Kampanya akşamı uygulama işlemciyi doldurunca veritabanı da yavaşladı, yavaşlayan veritabanı da uygulamayı daha çok bekletti.
+
+Veritabanını ayrı bir makineye taşımak üç şey kazandırır: ikisi birbirinin kaynağını yemez, her biri kendi ihtiyacına göre seçilir (veritabanına çok bellek ve hızlı disk, uygulamaya çok işlemci) ve ikisi ayrı ayrı büyütülebilir. Bundan sonraki her adım bu ayrımın üzerine kurulur.
+
+## Dikey ölçekleme: makineyi büyütmek
+
+**Dikey ölçekleme** (vertical scaling, scale up), aynı makineye daha çok işlemci, bellek ya da daha hızlı disk vermektir. Bulutta bu çoğu zaman bir menüden daha büyük bir makine tipi seçmek kadar kolaydır.
+
+Güçlü yanları:
+
+- **Kodda hiçbir şey değişmez.** Uygulama tek makinede nasıl çalışıyorsa yine öyle çalışır.
+- **Basittir.** Yönetilecek tek makine, bakılacak tek kayıt dosyası var.
+- **Veritabanları için çoğu zaman ilk tercihtir**, çünkü bir veritabanını birden çok makineye bölmek ([4.5](/veri-katmani/partitioning-ve-sharding/)) çok daha zordur.
+
+Ama üç sınırı var:
+
+1. **Bir tavanı vardır.** Satın alınabilecek en büyük makineden daha büyüğü yoktur.
+2. **Fiyat doğrusal artmaz.** Büyük makinelerde iki katı güç çoğu zaman iki katından fazla para demektir.
+3. **Hâlâ tek bir makinedir.** O makine çökerse her şey çöker ([1.6](/temeller/erisilebilirlik-ve-spof/)). Üstelik büyütmek için genellikle makineyi kapatıp açmak gerekir; yani büyütme işleminin kendisi bir kesintidir.
+
+## Yatay ölçekleme: makine eklemek
+
+**Yatay ölçekleme** (horizontal scaling, scale out), aynı işi yapan **birden çok makine** çalıştırmak ve gelen istekleri aralarında paylaştırmaktır.
+
+- **Tavanı çok yüksektir.** Yük ikiye katlanınca makine sayısı da ikiye katlanır.
+- **Bir makinenin çökmesi felaket değildir.** Beş makineden biri giderse kalan dördü işi sürdürür.
+- **Küçük makineler ucuzdur** ve yük azalınca kapatılabilir.
+
+Bedeli ise sistemin buna hazır olmasıdır. Önce istekleri makinelere dağıtacak bir parça gerekir: **load balancer** ([3.2](/buyume/load-balancer/)). Sonra daha önemli bir şart gelir.
+
+### Ön koşul: durumsuz sunucular
+
+Fincan'ın uygulaması, giriş yapan kullanıcının oturum bilgisini **sunucunun kendi belleğinde** tutuyordu. Tek sunucu varken sorun yoktu. Beş sunucuya geçtiklerinde ise tuhaf bir şey oldu: kullanıcılar giriş yapıyor, bir sonraki sayfada yeniden giriş ekranıyla karşılaşıyordu.
+
+Çünkü giriş isteği 1 numaralı sunucuya gitmişti ve oturum onun belleğindeydi. Sonraki istek 3 numaralı sunucuya düştü; o, bu kullanıcıyı hiç tanımıyordu.
+
+Çözüm, sunucuları **durumsuz** (stateless) yapmaktır: hiçbir sunucu, bir sonraki isteğe lazım olacak bir bilgiyi yalnızca kendi belleğinde tutmaz. Oturum gibi bilgiler ya herkesin ulaşabildiği ortak bir yere (çoğunlukla Redis gibi hızlı bir depoya) yazılır ya da imzalı bir jeton olarak istemcinin kendisinde taşınır. Böylece her istek **herhangi bir** sunucuya gidebilir; sunucular birbirinin yerine geçebilen, sıradan parçalar haline gelir.
+
+<Diyagram
+  baslik="Durumsuz uygulama sunucuları"
+  ipucu="her istek her sunucuya gidebilir"
+  kutular={[
+    { id: "kullanici", ad: "Kullanıcılar", tur: "istemci", x: 0, y: 1 },
+    { id: "lb", ad: "Load balancer", tur: "sunucu", x: 1, y: 1 },
+    { id: "s1", ad: "Uygulama 1", tur: "sunucu", x: 2, y: 0 },
+    { id: "s2", ad: "Uygulama 2", tur: "sunucu", x: 2, y: 1 },
+    { id: "s3", ad: "Uygulama 3", tur: "sunucu", x: 2, y: 2 },
+    { id: "oturum", ad: "Oturum deposu", alt: "Redis", tur: "cache", x: 3, y: 0.5 },
+    { id: "db", ad: "Veritabanı", tur: "veri", x: 3, y: 1.5 },
+  ]}
+  oklar={[
+    { den: "kullanici", e: "lb" },
+    { den: "lb", e: "s1" },
+    { den: "lb", e: "s2" },
+    { den: "lb", e: "s3" },
+    { den: "s1", e: "oturum" },
+    { den: "s2", e: "oturum" },
+    { den: "s3", e: "oturum" },
+    { den: "s1", e: "db" },
+    { den: "s2", e: "db" },
+    { den: "s3", e: "db" },
+  ]}
+  aciklama="Uygulama sunucuları kendi belleklerinde kullanıcıya ait bir şey tutmaz. Oturumlar ortak bir depoda, kalıcı veri veritabanındadır. Bu yüzden load balancer bir isteği hangi sunucuya gönderirse göndersin sonuç aynıdır."
+/>
+
+<Zihin title="barista ve tarif defteri">
+Dikey ölçekleme, dükkândaki tek baristaya daha büyük, daha hızlı bir kahve makinesi almaktır. Bir noktaya kadar işe yarar; ama makinenin en büyüğü de bir saatte belli sayıda fincan çıkarır, barista hastalanınca da dükkân kapanır.
+
+Yatay ölçekleme, tezgâha üç barista daha koymaktır. Kasada bir görevli sırayı boşta olan baristaya yönlendirir.
+
+Ama bir şart var: siparişi kim alırsa alsın, kahveyi herkes aynı tariften yapmalı ve "bu müşteri şekersiz istiyor" bilgisi tek bir baristanın aklında değil, herkesin göreceği sipariş fişinde yazmalı. Durumsuz sunucu, aklında bir şey tutmayan, her şeyi fişten okuyan baristadır.
+</Zihin>
+
+## Kaç makine?
+
+<Hesap title="Televizyon akşamı için kaç sunucu?">
+1. Bir uygulama sunucusu, yük testinde saniyede **2.000** isteğe kadar sorunsuz cevap veriyor.
+2. Beklenen en yoğun an: saniyede **9.000** istek. Yalnızca bölersek 9.000 / 2.000 = 4,5, yani **5** sunucu.
+3. Ama hiçbir sunucuyu %100'de çalıştırmak istemeyiz; ani sıçramalara pay bırakmak için hedef **%70**: 9.000 / (2.000 × 0,7) ≈ 6,4, yani **7** sunucu.
+4. Biri çökerse kalanların yine yetmesi gerekir (**N+1**): **8** sunucu.
+5. Aynı işi dikey yapmak, tek bir sunucunun dört katı güçte olmasını gerektirirdi; ve o tek sunucu çökünce sıfır kapasite kalırdı.
+</Hesap>
+
+Bulutta bu sayı sabit olmak zorunda değildir. **Otomatik ölçekleme** (autoscaling), işlemci kullanımı ya da istek sayısı bir eşiği geçince yeni makineler açar, yük düşünce kapatır. Bunun çalışması için de sunucuların durumsuz olması ve yeni bir makinenin birkaç dakikada hazır olabilmesi gerekir.
+
+<Takas title="Dikey mi, yatay mı?">
+| | Dikey ölçekleme | Yatay ölçekleme |
+|---|---|---|
+| Nasıl? | Daha büyük makine | Daha çok makine |
+| Kodda değişiklik | Yok | Sunucular durumsuz olmalı |
+| Tavan | En büyük makine | Pratikte çok yüksek |
+| Bir makine çökerse | Her şey durur | Kapasite biraz azalır |
+| Maliyet | Büyüdükçe orantısız pahalı | Küçük makinelerle doğrusala yakın |
+| Karmaşıklık | Az | Load balancer, ortak durum, dağıtık hata ayıklama |
+| İyi olduğu yer | Veritabanı, başlangıç aşaması | Web ve uygulama katmanı |
+</Takas>
+
+Gerçek sistemlerde ikisi birlikte kullanılır. Uygulama katmanı yatay büyür, çünkü durumsuz yapılması kolaydır. Veritabanı uzun süre dikey büyür, çünkü durumun ta kendisidir; sınırına gelince de okuma kopyaları ([4.3](/veri-katmani/replikasyon/)) ve bölme gibi yöntemlere geçilir.
+
+<Tuzak>
+**Uygulamayı çoğaltıp veritabanını unutmak.** Fincan uygulama sunucularını 2'den 10'a çıkardı ve sistem daha da yavaşladı. Çünkü her sunucu veritabanına 20 bağlantı açıyordu: 40 bağlantı 200 oldu, veritabanı bağlantıları yönetmekten iş yapamaz hale geldi. Bir katmanı büyütmek, darboğazı bir sonraki katmana taşır.
+
+**Ölçmeden büyütmek.** Yavaşlığın sebebi indekssiz bir sorguysa ([1.2](/temeller/performans-ve-olcek/)), on makine yalnızca aynı yavaş sorguyu on yerden çalıştırır. Önce darboğaz bulunur, sonra büyütülür.
+</Tuzak>
+
+<KendiniSina soru="Bir uygulama sunucusu, kullanıcının sepetini kendi belleğinde tutuyor. Sunucu sayısını üçe çıkardın. Ne olur, nasıl düzeltirsin?">
+Kullanıcının istekleri farklı sunuculara gittikçe sepeti bir görünüp bir kaybolur; sepeti tutmayan sunucu onu boş sanır. Sepet ortak bir depoya, örneğin Redis'e ya da veritabanına taşınmalı. Böylece her sunucu aynı sepeti görür ve sunucular durumsuz olur.
+</KendiniSina>
+
+<KendiniSina soru="Veritabanı sunucusu her gece %90 işlemciyle çalışıyor. Ekip 'hemen yatay ölçekleyelim' diyor. Ne sorarsın?">
+Önce yükün ne olduğunu sorarım: okumalar mı, yazmalar mı, birkaç pahalı sorgu mu? Birkaç indekssiz sorgu varsa onları düzeltmek yeter. Okumalar ağır basıyorsa okuma kopyaları eklemek, veritabanını bölmekten çok daha kolaydır. Hâlâ yetmiyorsa bir süre daha büyük bir makine almak da makul bir adımdır. Veritabanını gerçekten bölmek en son, en pahalı seçenektir.
+</KendiniSina>
+
+<KendiniSina soru="Saniyede 12.000 istek bekleniyor. Bir sunucu 3.000 istek taşıyor. %70 kullanım hedefi ve N+1 kuralıyla kaç sunucu gerekir?">
+12.000 / (3.000 × 0,7) ≈ 5,7, yani 6 sunucu. Biri çöktüğünde kalanların yetmesi için bir tane daha: **7** sunucu.
+</KendiniSina>
+
+<Ozet>
+- Büyütmeden önce birbirine engel olan işleri, özellikle uygulama ile veritabanını, ayrı makinelere ayır.
+- **Dikey ölçekleme** makineyi büyütür: basittir, kod değişmez; ama tavanı vardır, pahalılaşır ve tek makine olarak kalır.
+- **Yatay ölçekleme** makine ekler: tavanı yüksektir, bir makinenin çökmesini tolere eder; ama load balancer ve **durumsuz** sunucular ister.
+- Durumsuzluk: bir sonraki isteğe lazım olan hiçbir bilgi tek bir sunucunun belleğinde kalmaz; ortak depoya ya da istemcideki imzalı jetona taşınır.
+- Kapasite hesabı: yük / (sunucu kapasitesi × hedef kullanım), üstüne **N+1**.
+- Bir katmanı büyütmek darboğazı bir sonrakine taşır; önce ölç, sonra büyüt.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Dikey ve yatay ölçekleme arasındaki fark nedir?"**
+
+"Dikey ölçekleme mevcut makineye daha çok işlemci ve bellek vermektir; basittir ama bir sınırı vardır ve makine tek hata noktası olarak kalır. Yatay ölçekleme aynı işi yapan daha çok makine eklemektir; daha yükseğe çıkar ve bir makinenin çökmesine dayanır, ama önde bir load balancer ister ve sunucuların durumsuz olmasını gerektirir."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Mevcut bir uygulamayı yatay ölçeklenebilir hale getirmek için neleri değiştirirsin?"**
+
+"Sunucuların kendi belleğinde ya da diskinde tuttuğu her şeyi bulurum: oturumlar, yüklenen dosyalar, bellek içi cache'ler, zamanlanmış işler. Oturumları ortak bir depoya ya da imzalı jetonlara, dosyaları nesne depolamaya taşırım. Zamanlanmış işlerin her sunucuda ayrı ayrı çalışmaması için onları tek bir yerden yönetirim. Sonra önüne sağlık kontrolü yapan bir load balancer koyar, veritabanı bağlantı sayısının sunucu sayısıyla birlikte patlamaması için bağlantı havuzunu ayarlarım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Ne zaman yatay ölçeklemek yerine daha büyük bir makine almayı önerirsin?"**
+
+"Durumlu ve bölünmesi pahalı parçalarda: özellikle veritabanında. Bugün bir makine işi yapıyorsa ve büyüme bir iki yıl daha bir sonraki makine boyutuna sığıyorsa, sharding'in getireceği karmaşıklığa girmek erken optimizasyondur. Büyük makinenin riski tek hata noktası olmasıdır; onu bir yedek kopya ve otomatik geçişle kapatırım. Karar verirken büyüme hızını, bir sonraki boyutun maliyetini ve ekibin dağıtık bir veri katmanını işletme kapasitesini birlikte tartarım."
+</Mulakat>
+
+<Gezinti ders="dikey-ve-yatay-olcekleme" />

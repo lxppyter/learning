@@ -1,0 +1,162 @@
+export const metadata = {
+  title: "5.5 Batch ve stream işleme",
+  description: "Büyük veriyi toplu olarak belli aralıklarla işlemek (batch) ile gelen olayları sürekli ve hemen işlemek (stream): ne zaman hangisi, zaman pencereleri, olayın zamanı ile işlenme zamanı, geç gelen olaylar ve ikisini birleştiren mimariler.",
+};
+
+<Baslik
+  ders="batch-ve-stream"
+  lead="Veriyi işlemenin iki temel yolu var: biriktirip belli aralıklarla toplu işlemek ya da geldiği anda işlemek. Biri büyük hacmi verimli ve kolayca tekrarlanabilir biçimde işler, öteki sonucu saniyeler içinde verir. Bu ders ikisini, aralarındaki takası ve akış işlemenin en zor kısmını, zamanı anlatıyor."
+/>
+
+<Senaryo>
+Fincan her gece saat 1'de bir rapor işi çalıştırıyordu: bütün siparişleri okuyup her kahveci için günlük satış özetini hesaplıyordu. İlk yıl iş 20 dakika sürdü. Üçüncü yıl **9 saat** sürmeye başladı ve kahveciler sabah dükkânı açtıklarında dünün raporu hâlâ hazır değildi.
+
+Aynı dönemde iki yeni istek geldi. Kahveciler "son bir saatte ne sattım?" diye **canlı** bir ekran istiyordu. Ödeme ekibi de çalıntı kartla yapılan siparişleri **saniyeler içinde** fark etmek istiyordu; gece raporu ertesi sabah "dün 40 sahte sipariş vardı" diyordu.
+</Senaryo>
+
+## Batch: biriktir ve toplu işle
+
+**Batch** (toplu) işlemede belirli bir veri kümesi, örneğin "dünün bütün siparişleri", baştan sona okunur, işlenir ve bir sonuç üretilir. Verinin bir başı ve sonu vardır.
+
+- **Verimlidir.** Büyük veri sırayla okunur ([4.2](/veri-katmani/indeks-btree-lsm/)); iş birçok makineye bölünüp paralel yapılır. MapReduce ve onun ardılı Spark bu modelin örnekleridir ([8.13](/dagitik-sistemler/mapreduce-ve-gfs/)).
+- **Tekrarlanabilir.** Girdi değişmediği için iş hatalıysa düzeltilip yeniden çalıştırılır ve aynı sonucu verir. Hata yapmak ucuzdur.
+- **Gecikmelidir.** Sonuç ancak iş bittiğinde vardır: saatler sonra.
+
+<Hesap title="Gece raporu neden 9 saat sürüyor?">
+1. Üç yıllık sipariş geçmişi **3 TB**. Rapor işi her gece bütün tabloyu okuyordu, çünkü kod öyle yazılmıştı.
+2. Tek bir makine diskten saniyede yaklaşık **100 MB** okuyup işleyebiliyor: 3.000.000 MB / 100 MB/s = 30.000 saniye ≈ **8,3 saat**.
+3. **Birinci düzeltme:** yalnızca dünün verisini oku. Günde yaklaşık **4 GB** sipariş: 40 saniye. Önceki günlerin sonuçları zaten hesaplanmış.
+4. **İkinci düzeltme:** tam geçmişin gerçekten gerektiği işlerde (örneğin yıllık özetler) işi **30** makineye böl: 3 TB / (30 × 100 MB/s) ≈ **17 dakika**.
+5. Batch işlerinin çoğu yavaşlığı, gereğinden fazla veri okumaktan gelir. Önce okunan veriyi azalt, sonra paralelleştir.
+</Hesap>
+
+## Stream: geldiği anda işle
+
+**Stream** (akış) işlemede veri bir olay akışıdır ve **sonu yoktur**: siparişler, tıklamalar, kart işlemleri durmadan gelir ([5.2](/asenkron-ve-mimari/pub-sub/)). Akış işleyici her olayı geldiği anda işler ve sonucu sürekli günceller. Apache Flink, Kafka Streams ve Spark'ın akış modu bu iş için kullanılır.
+
+- **Düşük gecikme:** sonuç saniyeler, hatta milisaniyeler içindedir.
+- **Durum tutar:** "bu kartla son 10 dakikada kaç sipariş verildi?" sorusu için akış işleyici her kartın son 10 dakikasını bellekte tutar. Bu durum düzenli olarak kalıcı bir yere kaydedilir (checkpoint) ki işleyici çökünce kaldığı yerden devam edebilsin.
+- **Daha zordur:** düzeltmek, yeniden çalıştırmak ve doğrulamak batch'e göre karmaşıktır; olaylar geç, sırasız ya da iki kez gelebilir ([5.3](/asenkron-ve-mimari/teslim-garantileri/)).
+
+<Diyagram
+  baslik="Aynı olaylar, iki yol"
+  ipucu="hemen ve sonra"
+  kutular={[
+    { id: "akis", ad: "Sipariş olayları", tur: "kuyruk", x: 0, y: 0.5 },
+    { id: "stream", ad: "Akış işleyici", alt: "saniyeler", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "panel", ad: "Canlı ekran, sahtecilik", tur: "istemci", x: 3, y: 0 },
+    { id: "gol", ad: "Ham veri deposu", alt: "nesne depolama", tur: "veri", x: 1.5, y: 1 },
+    { id: "batch", ad: "Gece işi", alt: "saatler", tur: "sunucu", x: 3, y: 1 },
+  ]}
+  oklar={[
+    { den: "akis", e: "stream" },
+    { den: "stream", e: "panel" },
+    { den: "akis", e: "gol", etiket: "arşivle" },
+    { den: "gol", e: "batch" },
+  ]}
+  aciklama="Sipariş olayları hem bir akış işleyiciye hem kalıcı bir ham veri deposuna gider. Akış işleyici canlı ekranı ve sahtecilik kontrolünü saniyeler içinde besler; gece işi aynı ham veriden kesin ve eksiksiz raporları üretir."
+/>
+
+## Zaman pencereleri
+
+Sonsuz bir akışta "toplam satış" anlamsızdır; her zaman bir **zaman aralığı** için sorulur. Akış işlemede bu aralıklara **pencere** denir:
+
+- **Sabit pencereler** (tumbling): üst üste binmeyen eşit dilimler. "Her saatin satışı": 10:00-11:00, 11:00-12:00.
+- **Kayan pencereler** (sliding): belli aralıklarla ilerleyen, üst üste binen dilimler. "Son 60 dakikanın satışı, her dakika güncellenir." Kahvecilerin canlı ekranı buydu.
+- **Oturum pencereleri** (session): bir kullanıcının hareketleri arasında belli bir süre boşluk olunca kapanan, uzunluğu değişken pencereler. "Bir kullanıcının uygulamadaki bir ziyareti."
+
+## Zamanın iki anlamı
+
+Akış işlemenin en zor kısmı şudur: bir olayın **olduğu** zaman ile **işlendiği** zaman aynı değildir.
+
+- **Olay zamanı** (event time): siparişin gerçekten verildiği an. Olayın içinde yazar.
+- **İşlenme zamanı** (processing time): olayın akış işleyiciye ulaştığı an.
+
+Bir kullanıcı metroda, internet yokken sipariş verir; telefon 10:58'de siparişi kaydeder ama ağa 11:04'te bağlanınca gönderir. İşlenme zamanına göre bakan bir sistem bu siparişi 11:00-12:00 dilimine yazar; oysa sipariş 10:00-11:00'e aittir.
+
+Doğrusu, pencereleri **olay zamanına** göre kurmaktır. Ama o zaman şu soru çıkar: 10:00-11:00 penceresi ne zaman kapanır? 11:00'de kapatırsan geç gelenleri kaçırırsın; sonsuza kadar beklersen hiç sonuç veremezsin.
+
+Akış sistemleri bunu bir **filigran** (watermark) ile çözer: "olay zamanı 10:58'den eski olayların hepsinin geldiğini varsayıyorum" diyen, akışla birlikte ilerleyen bir tahmin. Filigran 11:00'ı geçince pencere kapanır ve sonucu yayınlanır. Bundan sonra gelen çok geç olaylar ya yok sayılır, ya ayrı bir yere yazılır, ya da pencerenin sonucu bir düzeltmeyle güncellenir. Ne kadar bekleneceği bir takastır: uzun bekleme doğruluğu artırır, sonucu geciktirir. Filigranın, faturaya giden sayılarda geç gelen olaylarla birlikte nasıl kullanıldığını [9.15](/ileri-seviye/reklam-tiklama/)'te görüyoruz.
+
+<Hesap title="Canlı ekranın durumu ne kadar yer tutar?">
+1. **50.000** kahveci, her biri için son 60 dakikanın satışı, dakikalık dilimlerle tutuluyor: kahveci başına 60 sayaç.
+2. Her sayaç **16 bayt** (tutar ve adet): 50.000 × 60 × 16 = **48 MB**.
+3. Bu durum tek bir akış işleyicinin belleğine rahatça sığar; birkaç işleyiciye kahveci numarasına göre bölünürse her birine birkaç megabayt düşer.
+4. Sahtecilik kontrolü için **10 milyon** kartın son 10 dakikası tutulsa bile, çoğu kart bu sürede hiç kullanılmadığından yalnızca aktif kartlar için durum tutulur; yine yüzlerce megabaytı geçmez.
+5. Durum her birkaç saniyede bir kalıcı depoya kaydedilir. İşleyici çökerse son kayıttan devam eder ve aradaki olayları akıştan yeniden okur.
+</Hesap>
+
+## İkisi birlikte
+
+Gerçek sistemler çoğu zaman ikisini birlikte kullanır:
+
+- **Lambda mimarisi:** aynı veri hem bir akış katmanından (hızlı ama yaklaşık sonuç) hem bir batch katmanından (yavaş ama kesin sonuç) geçer; batch sonucu geldiğinde akışınkinin yerine geçer. Bedeli, aynı hesabı iki farklı kodla iki kez yazmak ve ikisini tutarlı tutmaktır.
+- **Kappa mimarisi:** yalnızca akış katmanı vardır. Geçmişi yeniden işlemek gerektiğinde, olaylar uzun süre saklanan bir akıştan ([5.2](/asenkron-ve-mimari/pub-sub/)) baştan okunarak aynı kodla yeniden hesaplanır. Tek bir kod vardır; ama akışın uzun saklanması ve büyük yeniden işlemelerin akış sistemiyle yapılması gerekir.
+
+Fincan ham olayları nesne depolamada arşivledi ([4.10](/veri-katmani/nesne-depolama/)). Canlı ekran ve sahtecilik kontrolü akış işleyiciye, kahvecilerin resmi aylık raporları ve muhasebe ise yalnızca dünün verisini okuyan gece işine kaldı.
+
+<Takas title="Batch mi, stream mi?">
+| | Batch | Stream |
+|---|---|---|
+| Veri | Sınırlı bir küme: dünün siparişleri | Sonsuz bir akış |
+| Gecikme | Dakikalar, saatler | Milisaniyeler, saniyeler |
+| Verimlilik | Çok yüksek: büyük sıralı okumalar | Olay başına iş, sürekli çalışan kaynaklar |
+| Yeniden çalıştırma | Kolay: aynı girdi, aynı sonuç | Zor: durum, filigranlar, akışın saklama süresi |
+| Zaman sorunu | Yok: veri kesin olarak gelmiş | Olay zamanı ile işlenme zamanı, geç olaylar |
+| Uygun yer | Raporlar, faturalama, model eğitimi, toplu dönüşümler | Canlı panolar, sahtecilik, uyarılar, anlık öneriler |
+</Takas>
+
+<Zihin title="çamaşır ve kasa">
+Batch, çamaşırları hafta boyunca biriktirip pazar günü makineyi tam doldurarak yıkamaktır. Su ve enerji açısından çok verimlidir; ama pazartesi giymek istediğin gömlek pazara kadar kirli kalır.
+
+Stream, kasiyerin her satışta ekrandaki günlük toplamı güncellemesidir. Toplam her an bellidir. Ama bir müşteri dün aldığı ürünü bugün iade ederse, kasiyer bunu hangi güne yazacağına karar vermek zorundadır: iadenin yapıldığı güne mi, satışın yapıldığı güne mi? Olay zamanı ile işlenme zamanı ayrımı budur. Günün sonunda kasadan alınan Z raporu ise yine bir batch'tir: gün kapanmış, rakamlar kesinleşmiştir.
+</Zihin>
+
+<Tuzak>
+**İşlenme zamanıyla pencere kurmak.** Bir ağ kesintisinden sonra biriken olaylar bir anda gelir ve hepsi o anki pencereye yazılır; grafiklerde sahte bir sıçrama, öncesinde sahte bir çöküş görünür. Pencereleri olay zamanına göre kur.
+
+**Gerekmediği yerde stream.** "Gerçek zamanlı" kulağa iyi gelir; ama sonucu sabah okunan bir rapor için sürekli çalışan bir akış işleyici kurmak, işletmesi çok daha zor bir sistem kurmaktır. Önce "bu sonuca kaç dakika içinde ihtiyaç var?" diye sor.
+
+**Tekrar çalıştırılamayan batch işleri.** Sonucunu aynı tabloya parça parça ekleyen bir iş yarıda kesilip yeniden çalıştırılırsa veriyi iki kez yazar. Sonucu yeni bir bölüme yazıp iş bitince tek seferde eskisinin yerine koy.
+</Tuzak>
+
+<KendiniSina soru="Bir kahve zinciri her şubenin günlük cirosunu ertesi sabah muhasebeye gönderiyor. Bir de kasada 'şu ana kadarki bugünkü ciro' gösterilmek isteniyor. Hangisi için batch, hangisi için stream?">
+Muhasebeye giden günlük ciro için batch: gün kapandıktan sonra bütün işlemler kesin olarak gelmiştir, sonuç tekrarlanabilir ve doğrulanabilir. Kasadaki anlık ciro için stream ya da en azından her işlemde güncellenen bir sayaç. İki sonuç küçük farklar gösterebilir (geç gelen iadeler gibi); resmi rakam batch'in ürettiğidir.
+</KendiniSina>
+
+<KendiniSina soru="Bir mobil oyun saatlik aktif oyuncu sayısını gösteriyor. Bir sunucu kesintisinden sonra grafikte 14:00'te ani bir çöküş, 15:00'te ani bir sıçrama görülüyor; oysa oyuncular hep oynamaya devam etmişti. Ne oluyor?">
+Pencereler işlenme zamanına göre kurulmuş. Kesinti sırasında telefonlar olayları biriktirdi ve bağlantı gelince hepsini birden gönderdi; 14:00 penceresi bu olayları görmeden kapandı, 15:00 penceresi ise hepsini aldı. Pencereleri olayların içindeki zamana göre kurmak ve geç gelenler için makul bir bekleme süresi ya da düzeltme mekanizması eklemek gerekir.
+</KendiniSina>
+
+<KendiniSina soru="Lambda ve Kappa mimarileri arasındaki temel takas nedir?">
+Lambda'da hızlı ve yaklaşık sonuçlar için bir akış katmanı, kesin sonuçlar için ayrı bir batch katmanı vardır; aynı hesap iki farklı kodla yazılır ve ikisinin uyumlu tutulması gerekir. Kappa'da yalnızca akış katmanı vardır ve geçmiş, uzun saklanan olay akışından aynı kodla yeniden işlenir; tek kod vardır, ama akışın uzun süre saklanması ve büyük yeniden işlemelerin akış sistemiyle yapılabilmesi gerekir.
+</KendiniSina>
+
+<Ozet>
+- **Batch** sınırlı bir veri kümesini toplu işler: verimli, tekrarlanabilir, ama gecikmeli. Önce okunan veriyi azalt, sonra paralelleştir.
+- **Stream** sonsuz bir akışı geldiği anda işler: düşük gecikme, durum tutar, işletmesi daha zordur.
+- Akışta hesaplar **pencerelerle** yapılır: sabit, kayan ve oturum pencereleri.
+- **Olay zamanı** ile **işlenme zamanı** farklıdır. Pencereleri olay zamanına göre kur; geç olaylar için **filigran** ve bir politika belirle.
+- **Lambda** batch ve stream'i yan yana, **Kappa** yalnızca stream'i kullanır.
+- Önce sor: bu sonuca ne kadar sürede ihtiyaç var?
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Batch ve stream işleme arasındaki fark nedir?"**
+
+"Batch işlemede veri bir süre biriktirilir ve belirli aralıklarla, örneğin her gece, toplu olarak işlenir; büyük hacim için verimlidir ama sonuçlar gecikmelidir. Stream işlemede ise olaylar geldikleri anda işlenir ve sonuçlar saniyeler içinde güncellenir. Günlük raporlar için batch, canlı panolar ve anlık uyarılar için stream kullanılır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Olay zamanı ile işlenme zamanı neden ayrıdır ve bu ayrım neyi etkiler?"**
+
+"Olay zamanı olayın gerçekten olduğu an, işlenme zamanı sisteme ulaştığı andır; ağ gecikmeleri, çevrimdışı cihazlar ve kesintiler yüzünden aralarında saniyeler, hatta saatler olabilir. Zaman pencereleri işlenme zamanına göre kurulursa geç gelen olaylar yanlış dilime yazılır ve sonuçlar bozulur. Bu yüzden pencereleri olay zamanına göre kurarım; ne kadar geç olayı bekleyeceğimi bir filigranla belirlerim, çok geç gelenleri ayrı bir yerde toplar ya da sonucu düzeltirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sahtecilik tespit sistemi için akış işleme hattını nasıl tasarlarsın?"**
+
+"Kart işlemlerini kart numarasına göre parçalanmış bir olay akışından okurum ki bir kartın bütün işlemleri aynı işleyiciye, sırasıyla gelsin. Her kart için son dakikaların işlem sayısı, toplam tutar ve konumlar gibi durumu işleyicinin yerel deposunda tutar, düzenli aralıklarla kalıcı bir yere kaydederim. Kuralları ve modeli bu durum üzerinde çalıştırır, şüpheli işlemleri bir sonraki adımı bekletmeden ayrı bir akışa yazarım. Kararın ödeme anında gerekiyorsa akışı değil, ödeme yolundaki eşzamanlı bir çağrıyı kullanır, akışın ürettiği özellikleri hızlı bir depodan okurum. Olay zamanına göre pencereler kurar, geç olaylar için kısa bir bekleme bırakırım. Çıktıların tekrar edilebilir olmasını sağlar, gecikmeyi ve işleyicilerin geride kalmasını izlerim. Ham olayları ayrıca arşivleyip modeli batch ile eğitir, kuralların geçmiş veride nasıl davrandığını yeniden işleyerek test ederim."
+</Mulakat>
+
+<Gezinti ders="batch-ve-stream" />

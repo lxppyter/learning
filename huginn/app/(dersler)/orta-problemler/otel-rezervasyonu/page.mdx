@@ -1,0 +1,241 @@
+export const metadata = {
+  title: "7.8 Otel rezervasyonu",
+  description: "Sınırlı stoku olan bir şeyi satmak: oda tipi ve gün başına stok sayacı, aynı odanın iki kişiye satılmasını önlemek için koşullu güncelleme ve kilitler, geçici tutma ve süresi dolan rezervasyonlar, ödeme ile rezervasyonun tutarlılığı, tekrar edilebilir istekler, aramada eski veriyle yaşamak ve bilinçli fazla satış.",
+};
+
+<Baslik
+  ders="otel-rezervasyonu"
+  lead="Otel odası, konser bileti, uçak koltuğu, bir kahve atölyesindeki on iki sandalye: hepsi aynı problemdir. Stok sınırlıdır ve aynı anda birçok kişi son birimi almak ister. Bu problemde hızdan çok doğruluk önemlidir; bir odayı iki kişiye satmak, bir sayfanın yavaş açılmasından çok daha pahalı bir hatadır."
+/>
+
+<Senaryo>
+Fincan, kahvecilerin düzenlediği atölyeler için rezervasyon açtı. Moda Kahve Evi'nin cumartesi "latte art atölyesi" 12 kişilikti ve duyuru yapıldıktan sonraki ilk dakikada **400** kişi sayfayı açtı.
+
+İlk sürüm şöyle çalışıyordu: boş yer sayısını oku; sıfırdan büyükse rezervasyonu oluştur; sayıyı bir azalt. Cumartesi sabahı atölyeye **19** kişi geldi. Aynı anda gelen istekler aynı "1 yer kaldı" değerini okumuş ve hepsi rezervasyon oluşturmuştu.
+
+Ayrıca birkaç kişi "ödeme alındı ama rezervasyonum yok" diye yazdı: ödeme sayfasında uzun süre beklemişler, o arada yerleri başkasına gitmişti.
+</Senaryo>
+
+## 1. Gereksinimler
+
+Problemi bir otel zinciri üzerinden kuralım; atölye, konser ve uçak aynı tasarımın küçük değişiklikleridir.
+
+**Fonksiyonel:**
+
+- Kullanıcı tarih aralığı ve şehirle otel arar, oda tiplerini ve fiyatları görür.
+- Bir oda tipi için tarih aralığında **rezervasyon** yapar; ödemeyi yapar.
+- Rezervasyonu iptal edebilir.
+- Otel yönetimi oda sayılarını ve fiyatları günceller.
+
+**Kapsam dışı:** fiyatlandırma algoritmaları, yorumlar, sadakat puanları.
+
+**Fonksiyonel olmayan:**
+
+- **Aynı oda iki kişiye satılmamalı** (ya da otelin bilinçli olarak izin verdiği fazla satış sınırını aşmamalı).
+- **Ödeme ve rezervasyon tutarlı olmalı:** ödemesi alınmış ama rezervasyonu olmayan müşteri olmamalı.
+- Arama hızlı olmalı; aramada birkaç saniye eski stok bilgisi kabul edilebilir, ama **rezervasyon anında** stok kesin olmalı.
+- Okuma ağırlıklı: aramaların çok küçük bir kısmı rezervasyona dönüşür.
+
+## 2. Kabaca hesap
+
+<Hesap title="Rezervasyonlar ve stok satırları">
+1. **5.000** otel, otel başına ortalama **200** oda: toplam **1 milyon** oda.
+2. Doluluk %70, ortalama konaklama **3** gece: günde yaklaşık 1.000.000 × 0,7 / 3 ≈ **230.000** yeni rezervasyon; saniyede ortalama ~3, tepe anda (kampanya) **50-100**.
+3. Arama: her rezervasyona karşılık **100** arama: günde 23 milyon, saniyede ortalama ~270, tepe anda **5.000**.
+4. Stok satırları: otel başına ~**10** oda tipi, **1 yıl** ileriye: 5.000 × 10 × 365 = **18 milyon** satır. Tek bir SQL veritabanına rahatça sığar.
+5. Sonuç: yazma yükü küçüktür; zorluk ölçekte değil, **eşzamanlılıktadır**. Okuma yükü ise cache ve kopyalarla karşılanır.
+</Hesap>
+
+## 3. API
+
+```
+GET  /oteller?sehir=&giris=&cikis=&kisi=
+      → 200 { oteller ve oda tipleri }
+POST /rezervasyonlar   { rezervasyon_anahtari, otel_id, oda_tipi, giris, cikis }
+      → 201 { rezervasyon_id, durum: "tutuluyor", son_zaman }
+      → 409 yer yok
+POST /rezervasyonlar/{id}/odeme
+      → 200 { durum: "onaylandi" }
+DELETE /rezervasyonlar/{id}
+      → 200 { durum: "iptal" }
+```
+
+`rezervasyon_anahtari` istemcinin ürettiği bir kimliktir; aynı istek iki kez gelirse ikinci bir rezervasyon oluşmaz ([5.3](/asenkron-ve-mimari/teslim-garantileri/)). Kullanıcının "Rezervasyon yap" düğmesine iki kez basması ya da ağın isteği yeniden göndermesi çok sık olur.
+
+## 4. Veri modeli
+
+```
+oteller          otel_id, ad, sehir, ...
+oda_tipleri      otel_id, oda_tipi, kapasite, ...
+stok             otel_id, oda_tipi, tarih, toplam, ayrilan, surum
+                 (birincil anahtar: otel_id, oda_tipi, tarih)
+rezervasyonlar   rezervasyon_id, rezervasyon_anahtari (tekil), kullanici_id,
+                 otel_id, oda_tipi, giris, cikis, durum, son_zaman, tutar
+```
+
+Önemli bir karar: **belirli bir oda** (312 numara) değil, **oda tipi ve gün başına bir sayaç** tutulur. Müşteri "deniz manzaralı çift kişilik oda" ister; hangi numaranın verileceğine giriş günü otel karar verir. Böylece stok, her tarih için tek bir satırdaki iki sayıya iner: toplam ve ayrılan.
+
+Bu veri, işlem gerektiren, kesin tutarlılık isteyen ilişkisel bir yapıdır: SQL ([4.8](/veri-katmani/sql-mi-nosql-mi/)). Ölçek gerektiğinde **otel kimliğine göre** bölünür; bir rezervasyon hep tek bir otele dokunduğu için işlemler tek bir parçada kalır ([4.5](/veri-katmani/partitioning-ve-sharding/)).
+
+## 5. Üst düzey tasarım
+
+<Diyagram
+  baslik="Arama ve rezervasyon ayrı yollarda"
+  ipucu="okuma kopyadan, yazma ana veritabanına"
+  kutular={[
+    { id: "k", ad: "Kullanıcı", tur: "istemci", x: 0, y: 0.6 },
+    { id: "ara", ad: "Arama servisi", tur: "sunucu", x: 1, y: 0 },
+    { id: "cache", ad: "Müsaitlik cache", alt: "birkaç sn eski", tur: "cache", x: 2, y: 0 },
+    { id: "rez", ad: "Rezervasyon servisi", tur: "sunucu", x: 1, y: 1.3 },
+    { id: "db", ad: "Stok ve rezervasyon", alt: "SQL, ana kopya", tur: "veri", x: 2, y: 1.3 },
+    { id: "ode", ad: "Ödeme servisi", tur: "dis", x: 1, y: 2.6 },
+  ]}
+  oklar={[
+    { den: "k", e: "ara" },
+    { den: "ara", e: "cache" },
+    { den: "k", e: "rez" },
+    { den: "rez", e: "db", etiket: "tut" },
+    { den: "rez", e: "ode", etiket: "öde" },
+    { den: "db", e: "cache", kesikli: true },
+  ]}
+  vurgu={["db"]}
+  aciklama="Arama, birkaç saniye eski olabilen bir müsaitlik cache'inden ya da okuma kopyalarından cevaplanır. Rezervasyon ise her zaman ana veritabanındaki stok satırlarına koşullu bir güncellemeyle yapılır; yer gerçekten varsa oda geçici olarak tutulur, ödeme alınınca rezervasyon onaylanır."
+/>
+
+Akış:
+
+1. Kullanıcı arar; sonuçlar cache'ten gelir ve "3 oda kaldı" bilgisi birkaç saniye eski olabilir.
+2. Kullanıcı bir oda tipi seçer; rezervasyon servisi tarih aralığındaki **her gün** için stoku tek bir işlem içinde koşullu olarak artırır. Hepsinde yer varsa rezervasyon **"tutuluyor"** durumunda oluşur ve 10 dakikalık bir son zaman alır.
+3. Kullanıcı ödeme yapar; ödeme başarılıysa rezervasyon **"onaylandı"** olur.
+4. Son zamana kadar ödeme gelmezse rezervasyon **süresi dolmuş** sayılır ve stok geri verilir.
+
+## 6. Derinleşme
+
+### Aynı yeri iki kişiye satmamak
+
+Senaryodaki hata, klasik bir **oku-karar ver-yaz** yarışıdır: iki işlem aynı değeri okur, ikisi de "yer var" der ve ikisi de yazar ([4.1](/veri-katmani/acid-ve-izolasyon/)). Üç çözüm vardır:
+
+**1. Koşullu güncelleme.** Okuma ve kontrol, tek bir yazma ifadesinin içine konur:
+
+```sql
+UPDATE stok SET ayrilan = ayrilan + 1
+WHERE otel_id = $1 AND oda_tipi = $2 AND tarih BETWEEN $3 AND $4
+  AND ayrilan < toplam;
+```
+
+Veritabanı her satırı güncellerken kilitler ve koşulu o anki değere göre yeniden değerlendirir. Güncellenen satır sayısı gece sayısına eşit değilse, bir gün dolu demektir ve işlem geri alınır. En basit ve çoğu durumda en iyi çözüm budur.
+
+**2. Kötümser kilit.** İşlem önce satırları `SELECT ... FOR UPDATE` ile kilitler, sonra kontrol edip yazar. Diğer işlemler bekler. Kontrol tek bir ifadeye sığmayacak kadar karmaşıksa kullanılır; ama kilitler uzun tutulursa bekleyenler birikir.
+
+**3. İyimser eşzamanlılık.** Her satırın bir **sürüm** numarası vardır; işlem okuduğu sürümü yazarken kontrol eder ve sürüm değiştiyse baştan dener ([8.11](/dagitik-sistemler/optimistic-concurrency/)). Çakışmanın nadir olduğu yerde hızlıdır; ama senaryodaki gibi 400 kişinin aynı satıra saldırdığı bir anda neredeyse hepsi tekrar tekrar başarısız olur.
+
+Hangisi seçilirse seçilsin, son savunma olarak veritabanında bir **kısıt** durur: `ayrilan <= toplam`. Uygulamada bir hata olsa bile veritabanı geçersiz durumu reddeder.
+
+<Hesap title="400 kişi, 12 yer">
+1. İlk dakikada **400** istek aynı stok satırına geliyor.
+2. **Koşullu güncelleme:** her istek satırı birkaç milisaniye kilitler; istekler sıraya girer. 400 × 2 ms = **0,8 saniye** içinde hepsi işlenir; ilk 12'si başarılı, 388'i "yer yok" alır. Aynı yer iki kez satılmaz.
+3. **İyimser eşzamanlılık:** 400 istek aynı sürümü okur; yalnızca biri yazabilir, 399'u yeniden dener; sonra 398'i... Toplamda on binlerce boşa deneme. Bu kadar yoğun çekişmede kötü bir seçim.
+4. Çok daha büyük bir yoğunlukta (bir konserin 50.000 bileti için 2 milyon kişi), istekler veritabanına ulaşmadan önce bir **bekleme odasında** sıraya alınır ve veritabanına kaldırabileceği hızda bırakılır ([5.1](/asenkron-ve-mimari/kuyruklar-ve-back-pressure/)).
+</Hesap>
+
+### Geçici tutma ve süresi dolanlar
+
+Senaryodaki ikinci şikâyet, ödemenin uzun sürmesinden doğdu. Ödeme sayfasında beş dakika düşünen kullanıcının yeri ya **tutulur** ya da tutulmaz:
+
+- Tutulmazsa, kullanıcı ödemeyi yapar ve sonra "yer kalmadı" duyar; ya da senaryodaki gibi ödeme alınır ama rezervasyon oluşmaz.
+- Tutulursa, ödemeyi hiç yapmayan kullanıcılar stoku kilitler.
+
+Çözüm, **süreli tutmadır**: rezervasyon oluşturulurken stok ayrılır, ama rezervasyon "tutuluyor" durumundadır ve bir son zamanı vardır (örneğin 10 dakika). Ödeme bu süre içinde gelirse onaylanır. Gelmezse arka plandaki bir iş, süresi dolmuş tutmaları bulur ve tek bir işlemde rezervasyonu "süresi doldu" yapıp stoku geri verir. Kullanıcıya ödeme sayfasında kalan süre gösterilir.
+
+### Ödeme ile rezervasyonun tutarlılığı
+
+Ödeme dış bir servistir; rezervasyonla aynı veritabanı işlemine giremez. Bu iki adımlı bir süreçtir ve her adım başarısız olabilir ([5.9](/asenkron-ve-mimari/orchestration-ve-saga/)):
+
+- **Önce yer, sonra para:** stok tutulur, sonra ödeme alınır. Ödeme başarısız olursa tutma bırakılır. Bu sıra doğrudur; tersi (önce para, sonra yer) yer kalmadığında para iadesi gerektirir.
+- **Ödeme alındı ama onay yazılamadı:** ödeme servisi başarılı döndü ama rezervasyon servisi o anda çöktü. Ödeme isteği rezervasyon kimliğiyle **tekrar edilebilir** bir anahtar taşıdığı için, servis yeniden başladığında ödeme durumunu sorgular ve rezervasyonu onaylar. Ödeme servisinin bildirimleri (webhook) de aynı işi yapar.
+- **Ödeme alındı ama tutmanın süresi doldu:** geç gelen bir ödeme. Yer hâlâ varsa rezervasyon yeniden tutulup onaylanır; yoksa ödeme **otomatik olarak iade** edilir ve kullanıcıya haber verilir. Bunun ayrıntıları ödeme sistemi dersindedir ([7.11](/orta-problemler/odeme-sistemi/)).
+
+### Arama ve eski veri
+
+Saniyede 5.000 arama ana veritabanına gitmemelidir. Arama, okuma kopyalarından ([4.3](/veri-katmani/replikasyon/)) ya da otel ve tarih bazında tutulan bir müsaitlik cache'inden cevaplanır. Bu veri birkaç saniye eski olabilir: arama "1 oda kaldı" der, ama rezervasyon anında oda dolmuştur. Bu kabul edilebilir, çünkü **kesin kontrol rezervasyon anında** ana veritabanında yapılır; kullanıcı en kötü ihtimalle "üzgünüz, bu oda az önce doldu" mesajını görür.
+
+### Bilinçli fazla satış
+
+Oteller iptal ve gelmeyen müşteri oranlarını bilir ve çoğu zaman odalardan **biraz fazlasını** satar: 200 odalı bir otel 210 rezervasyon kabul edebilir. Tasarımda bu, stok satırındaki `toplam` değerinin fiziksel oda sayısından büyük tutulmasıdır; örneğin `toplam = oda_sayisi × 1,05`. Kural aynı kalır: sayaç sınırı asla aşmaz; yalnızca sınır, otelin iş kararına göre belirlenir.
+
+## 7. Darboğazlar ve takaslar
+
+- **Sıcak stok satırları:** popüler bir tarih ve oda tipi aynı satırda çekişme yaratır; koşullu güncelleme bunu sıraya koyar. Çok yoğun durumlarda bekleme odası ve tek bir rezervasyon işleyicisine yönlendirme.
+- **Tarih aralığı:** bir rezervasyon birçok günün satırına dokunur; satırlar hep **aynı sırayla** (tarihe göre) güncellenir ki iki işlem birbirini karşılıklı beklemesin (kilitlenme).
+- **Ölçek:** stok ve rezervasyonlar otel kimliğine göre bölünür; aramalar şehir ve tarihe göre bir arama indeksinden yapılır.
+- **Yaptığımız takaslar:** aramada tazelikten verip hızı aldık, kesinliği rezervasyon anına bıraktık; süreli tutmayla ödemeyi yapmayanların stoku kısa süre kilitlemesini kabul ettik; ölçekte değil doğrulukta karmaşıklık harcadık.
+
+<Takas title="Aynı yeri iki kez satmamanın yolları">
+| | Koşullu güncelleme | Kötümser kilit | İyimser eşzamanlılık |
+|---|---|---|---|
+| Nasıl | Kontrol ve yazma tek ifadede | Önce kilitle, sonra kontrol et | Sürüm kontrolü, çakışmada yeniden dene |
+| Yoğun çekişmede | İyi (sıraya girer) | İyi ama bekleyen kilitler birikir | Kötü (çok sayıda yeniden deneme) |
+| Seyrek çekişmede | İyi | Gereksiz bekleme | Çok iyi |
+| Karmaşık kontroller | Tek ifadeye sığmalı | Uygun | Uygun |
+| Uygun yer | Sayaç tipi stok | Çok adımlı işlemler | Seyrek çakışan düzenlemeler |
+</Takas>
+
+<Zihin title="tiyatro gişesi">
+Bir tiyatro gişesinde her gösteri için bir koltuk defteri var. Gişe memuru bilet satarken boş koltuğa bakar ve **aynı anda** üzerini kurşun kalemle çizer; bakmak ve işaretlemek tek bir hareket olduğu için iki memur aynı koltuğu satamaz (koşullu güncelleme).
+
+Bir müşteri "bir dakika, eşime soracağım" derse memur koltuğu kurşun kalemle işaretler ve yanına saati yazar (süreli tutma). On dakika içinde para gelirse işaret mürekkeple yazılır (onay); gelmezse silgiyle silinir ve koltuk satışa döner.
+
+Gişenin dışındaki panoda "son 5 koltuk" yazar; pano birkaç dakikada bir güncellenir (arama cache'i). Panoya bakıp gelen biri bazen "üzgünüm, az önce satıldı" duyar; ama defter hiçbir zaman yanılmaz.
+</Zihin>
+
+<Tuzak>
+**Stoku okuyup uygulamada kontrol edip sonra yazmak.** Aynı anda gelen iki istek aynı değeri okur ve ikisi de satış yapar. Kontrolü ve yazmayı tek bir koşullu ifadeye ya da kilit altına koy; veritabanında `ayrilan <= toplam` kısıtını tut.
+
+**Kesin kontrolü cache'ten yapmak.** Arama sonuçları eski olabilir; rezervasyon kararı her zaman ana veritabanında verilmelidir.
+
+**Tekrar edilebilir anahtar kullanmamak.** Çift tıklama ve ağ tekrarları aynı kullanıcıya iki rezervasyon ve iki ödeme çıkarır.
+
+**Süresi dolan tutmaları temizlememek.** Ödenmeyen tutmalar stoku sonsuza kadar kilitler ve otel boş odaları satamaz.
+</Tuzak>
+
+<KendiniSina soru="Bir kullanıcı 3 gecelik rezervasyon yapıyor; ilk iki gece boş ama üçüncü gece dolu. Ne olur?">
+Rezervasyon servisi üç günün stok satırını tek bir işlem içinde koşullu olarak güncellemeye çalışır. Üçüncü günün satırında koşul sağlanmadığı için o satır güncellenmez; güncellenen satır sayısı üç değil iki olur. Servis işlemi geri alır, böylece ilk iki günün artışları da iptal olur ve kullanıcıya bu tarih aralığında yer olmadığı söylenir. Kısmi bir rezervasyon ya da boşa ayrılmış stok kalmaz.
+</KendiniSina>
+
+<KendiniSina soru="Ödeme servisi başarılı cevap verdi ama rezervasyon servisi tam o anda çöktü ve rezervasyon 'tutuluyor' durumunda kaldı. Müşterinin parası ne olur?">
+Para kaybolmaz ve müşteri odasız kalmaz. Ödeme isteği rezervasyon kimliğine bağlı tekrar edilebilir bir anahtarla gönderildiği için, servis yeniden başladığında ya da ödeme servisinin bildirimi geldiğinde ödemenin başarılı olduğunu öğrenir ve rezervasyonu onaylar. Süresi dolmuş tutmaları temizleyen iş de bir tutmayı silmeden önce ödeme durumunu sorgular. Eğer o arada yer başkasına gittiyse ödeme otomatik olarak iade edilir ve müşteriye bildirilir.
+</KendiniSina>
+
+<KendiniSina soru="Neden belirli oda numaraları yerine oda tipi ve gün başına bir sayaç tutuyoruz?">
+Müşteri belirli bir numarayı değil, bir oda tipini satın alır; hangi numaranın verileceği giriş günü belirlenir. Sayaç modeli her tarih için tek bir satırla stoku ifade eder, bu yüzden koşullu güncelleme basit ve hızlıdır. Oda numarası bazlı bir modelde her rezervasyon için birbirini izleyen gecelerde boş kalan belirli bir oda aramak gerekir; bu hem karmaşık hem de daha fazla satırda çekişme demektir. Sayaç modeli ayrıca bilinçli fazla satışı yalnızca sınırı değiştirerek ifade etmeyi kolaylaştırır.
+</KendiniSina>
+
+<Ozet>
+- Sınırlı stok problemlerinde zorluk ölçek değil **eşzamanlılıktır**; aynı yer iki kişiye satılmamalıdır.
+- Stok **oda tipi ve gün başına sayaç** olarak tutulur; rezervasyon tarih aralığındaki satırları **tek işlemde koşullu olarak** günceller.
+- **Koşullu güncelleme** yoğun çekişmede en iyisidir; veritabanı kısıtı son savunmadır.
+- **Süreli tutma**: yer ayrılır, ödeme belirli sürede gelmezse stok geri verilir.
+- **Önce yer, sonra para**; ödeme ve rezervasyon tekrar edilebilir anahtarlarla bağlanır, geç gelen ödemeler onaylanır ya da iade edilir.
+- Arama eski veriyle hızlı çalışır; **kesin kontrol rezervasyon anında** ana veritabanında yapılır.
+- Çok yoğun satışlarda istekler bir **bekleme odasından** veritabanına kontrollü bırakılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"İki kullanıcı aynı anda son odayı rezerve etmeye çalışırsa ne olur? Bunu nasıl önlersin?"**
+
+"Uygulama önce boş oda sayısını okuyup sonra yazarsa ikisi de aynı değeri görür ve oda iki kez satılır. Bunu önlemek için kontrolü ve yazmayı tek bir veritabanı ifadesinde yaparım: 'ayrılan, toplamdan küçükse ayrılanı bir artır.' Veritabanı satırı güncellerken kilitlediği için iki istek sırayla işlenir; ilki başarılı olur, ikincisi koşul sağlanmadığı için hiçbir satırı güncellemez ve 'yer yok' cevabı alır."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Kullanıcı ödeme sayfasında beklerken odası başkasına gitmesin istiyoruz. Nasıl tasarlarsın?"**
+
+"Rezervasyonu iki aşamalı yaparım. Kullanıcı odayı seçtiğinde stok koşullu güncellemeyle ayrılır ve rezervasyon 'tutuluyor' durumunda, örneğin on dakikalık bir son zamanla oluşur. Ödeme bu süre içinde gelirse rezervasyon onaylanır. Gelmezse bir arka plan işi süresi dolan tutmaları bulur, ödeme durumunu son kez kontrol eder ve rezervasyonu iptal edip stoku tek işlemde geri verir. Ödeme isteğini rezervasyon kimliğine bağlı tekrar edilebilir bir anahtarla gönderirim ki tekrarlar çift ödeme yaratmasın."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir konser için 50.000 bilet satışa açılacak ve ilk dakikada 2 milyon kişi bekleniyor. Tasarımı nasıl değiştirirsin?"**
+
+"Veritabanının önüne bir bekleme odası koyarım: kullanıcılar satış başlamadan sıraya alınır ve sistem onları veritabanının kaldırabileceği hızda, örneğin saniyede birkaç bin kişi olarak içeri bırakır; sıradakilere tahmini bekleme süresi gösterilir. Bekleme odası botlara karşı sınırlar ve doğrulamalarla korunur. Stoku bölümlere, örneğin bloklara ayırarak tek bir sıcak satır yerine birçok satıra dağıtırım. Satılan bilet sayısı tükenmeye yaklaştığında sıradakilere erken haber veririm ki boşuna beklemesinler. Tutma süresini kısaltırım. Satış öncesinde bu akışı gerçekçi bir yükle test eder, veritabanı kilit bekleme sürelerini ve sıranın akış hızını canlı izlerim."
+</Mulakat>
+
+<Gezinti ders="otel-rezervasyonu" />

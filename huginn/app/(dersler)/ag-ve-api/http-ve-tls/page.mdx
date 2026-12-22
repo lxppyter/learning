@@ -1,0 +1,170 @@
+export const metadata = {
+  title: "2.4 HTTP, HTTPS ve TLS",
+  description: "HTTP isteği ve cevabının yapısı, yöntemler ve durum kodları, HTTP/1.1, HTTP/2 ve HTTP/3 farkları, TLS'in sağladığı üç güvence, sertifikalar ve TLS'in load balancer'da sonlandırılması.",
+};
+
+<Baslik
+  ders="http-ve-tls"
+  lead="Web'deki neredeyse her şey HTTP konuşur: tarayıcılar, mobil uygulamalar, servisler arası çağrılar. Bu ders bir HTTP isteğinin neden oluştuğunu, sürümlerin neyi değiştirdiğini ve HTTPS'in o isteği yoldaki herkesten nasıl koruduğunu anlatıyor."
+/>
+
+<Senaryo>
+Bir kahvecide oturan kullanıcı, kahvecinin herkese açık Wi-Fi'ına bağlanıp Fincan'a giriş yaptı. Aynı ağa bağlı bir başkası, ağdaki trafiği dinleyen basit bir program çalıştırıyor.
+
+Fincan'ın ilk sürümü düz HTTP kullansaydı, o program kullanıcının e-postasını ve parolasını açık metin olarak görebilirdi. Hatta sayfaya gelen cevabı yolda değiştirip içine sahte bir giriş formu bile ekleyebilirdi.
+
+Bugün aynı kişi yalnızca şunu görüyor: bir cihaz `fincan.app` ile konuşuyor. Ne konuştuklarını göremiyor. Aradaki fark tek bir harf: S.
+</Senaryo>
+
+## HTTP: istek ve cevap
+
+**HTTP** (hypertext transfer protocol), bir istemcinin bir sunucudan bir şey istediği ve sunucunun cevap verdiği basit bir protokoldür. Her konuşma bir **istek** ve bir **cevaptan** oluşur.
+
+Bir istek şunları taşır:
+
+- **Yöntem**: ne yapmak istediğin (`GET`, `POST` …)
+- **Yol**: neyle ilgili olduğu (`/kahveciler/42`)
+- **Başlıklar** (headers): ek bilgiler (hangi dili istediğin, kim olduğun, hangi biçimi kabul ettiğin)
+- **Gövde** (body): gönderdiğin veri, varsa
+
+Bir cevap da bir **durum kodu**, başlıklar ve bir gövde taşır.
+
+HTTP **durumsuzdur** (stateless): her istek tek başına anlaşılır, sunucu bir önceki isteği hatırlamak zorunda değildir. Kullanıcının giriş yaptığı bilgisi bu yüzden her istekte yeniden gönderilir; genellikle bir **çerez** (cookie) ya da bir **token** olarak.
+
+### Yöntemler
+
+| Yöntem | Ne için | Güvenli mi? | Idempotent mi? |
+|---|---|---|---|
+| `GET` | Bir şeyi okumak | Evet | Evet |
+| `POST` | Yeni bir şey oluşturmak, bir işlem başlatmak | Hayır | Hayır |
+| `PUT` | Bir şeyi bütünüyle yerine koymak | Hayır | Evet |
+| `PATCH` | Bir şeyin bir kısmını değiştirmek | Hayır | Duruma göre |
+| `DELETE` | Bir şeyi silmek | Hayır | Evet |
+
+**Güvenli** (safe), isteğin sunucuda hiçbir şeyi değiştirmediği anlamına gelir. **Idempotent**, aynı isteği bir kez de göndersen on kez de göndersen sonucun aynı olduğu anlamına gelir. Bir kahveciyi silmek idempotenttir: ikinci silme bir şey değiştirmez. Sipariş oluşturmak idempotent değildir: iki kez gönderirsen iki sipariş oluşur. Bu ayrımın neden bu kadar önemli olduğunu [2.8 API tasarımı](/ag-ve-api/api-tasarimi/) dersinde göreceğiz.
+
+### Durum kodları
+
+| Aralık | Anlamı | Sık görülenler |
+|---|---|---|
+| **2xx** | Başarılı | `200 OK`, `201 Created`, `204 No Content` |
+| **3xx** | Başka yere bak | `301 Moved Permanently`, `304 Not Modified` |
+| **4xx** | İstemcinin hatası | `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `429 Too Many Requests` |
+| **5xx** | Sunucunun hatası | `500 Internal Server Error`, `502 Bad Gateway`, `503 Service Unavailable`, `504 Gateway Timeout` |
+
+4xx ile 5xx ayrımı yalnızca bir sayı değildir. 4xx alan istemci aynı isteği tekrarlamamalıdır, çünkü sorun istekte. 5xx alan istemci bir süre sonra yeniden deneyebilir, çünkü sorun sunucuda ve geçici olabilir. İzleme sistemleri de genellikle 5xx oranına bakarak alarm verir.
+
+<Tuzak>
+Bir hatayı `200 OK` ile döndürüp gövdeye `{"hata": "bulunamadı"}` yazmak. İstemciler, load balancer'lar, cache'ler ve izleme sistemleri durum koduna bakar. 200 gören her biri isteğin başarılı olduğunu varsayar: cache hatayı saklar, izleme hiçbir şey fark etmez.
+
+Bir de bir şeyi değiştiren işleri `GET` ile yapmak. Tarayıcılar, tarayıcı eklentileri ve arama motoru botları `GET` bağlantılarını kendiliğinden açabilir; bir "sil" bağlantısı bir bot tarafından tıklanabilir.
+</Tuzak>
+
+## HTTP'nin sürümleri
+
+<Takas title="HTTP/1.1, HTTP/2, HTTP/3">
+| | HTTP/1.1 | HTTP/2 | HTTP/3 |
+|---|---|---|---|
+| Taşıma | TCP | TCP | QUIC (UDP üzerinde) |
+| Bir bağlantıda aynı anda | Tek istek | Birçok istek, iç içe | Birçok istek, birbirinden bağımsız |
+| Sorun | Çok sayıda kaynak için çok sayıda bağlantı | Bir TCP paket kaybı bütün istekleri bekletir | Daha yeni; bazı ağlar UDP'yi kısıtlar |
+| Başlıklar | Düz metin, her istekte tekrar | Sıkıştırılmış | Sıkıştırılmış |
+</Takas>
+
+<Hesap title="30 küçük dosyalı bir sayfa">
+1. Bir sayfa 30 küçük dosya (resim, stil, betik) istiyor. Sunucuya gidiş dönüş **50 ms**. Dosyalar küçük olduğu için bant genişliğini yok sayalım.
+2. **HTTP/1.1:** bir bağlantı aynı anda tek istek taşır. Tarayıcılar bir sunucuya genellikle en fazla 6 bağlantı açar. 30 / 6 = **5 tur** × 50 ms = **250 ms**.
+3. **HTTP/2:** 30 isteğin hepsi tek bağlantıda aynı anda gider: yaklaşık **1 tur = 50 ms**.
+</Hesap>
+
+## HTTPS ve TLS
+
+**HTTPS**, HTTP'nin **TLS** (transport layer security) ile korunan bir bağlantı üzerinden konuşulmasıdır. TLS üç güvence verir:
+
+1. **Gizlilik:** yoldaki kimse içeriği okuyamaz; her şey şifrelidir.
+2. **Bütünlük:** yoldaki kimse içeriği fark edilmeden değiştiremez.
+3. **Kimlik:** konuştuğun sunucunun gerçekten `fincan.app` olduğundan emin olursun.
+
+Senaryodaki kahvecide trafiği dinleyen kişi bu yüzden yalnızca hangi sunucuyla konuşulduğunu görebiliyor; ne konuşulduğunu göremiyor ve değiştiremiyor.
+
+<Zihin title="mühürlü kutu ve noter onaylı kimlik">
+Düz HTTP bir kartpostaldır: yol boyunca eline geçen herkes okuyabilir, hatta üstüne bir şey ekleyebilir.
+
+HTTPS, yalnızca alıcının açabileceği kilitli bir kutudur. Ama kilitli bir kutuyu doğru kişiye gönderdiğinden nasıl emin olursun? Karşı taraf sana noter onaylı bir kimlik gösterir. Bu kimlik **sertifikadır**; noter de herkesin güvendiği bir **sertifika otoritesidir** (certificate authority, CA). Tarayıcın ve telefonun hangi noterlere güvendiğinin listesiyle birlikte gelir.
+</Zihin>
+
+### El sıkışma
+
+Şifreli konuşmaya başlamadan önce istemci ve sunucu bir **TLS el sıkışması** yapar. Basitleştirilmiş haliyle:
+
+1. İstemci desteklediği şifreleme yöntemlerini ve bir anahtar parçası gönderir.
+2. Sunucu bir yöntem seçer, kendi anahtar parçasını ve sertifikasını gönderir.
+3. İstemci sertifikayı doğrular: güvendiği bir otorite tarafından mı imzalanmış, süresi geçmiş mi, gerçekten `fincan.app` için mi?
+4. İki taraf, iki anahtar parçasından, hiç ağdan geçmemiş ortak bir gizli anahtar türetir. Bundan sonraki her şey bu anahtarla şifrelenir.
+
+TLS 1.3'te bu el sıkışma **1 gidiş dönüş** sürer; daha önce konuşulmuş bir sunucuyla bazen hiç beklemeden veri gönderilebilir. Şifrelemenin işlemciye maliyeti ise bugünkü donanımda çok küçüktür. HTTPS kullanmamak için performans gerekçesi kalmadı.
+
+### TLS nerede sonlanır?
+
+Fincan'ın onlarca sunucusu var. Hepsine sertifika yüklemek ve hepsinde şifre çözmek yerine, TLS genellikle en öndeki **load balancer'da sonlandırılır** (TLS termination).
+
+<Diyagram
+  baslik="TLS'in sonlandırıldığı yer"
+  ipucu="dışarıda şifreli, içeride iç ağ"
+  kutular={[
+    { id: "tel", ad: "Telefon", tur: "istemci", x: 0, y: 1 },
+    { id: "lb", ad: "Load balancer", alt: "sertifika burada", tur: "sunucu", x: 1, y: 1 },
+    { id: "a1", ad: "Uygulama 1", tur: "sunucu", x: 2, y: 0 },
+    { id: "a2", ad: "Uygulama 2", tur: "sunucu", x: 2, y: 2 },
+  ]}
+  oklar={[
+    { den: "tel", e: "lb", etiket: "HTTPS" },
+    { den: "lb", e: "a1", etiket: "HTTP" },
+    { den: "lb", e: "a2", etiket: "HTTP" },
+  ]}
+  gruplar={[{ ad: "veri merkezi", kutular: ["lb", "a1", "a2"] }]}
+  vurgu={["lb"]}
+  aciklama="Sertifika yalnızca load balancer'da durur; arkadaki sunucular şifre çözmekle uğraşmaz. Veri merkezi içindeki trafiğin de şifrelenmesi gerekiyorsa load balancer ile sunucular arasında ikinci bir TLS bağlantısı kurulur."
+/>
+
+Bu, sertifika yönetimini tek bir yerde toplar ve sunucuların işini azaltır. Bedeli şudur: load balancer'dan sonraki trafik veri merkezinin içinde şifresiz akar. Birçok kurum bu yüzden iç trafiği de şifreler; özellikle servislerin birbirini de sertifikayla tanıdığı **karşılıklı TLS** (mutual TLS, mTLS) yaygınlaşıyor.
+
+<KendiniSina soru="Bir istemci 503 aldı, öteki 400. Hangisinin aynı isteği bir süre sonra yeniden denemesi mantıklı?">
+503 alanın. 503 sunucunun geçici olarak hizmet veremediğini söyler; bir süre sonra yeniden denemek işe yarayabilir. 400 ise isteğin kendisinde bir sorun olduğunu söyler; aynı isteği ne kadar tekrarlarsan tekrarla aynı cevabı alırsın.
+</KendiniSina>
+
+<KendiniSina soru="HTTPS kullanan bir bağlantıyı dinleyen biri neleri görebilir, neleri göremez?">
+Hangi IP adresiyle konuşulduğunu, genellikle hangi alan adına bağlanıldığını ve ne kadar veri aktarıldığını görebilir. İstenen sayfanın yolunu, başlıkları, çerezleri, parolaları ve sayfanın içeriğini göremez; bunları fark edilmeden değiştiremez de.
+</KendiniSina>
+
+<KendiniSina soru="Neden 'sipariş oluştur' işlemi POST ile, 'siparişi iptal et' işlemi ise genellikle bir DELETE ya da PUT ile tasarlanır?">
+Sipariş oluşturmak idempotent değildir: her istek yeni bir sipariş yaratır, bu yüzden POST uygundur. Belli bir siparişi iptal etmek ise idempotenttir: aynı siparişi ikinci kez iptal etmek sonucu değiştirmez. İdempotent işlemler, ağ hatasında güvenle yeniden denenebilir.
+</KendiniSina>
+
+<Ozet>
+- HTTP, **istek ve cevaptan** oluşan durumsuz bir protokoldür; kullanıcı bilgisi her istekte çerez ya da token olarak gider.
+- **Yöntemler** ne yapıldığını, **durum kodları** ne olduğunu söyler: 2xx başarı, 4xx istemci hatası, 5xx sunucu hatası.
+- **HTTP/2** tek bağlantıda birçok isteği taşır; **HTTP/3** bunu QUIC üzerinde, bir kaybın ötekileri bekletmediği biçimde yapar.
+- **TLS** gizlilik, bütünlük ve kimlik sağlar; kimlik sertifikalar ve sertifika otoriteleriyle doğrulanır.
+- TLS 1.3 el sıkışması 1 gidiş dönüştür; TLS çoğunlukla load balancer'da sonlandırılır.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"HTTP ile HTTPS arasındaki fark nedir?"**
+
+"HTTPS, HTTP'nin TLS ile şifrelenmiş bir bağlantı üzerinden konuşulmasıdır. TLS üç şey sağlar: yoldaki kimse içeriği okuyamaz, kimse içeriği fark edilmeden değiştiremez ve istemci, sunucunun sertifikası sayesinde doğru sunucuyla konuştuğundan emin olur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"TLS sonlandırmayı nerede yaparsın, neden?"**
+
+"Genellikle en öndeki load balancer'da. Sertifikalar tek bir yerde yönetilir ve yenilenir, arkadaki sunucular şifre çözmekle uğraşmaz, load balancer da HTTP içeriğini görebildiği için yola ya da başlıklara göre yönlendirme yapabilir. Bedeli, içerideki trafiğin şifresiz akmasıdır; hassas veri taşıyan sistemlerde load balancer'dan sunuculara da TLS kurarım ya da servisler arasında mTLS kullanırım."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Bir sertifikanın süresi gece yarısı doldu ve bütün mobil uygulama çalışmaz hale geldi. Bunun bir daha olmaması için ne yaparsın?"**
+
+"Önce yenilemeyi insanların hatırlamasına bırakmam: sertifikaları otomatik yenileyen bir sistem kurarım. Sonra bitiş tarihlerini izlerim ve süre dolmadan haftalar önce alarm verdiririm; bu alarmı yalnızca bir kişiye değil, nöbetçi ekibe yönlendiririm. Bütün sertifikaların bir envanterini tutarım, çünkü bu kesintilerin çoğu unutulmuş, el ile kurulmuş bir sertifikadan çıkar. Mobil uygulama sertifikayı sabitliyorsa (pinning), yedek bir anahtarı da önceden uygulamaya eklerim; yoksa sertifikayı değiştirmek uygulamayı güncellemeyi gerektirir."
+</Mulakat>
+
+<Gezinti ders="http-ve-tls" />

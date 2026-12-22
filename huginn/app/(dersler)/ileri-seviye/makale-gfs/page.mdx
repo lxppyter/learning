@@ -1,0 +1,151 @@
+export const metadata = {
+  title: "9.19 Makale: GFS",
+  description: "Google File System makalesini okumaya hazırlık: varsayımlar ve iş yükü, tek master ve chunk sunucuları, 64 MB'lık chunk'lar, bellekte meta veri ve işlem günlüğü, kiralar ve değişikliklerin sırası, veri akışının kontrol akışından ayrılması, atomik kayıt ekleme, gevşek tutarlılık modeli, kopya yerleşimi ve tembel çöp toplama; bölüm bölüm ne aranmalı, terim sözlüğü ve bugünkü karşılıkları.",
+};
+
+<Baslik
+  ders="makale-gfs"
+  lead="Bu ders bir makale okuma rehberi. GFS, büyük ölçekli bir sistemin kendi iş yüküne göre 'genel amaçlı' kurallardan nasıl bilinçli olarak vazgeçtiğinin en iyi örneklerinden biri. Makaleyi okurken her kararın hangi varsayımdan çıktığını izlemek, onu ezberlemekten çok daha değerlidir."
+/>
+
+## Makale hakkında
+
+Sanjay Ghemawat, Howard Gobioff ve Shun-Tak Leung, "The Google File System", SOSP 2003. Yaklaşık 15 sayfa. MapReduce makalesinden bir yıl önce yayınlandı ve MapReduce'un girdi ve çıktılarını tuttuğu dosya sistemini anlatır.
+
+Önce [8.13](/dagitik-sistemler/mapreduce-ve-gfs/) dersini okumanı öneririz. Nesne depolama tarafındaki modern karşılığını [9.10](/ileri-seviye/s3-benzeri-depolama/)'da tasarladık.
+
+## Hangi problemi çözüyordu
+
+Google, binlerce ucuz diskli makinede yüzlerce terabaytlık veri tutuyordu. Mevcut dağıtık dosya sistemleri, küçük dosyalar ve rastgele yazmalar için tasarlanmıştı ve bu ölçekte ne performansı ne de arıza toleransını karşılıyordu. Üstelik Google'ın iş yükü çok farklıydı: dosyalar büyük, yazmalar çoğunlukla **sona ekleme**, okumalar çoğunlukla **sıralı** ve tek tek isteklerin gecikmesinden çok toplam **bant genişliği** önemliydi.
+
+## Ana fikirler
+
+1. **Arıza istisna değil, normaldir.** Binlerce ucuz makinede her gün disk, makine ve ağ arızaları olur; izleme, hata tespiti ve otomatik kurtarma tasarımın merkezindedir.
+2. **Tek master, büyük chunk'lar.** Bütün meta veri tek bir master'ın belleğindedir; dosyalar 64 MB'lık chunk'lara bölünür ve her chunk üç chunk sunucusunda kopyalanır. Büyük chunk'lar master'daki meta veriyi ve istemci-master trafiğini küçük tutar.
+3. **Kontrol ile veriyi ayırmak.** İstemci master'a yalnızca "chunk nerede?" diye sorar; veri doğrudan chunk sunucularıyla akar. Master darboğaz olmaz.
+4. **Kiralarla sıra.** Her chunk için master bir kopyaya **kira** verir (birincil kopya); o kopya, chunk'a yapılan bütün değişikliklerin sırasını belirler.
+5. **Gevşek tutarlılık, uygulamayla işbirliği.** GFS, POSIX'in katı tutarlılığını sunmaz; uygulamalar kayıtlarına kontrol toplamı ve benzersiz kimlik ekleyerek tekrarları ve bozuk bölgeleri kendileri ayıklar.
+
+<Diyagram
+  baslik="Kontrol ve veri ayrı yollardan"
+  ipucu="master yalnızca yer söyler"
+  kutular={[
+    { id: "ist", ad: "İstemci", alt: "yerleri cache'ler", tur: "istemci", x: 0, y: 1 },
+    { id: "mas", ad: "Master", alt: "meta veri bellekte", tur: "sunucu", x: 1.5, y: 0 },
+    { id: "bir", ad: "Birincil kopya", alt: "kira sahibi", tur: "sunucu", x: 1.5, y: 2 },
+    { id: "ik1", ad: "İkincil kopya", tur: "sunucu", x: 3, y: 1.3 },
+    { id: "ik2", ad: "İkincil kopya", tur: "sunucu", x: 3, y: 2.7 },
+  ]}
+  oklar={[
+    { den: "ist", e: "mas", etiket: "nerede?" },
+    { den: "ist", e: "bir", etiket: "veri" },
+    { den: "bir", e: "ik1" },
+    { den: "bir", e: "ik2" },
+    { den: "mas", e: "ik1", kesikli: true },
+  ]}
+  vurgu={["bir"]}
+  aciklama="İstemci master'dan chunk'ın hangi sunucularda olduğunu ve kiranın hangi kopyada olduğunu öğrenir. Veriyi kopyalara gönderir; birincil kopya yazmaya bir sıra numarası verir ve ikincil kopyalara aynı sırayla uygulatır. Master chunk sunucularıyla düzenli kalp atışlarıyla haberleşir."
+/>
+
+## Bölüm bölüm okuma rehberi
+
+**1. Giriş.** Dört gözlemi not et: arızalar normaldir, dosyalar büyüktür, dosyalar çoğunlukla sona eklenerek değişir, uygulama ile dosya sistemini birlikte tasarlamak esneklik verir. Makalenin bütün kararları bu dört gözleme dayanır.
+
+**2. Tasarıma genel bakış.** En uzun ve en önemli bölüm.
+
+- Varsayımlar listesi: her birini sonraki bir kararla eşleştir.
+- Mimari: master, chunk sunucuları, istemci; istemcinin neden veri cache'lemediğini ama meta veriyi cache'lediğini anla.
+- Tek master: neden riskli olduğu ve riskin nasıl küçültüldüğü.
+- Chunk boyutu: 64 MB'ın avantajları ve küçük dosyalarda yarattığı "sıcak nokta" problemi.
+- Meta veri: hangi bilgilerin kalıcı (işlem günlüğünde), hangilerinin kalıcı olmadığı (chunk konumları: master açılışta chunk sunucularına sorar). Bu ayrım çok öğreticidir.
+- **Tutarlılık modeli:** "consistent" ve "defined" bölge ayrımını yavaşça oku; tablodaki her hücreyi bir örnekle doldurmaya çalış. Makalenin en zor kısmı burasıdır.
+
+**3. Sistem etkileşimleri.** Kiralar ve değişiklik sırası (numaralı adımlar), veri akışının kopyalar arasında zincir halinde iletilmesi ([8.10](/dagitik-sistemler/chain-replication/)), atomik kayıt ekleme ve anlık görüntü (copy-on-write). Kayıt eklemenin neden "en az bir kez" anlamı taşıdığına dikkat et.
+
+**4. Master işlemleri.** Ad alanı kilitleri, kopya yerleşimi (raflar arası), yeniden kopyalama önceliği, yeniden dengeleme, tembel çöp toplama ve chunk sürüm numaralarıyla eski kopyaların tespiti.
+
+**5. Arıza toleransı ve teşhis.** Hızlı kurtarma, master'ın kopyalanması ve "gölge master"lar, kontrol toplamlarıyla veri bütünlüğü ([9.7](/ileri-seviye/veri-butunlugu/)).
+
+**6. Ölçümler.** Mikro testler ve gerçek kümeler; okuma, yazma ve ekleme hızlarının farkına bak.
+
+**7. Deneyimler.** Üretimde karşılaşılan disk ve işletim sistemi sorunları; kısa ama gerçekçi.
+
+## Terim sözlüğü
+
+| Makaledeki terim | Türkçe açıklama |
+|---|---|
+| chunk / chunkserver | Dosyanın 64 MB'lık parçası / chunk'ları diskinde tutan sunucu |
+| chunk handle | Master'ın her chunk'a verdiği değişmez, benzersiz 64 bitlik kimlik |
+| master | Ad alanını, dosya-chunk eşlemesini ve kopyaların yerini tutan tek koordinatör |
+| operation log | Meta veri değişikliklerinin kalıcı ve kopyalanan günlüğü |
+| checkpoint | Günlüğün yeniden oynatma süresini kısaltan anlık görüntü |
+| lease / primary / secondary | Kira / kirayı tutan ve sırayı belirleyen kopya / diğer kopyalar |
+| mutation | Chunk'ın içeriğini değiştiren yazma ya da ekleme |
+| record append | GFS'in seçtiği bir konumda, en az bir kez atomik olarak yapılan ekleme |
+| consistent / defined | Bütün istemciler aynı veriyi görür / ve bu veri bir yazmanın tamamını yansıtır |
+| re-replication | Kopya sayısı düşen chunk'ın yeniden kopyalanması |
+| stale replica | Kaçırdığı değişiklikler yüzünden eskimiş kopya (sürüm numarasıyla tespit edilir) |
+| shadow master | Gecikmeli, salt okunur master kopyası |
+| garbage collection | Silinen dosyaların ve sahipsiz chunk'ların tembel olarak temizlenmesi |
+
+## Bugün ne kaldı
+
+| Makaledeki karar | Bugünkü karşılığı |
+|---|---|
+| Tek master, meta veri bellekte | Meta veri sayısı tek makineyi aştı; dağıtık meta veri katmanları (GFS'in halefi de buna geçti) |
+| 3 tam kopya | Soğuk veride erasure coding ile çok daha az ek alan ([9.10](/ileri-seviye/s3-benzeri-depolama/)) |
+| Kontrol ve veri yolunun ayrılması | Bütün büyük depolama sistemlerinde standart |
+| Kayıt ekleme ve uygulama tarafında tekrar ayıklama | Yalnızca eklenen loglar ve tekrar edilebilir tüketiciler ([9.9](/ileri-seviye/mesaj-kuyrugu/)) |
+| Gevşek tutarlılık | Modern nesne depoları güçlü tutarlılık sunmaya yöneldi |
+| Tembel çöp toplama | Hâlâ yaygın: silme önce işaretler, arka planda temizler |
+
+<Tuzak>
+**GFS'i genel amaçlı bir dosya sistemi sanmak.** Küçük dosyalar, rastgele yazmalar ve düşük gecikme için tasarlanmamıştır; varsayımlar bölümü bunu açıkça söyler.
+
+**Tutarlılık tablosunu hızla geçmek.** Eşzamanlı yazmaların bölgeyi "tutarlı ama tanımsız" bırakabilmesi, uygulamaların neden kontrol toplamı ve kimlik eklediğini açıklar.
+
+**Tek master'ı naif bir hata sanmak.** Makale riski bilinçli alır: master veri yolunda değildir, meta veri küçüktür, günlük kopyalanır ve gölge master'lar okumaları sürdürür. Bu karar ancak yıllar sonra meta veri büyüdüğünde sınırına ulaştı.
+
+**Kayıt eklemenin tam bir kez olduğunu düşünmek.** Başarısız bir ekleme yeniden denendiğinde bazı kopyalarda kayıt iki kez bulunabilir; tekrarları ayıklamak okuyucunun işidir.
+</Tuzak>
+
+<KendiniSina soru="Okurken sor: master chunk konumlarını neden kalıcı olarak saklamaz?">
+Chunk'ların hangi sunucuda olduğunun asıl doğru kaynağı chunk sunucularının kendisidir: diskler bozulur, sunucular kapanır, yeniden adlandırılır. Master bu bilgiyi kalıcı tutsaydı, sürekli chunk sunucularıyla tutarlı tutmak zorunda kalırdı. Bunun yerine master açıldığında ve kalp atışlarıyla düzenli olarak her chunk sunucusuna hangi chunk'ları tuttuğunu sorar. Böylece kalıcı tutulan meta veri küçük kalır ve tutarsızlık sorunu baştan ortadan kalkar.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: veri neden önce bütün kopyalara gönderilir de yazma emri ayrıca verilir?">
+Veri akışı ile kontrol akışı ayrılmıştır. İstemci veriyi kopyalara ağ topolojisine göre en yakından başlayarak zincir halinde iletir; böylece her makinenin giden bant genişliği tam kullanılır. Veri bütün kopyalarda arabelleğe alındıktan sonra istemci birincil kopyaya yazma emrini gönderir; birincil kopya ona bir sıra numarası verir ve ikincillere aynı sırayla uygulatır. Böylece sıralama hafif kontrol mesajlarıyla yapılır, büyük veri ise ağın en verimli olduğu yoldan akar.
+</KendiniSina>
+
+<KendiniSina soru="Okurken sor: GFS'te silinen bir dosya neden hemen yer açmaz?">
+Silme, dosyayı gizli bir adla yeniden adlandırır ve silme zamanını kaydeder. Master'ın düzenli ad alanı taraması, birkaç günden eski gizli dosyaları ve hiçbir dosyaya ait olmayan chunk'ları bulur; chunk sunucuları kalp atışlarında bu chunk'ların silindiğini öğrenir. Bu tembel yaklaşım, mesajları kaybolan ya da o anda kapalı olan sunucularda bile sonunda doğru sonuca ulaşır ve yanlışlıkla silinen dosyaların kurtarılmasına zaman tanır. Bedeli, yerin hemen geri kazanılmamasıdır.
+</KendiniSina>
+
+<Ozet>
+- 2003, Google: büyük dosyalar, sona eklemeler, sıralı okumalar ve bant genişliği için bir dosya sistemi.
+- **Tek master** meta veriyi bellekte tutar; **64 MB'lık chunk'lar** üç **chunk sunucusunda** kopyalanır.
+- **Kontrol ve veri ayrı**: master yalnızca yer söyler; veri kopyalar arasında zincir halinde akar.
+- **Kiralar** değişiklik sırasını birincil kopyada belirler; **kayıt ekleme** en az bir kez atomiktir.
+- **Gevşek tutarlılık**: uygulamalar kontrol toplamları ve kimliklerle işbirliği yapar.
+- En zor kısım **tutarlılık modeli** (2. bölüm); bugünün halefleri dağıtık meta veri ve erasure coding'e geçti.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"GFS'te bir dosya nasıl saklanır?"**
+
+"Dosya 64 MB'lık parçalara, yani chunk'lara bölünür. Her chunk varsayılan olarak üç farklı chunk sunucusunda kopyalanır. Tek bir master, dosya adlarını, her dosyanın hangi chunk'lardan oluştuğunu ve her chunk'ın hangi sunucularda olduğunu bellekte tutar. İstemci okumak istediğinde master'a chunk'ın yerini sorar, sonra veriyi doğrudan chunk sunucusundan okur."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"GFS tek master'ın darboğaz olmasını nasıl önler?"**
+
+"Master veri yolunda değildir: istemciler master'a yalnızca chunk konumlarını sorar ve bu cevabı cache'ler, verinin kendisi doğrudan chunk sunucularıyla akar. Chunk'ların büyük olması, master'daki meta veri miktarını ve istemcilerin master'a sorma sıklığını azaltır. Değişikliklerin sırasını master değil, kirayı tutan birincil kopya belirler. Master'ın durumu kopyalanan bir işlem günlüğüyle korunur ve gölge master'lar okumaları sürdürebilir."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"GFS'in tutarlılık modeli neden gevşek ve bunun uygulamalara etkisi ne?"**
+
+"GFS POSIX tutarlılığı yerine iş yüküne uygun, daha ucuz bir model seçti. Seri ve başarılı yazmalar bölgeyi tanımlı bırakır; eşzamanlı yazmalar tutarlı ama tanımsız bir bölge, yani parçaların karıştığı ama herkesin aynı şeyi gördüğü bir bölge bırakabilir; başarısız yazmalar tutarsızlık yaratır. Kayıt ekleme en az bir kez atomiktir, bu yüzden tekrarlar ve dolgu bölgeleri olabilir. Uygulamalar buna yazmak yerine eklemeyi tercih ederek, kayıtlara kontrol toplamı ve benzersiz kimlik koyarak ve okurken tekrarları ve bozuk kayıtları atlayarak uyum sağlar. Bu, uygulama ile depolama katmanını birlikte tasarlamanın bir örneğidir; bedeli, her uygulamanın bu disiplini öğrenmesidir. Sonraki nesil sistemler bu yükü uygulamalardan almak için daha güçlü garantilere yöneldi."
+</Mulakat>
+
+<Gezinti ders="makale-gfs" />

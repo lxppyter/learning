@@ -1,0 +1,172 @@
+export const metadata = {
+  title: "8.12 Ölçekte cache tutarlılığı",
+  description: "Milyarlarca okumayı karşılayan bir cache katmanını veritabanıyla tutarlı tutmak: yazarken cache'i güncellemek yerine silmek, eski değeri geri yazan yarışlar ve kira (lease) jetonları, aynı anda kaçıran istekleri birleştirmek, silmeleri veritabanının değişiklik akışından yaymak, bölgeler arası kopyalama gecikmesi ve uzak işaretleri, soğuk cache'leri ısıtmak.",
+};
+
+<Baslik
+  ders="cache-tutarliligi"
+  lead="Cache, bir veritabanının önüne konduğunda bir kopya yaratır; her kopya gibi o da eskiyebilir. Birkaç sunucuda bu, birkaç saniyelik eski veri demektir. Yüzlerce cache sunucusu, birkaç veri merkezi ve saniyede milyonlarca okumada ise küçük yarışlar kalıcı tutarsızlıklara, tek bir silme dalgası veritabanının çöküşüne dönüşebilir. Bu ders büyük sosyal ağların cache katmanlarında öğrenilen dersleri anlatıyor."
+/>
+
+<Senaryo>
+Fincan'ın kahveci profilleri veritabanının önündeki büyük bir cache katmanından okunuyordu ([3.5](/buyume/cache-stratejileri/)). Kural basitti: profil güncellenince veritabanına yaz, sonra cache'teki değeri yeni profille değiştir.
+
+Bir kahveci çalışma saatlerini değiştirdi ve sayfasında hâlâ eski saatler görünüyordu. Bir saat sonra da, bir gün sonra da. TTL bir haftaydı. Ekip incelediğinde şu sırayı buldu: iki çalışan saatleri neredeyse aynı anda iki kez değiştirmişti; veritabanında son değer doğruydu, ama cache'e son yazılan **ilk** değişiklikti.
+
+Aynı hafta bir başka sorun yaşandı: kampanya sayfasının cache'teki değeri silindiğinde, aynı saniyede 8.000 istek veritabanına aynı sorguyu gönderdi ve veritabanı bir dakika cevap veremedi.
+</Senaryo>
+
+## Silmek, güncellemekten iyidir
+
+Look-aside cache'te ([3.5](/buyume/cache-stratejileri/)) okuma şöyle çalışır: cache'e bak; yoksa veritabanından oku ve cache'e koy. Yazmada iki seçenek vardır: cache'teki değeri **güncellemek** ya da **silmek**.
+
+Güncellemek, senaryodaki yarışa açıktır:
+
+1. A saatleri "09-18" yapar, veritabanına yazar.
+2. B saatleri "08-20" yapar, veritabanına yazar. Veritabanında son değer "08-20".
+3. B cache'e "08-20" yazar.
+4. A'nın cache yazması gecikmiştir ve şimdi gelir: cache'e "09-18" yazar.
+
+Cache artık veritabanıyla **kalıcı olarak** farklıdır; TTL dolana kadar düzelmez. Silmek bu yarışı ortadan kaldırır: iki yazma da yalnızca cache'teki anahtarı siler. Silmeler hangi sırayla gelirse gelsin sonuç aynıdır: anahtar yoktur ve bir sonraki okuma veritabanından güncel değeri getirir. Silme **tekrar edilebilir** ve **sıradan bağımsızdır**; güncelleme değildir.
+
+## Hâlâ kalan yarış: eski değeri geri koymak
+
+Silmek her yarışı çözmez. Okuyanın kaçırma sonrası cache'e yazması da bir yazmadır:
+
+1. Okuyucu R cache'te bulamaz, veritabanından "09-18" okur.
+2. Yazıcı W veritabanına "08-20" yazar ve cache'teki anahtarı siler (zaten yoktu).
+3. R, elindeki eski "09-18" değerini cache'e yazar.
+
+Cache yine eskidir ve yine TTL'e kadar öyle kalır. Bu yarış nadir görünür, ama saniyede milyonlarca okumada her gün binlerce kez olur.
+
+### Kira jetonları
+
+Çözüm, cache'in kaçırma sonrası yazmalara **izin vermesidir**: okuyucu kaçırdığında cache ona bir **kira jetonu** (lease token) verir. Okuyucu veritabanından okuduğu değeri cache'e yazarken bu jetonu da gönderir. Bu arada anahtar **silindiyse**, cache o jetonu geçersiz kılmıştır ve yazmayı reddeder.
+
+Yukarıdaki sırada 2. adımdaki silme, R'nin jetonunu geçersiz kılar; 3. adımda R'nin eski değeri reddedilir. Bir sonraki okuma veritabanından güncel değeri alır. Bu, iyimser eşzamanlılığın cache'teki karşılığıdır: "okuduğumdan beri kimse dokunmadıysa yaz" ([8.11](/dagitik-sistemler/optimistic-concurrency/)).
+
+<Diyagram
+  baslik="Kira jetonuyla eski değeri engellemek"
+  ipucu="silme jetonu geçersiz kılar"
+  kutular={[
+    { id: "r", ad: "Okuyucu", alt: "jeton: 41", tur: "sunucu", x: 0, y: 0 },
+    { id: "w", ad: "Yazıcı", tur: "sunucu", x: 0, y: 1.6 },
+    { id: "c", ad: "Cache", alt: "jeton 41 geçersiz", tur: "cache", x: 1.5, y: 1.6 },
+    { id: "db", ad: "Veritabanı", alt: "08-20", tur: "veri", x: 3, y: 0 },
+  ]}
+  oklar={[
+    { den: "r", e: "c", etiket: "eski değer + 41", kesikli: true },
+    { den: "w", e: "c", etiket: "sil" },
+    { den: "w", e: "db", etiket: "yaz" },
+    { den: "r", e: "db", etiket: "oku", kesikli: true },
+  ]}
+  vurgu={["c"]}
+  aciklama="Okuyucu kaçırınca cache'ten 41 numaralı jetonu aldı ve veritabanından eski değeri okudu. Bu arada yazıcı veritabanına yeni değeri yazdı ve cache'teki anahtarı sildi; silme 41 numaralı jetonu geçersiz kıldı. Okuyucu eski değeri jetonuyla yazmaya çalıştığında cache reddeder."
+/>
+
+## Aynı anda kaçıranlar
+
+Senaryodaki ikinci sorun cache çığıdır ([7.9](/orta-problemler/dagitik-cache/)): popüler bir anahtar silindiğinde binlerce istek aynı anda kaçırır ve aynı sorguyu veritabanına gönderir. Kira jetonları bunu da çözer: cache, bir anahtar için belirli bir süre içinde **yalnızca bir** jeton verir (örneğin 10 saniyede bir). Jetonu alan okuyucu veritabanına gider; jeton alamayanlara cache "biraz bekle ve tekrar dene" der. Birkaç milisaniye sonra tekrar denediklerinde değer cache'tedir.
+
+Bazı veriler için kısa süreli eski değer kabul edilebilir; o zaman cache, silinen değeri hemen atmak yerine kısa bir süre "eski" olarak işaretli tutar ve jeton alamayanlara onu döner. Kampanya sayfası birkaç saniye eski gösterilir ama veritabanı korunur.
+
+<Hesap title="Kira jetonlarının veritabanına etkisi">
+1. Popüler bir anahtar saniyede **80.000** kez okunuyor; bir veritabanı sorgusu **20 ms**.
+2. Anahtar silindiğinde, ilk okuyucunun değeri cache'e geri yazması ~20 ms sürer. Bu sürede gelen 80.000 × 0,02 = **1.600** okuma kaçırır.
+3. Jetonsuz: 1.600 aynı sorgu veritabanına. Saniyede birkaç kez güncellenen bir anahtar için bu sürekli bir dalga demektir.
+4. Jetonla: veritabanına **1** sorgu; diğer 1.599 okuma birkaç milisaniye bekleyip cache'ten okur ya da eski değeri alır.
+5. Büyük sosyal ağların ölçümlerinde bu yöntem, en yoğun anahtarlarda veritabanı sorgularını saniyede on binlerden birkaç yüze indirmiştir.
+</Hesap>
+
+## Silmeleri kim gönderir?
+
+Uygulama sunucularının her yazmadan sonra cache silmesi göndermesi iki soruna açıktır: sunucu, veritabanına yazdıktan sonra ama silmeyi göndermeden önce çökerse silme hiç gönderilmez; ve aynı veriye yazan her yeni kod yolu silmeyi hatırlamak zorundadır.
+
+Daha sağlam yol, silmeleri **veritabanının değişiklik akışından** üretmektir ([5.4](/asenkron-ve-mimari/cdc-ve-event-sourcing/)): veritabanının commit edilmiş işlem günlüğünü okuyan bir süreç, her değişen satır için ilgili cache anahtarlarının silmesini yayınlar. Commit edilen her değişiklik **mutlaka** bir silmeye dönüşür; silmeler kaybolursa akıştaki konumdan yeniden oynatılır. Uygulama sunucuları yine de kendi yazdıklarını hemen silebilir (kullanıcının kendi yazdığını görmesi için), ama doğruluğun güvencesi akıştır.
+
+Yüzlerce cache sunucusuna tek tek silme göndermek de pahalıdır; silmeler toplanıp anahtarın bulunduğu sunuculara gruplar halinde gönderilir.
+
+## Bölgeler arası: kopya gecikmesi
+
+Birden çok bölgede çalışan bir sistemde genellikle tek bir **ana bölge** yazmaları alır; diğer bölgelerin veritabanları onun eşzamansız kopyasıdır ([4.3](/veri-katmani/replikasyon/)). Her bölgenin kendi cache'i vardır. Yeni bir yarış ortaya çıkar:
+
+1. Frankfurt'taki bir kullanıcı profilini günceller; yazma İstanbul'daki ana veritabanına gider.
+2. Frankfurt'taki cache anahtarı silinir.
+3. Kullanıcı sayfayı yeniler; Frankfurt cache'i kaçırır ve **Frankfurt veritabanı kopyasından** okur. Ama kopya henüz güncellenmemiştir: eski profil cache'e yazılır.
+
+Çözümler:
+
+- **Silmeleri kopyalamayla sıraya koymak:** her bölgenin silmeleri, o bölgenin **kendi veritabanı kopyasının** değişiklik akışından üretilir. Böylece bir bölgede silme, ancak o bölgenin kopyası değişikliği aldıktan sonra yapılır; kaçıran okuma artık güncel kopyayı okur.
+- **Uzak işaretleri:** yazmayı yapan bölge, anahtar için kısa ömürlü bir "bu anahtar az önce uzakta yazıldı" işareti koyar. Bu işaret varken o bölgedeki kaçırmalar yerel kopyadan değil, **ana bölgeden** okur. Kopya yetişip silme ulaştığında işaret kalkar. Daha yavaş ama güncel bir okuma, kısa bir süre için ödenir.
+
+## Soğuk cache'ler ve yedek havuzlar
+
+- **Yeni ya da yeniden başlayan bir cache kümesi** boştur; bütün okumalar kaçırır ve veritabanına gider. Soğuk küme, kaçırdığında veritabanı yerine **ılık bir kümeden** (başka bir cache kümesinden) okuyarak ısıtılır; birkaç saat içinde kendi başına çalışır hale gelir. Bu sırada silme ile ılık kümeden okuma arasındaki yarışlara karşı, silinen anahtarlar kısa bir süre yeniden doldurulmaz.
+- **Cache sunucusu çökerse** anahtarları başka sunuculara dağıtmak, onların da yükünü ve kaçırmalarını artırır. Bunun yerine küçük bir **yedek havuz** kullanılabilir: çöken sunucunun anahtarları geçici olarak bu havuza yönlendirilir; değerler kısa TTL ile tutulur ve veritabanı ani bir dalgadan korunur.
+
+<Takas title="Yazmada cache ile ne yapmalı?">
+| | Cache'i güncelle | Cache'i sil | Sil + kira jetonu | Değişiklik akışından sil |
+|---|---|---|---|---|
+| Eşzamanlı yazma yarışı | Kalıcı eski değer | Yok | Yok | Yok |
+| Okuma-yazma yarışı (eski değer geri yazılır) | Var | Var | Yok | Jetonla birlikte yok |
+| Çığ koruması | Yok | Yok | Var | Jetonla birlikte var |
+| Kayıp silme | Uygulamaya bağlı | Uygulamaya bağlı | Uygulamaya bağlı | Akış yeniden oynatılır |
+| Karmaşıklık | Düşük | Düşük | Orta | Yüksek |
+</Takas>
+
+<Zihin title="müze kapısındaki tabela">
+Bir müzenin kapısında açılış saatlerini gösteren bir tabela var (cache); asıl saatler müdürlüğün defterinde (veritabanı). Saatler değişince müdürlük tabelaya yeni saati yazmaya bir görevli gönderir. İki görevli farklı zamanlarda iki farklı değişikliği götürürse ve yavaş olanı sonra varırsa, tabelada eski saat kalır (güncelleme yarışı). Bunun yerine müdürlük görevliye yalnızca "tabelayı kaldır" der; tabelası olmayan kapıya gelen ziyaretçi müdürlüğe sorar (silmek).
+
+Bir ziyaretçi tabela yokken müdürlüğe sordu ve cevabı tabelaya yazmak için geri dönüyor; bu arada saatler yine değişti. Kapıdaki bekçi, ziyaretçinin elindeki numaralı fişe bakar: "Senin fişinden sonra tabela yeniden kaldırıldı, senin bilgin eski." (Kira jetonu.) Ve tabela kaldırıldığında kapıda bekleyen yüz kişinin hepsi müdürlüğe koşmaz; bekçi birini gönderir, diğerlerine "biraz bekleyin" der.
+</Zihin>
+
+<Tuzak>
+**Yazmada cache'i güncellemek.** Eşzamanlı yazmalar farklı sırayla ulaşırsa cache kalıcı olarak eskir. Silmek sıradan bağımsızdır.
+
+**Kaçırma sonrası yazmaları kontrolsüz bırakmak.** Okuyucunun elindeki eski değer, araya giren bir silmeden sonra cache'e yazılabilir. Kira jetonu ya da sürüm kontrolü kullan.
+
+**Silmeleri yalnızca uygulama koduna bırakmak.** Çöken bir sunucu ya da silmeyi unutan bir kod yolu, kalıcı eski değerler bırakır. Silmeleri commit edilmiş değişiklik akışından üret.
+
+**Çok bölgeli sistemlerde yerel kopyanın gecikmesini unutmak.** Silme kopyadan önce ulaşırsa, kaçıran okuma eski kopyadan eski değeri cache'e geri koyar.
+</Tuzak>
+
+<KendiniSina soru="Neden cache'i yazmada güncellemek yerine silmek daha güvenlidir?">
+İki eşzamanlı yazma, cache'e farklı sırayla ulaşabilir. Güncellemede son ulaşan değer kalır ve bu, veritabanındaki son değer olmayabilir; cache TTL dolana kadar eski kalır. Silmede ise iki yazma da yalnızca anahtarı kaldırır; hangi sırayla gelirlerse gelsinler sonuç aynıdır ve bir sonraki okuma veritabanından güncel değeri alır. Silme tekrar edilebilir ve sıradan bağımsızdır.
+</KendiniSina>
+
+<KendiniSina soru="Silmeleri veritabanının değişiklik akışından üretmek neyi garanti eder, neyi garanti etmez?">
+Commit edilen her değişikliğin eninde sonunda ilgili cache anahtarlarını sileceğini garanti eder: uygulama sunucusu yazdıktan sonra çökse bile silme kaybolmaz, çünkü akıştaki konumdan yeniden oynatılabilir; yeni kod yolları da silmeyi unutamaz. Ama silmenin anında olacağını garanti etmez; akışın gecikmesi kadar kısa bir süre eski değer okunabilir. Ayrıca okuyucunun elindeki eski değeri cache'e geri yazması gibi yarışları tek başına çözmez; bunun için kira jetonları gerekir.
+</KendiniSina>
+
+<KendiniSina soru="Frankfurt'taki bir kullanıcı profilini güncelliyor ve hemen eski profili görüyor. Ana veritabanı İstanbul'da. Ne oluyor, nasıl düzeltirsin?">
+Yazma İstanbul'daki ana veritabanına gitti ve Frankfurt'taki cache silindi; ama kullanıcının bir sonraki okuması Frankfurt cache'inde kaçırdı ve henüz güncellenmemiş Frankfurt veritabanı kopyasından okudu, eski profil de cache'e yazıldı. Frankfurt'taki silmeleri Frankfurt kopyasının değişiklik akışından üretirim, böylece silme ancak kopya güncellendikten sonra olur. Kullanıcının kendi yazdığını hemen görmesi için yazmanın yapıldığı anahtara kısa ömürlü bir uzak işareti koyarım; bu işaret varken kaçıran okumalar ana bölgeden okur.
+</KendiniSina>
+
+<Ozet>
+- Look-aside cache'te yazmada değeri **silmek**, güncellemekten güvenlidir: sıradan bağımsız ve tekrar edilebilir.
+- Kaçıran okuyucu **eski değeri geri yazabilir**; **kira jetonları** araya giren silmeden sonra bu yazmayı reddeder.
+- Kira jetonları **çığı** da önler: bir anahtar için bir süre yalnızca bir okuyucu veritabanına gider.
+- Silmeler **değişiklik akışından** üretilirse hiçbir commit edilmiş değişiklik silmesiz kalmaz.
+- Çok bölgede silmeler **yerel kopyanın** akışından gelmeli; yazmanın hemen ardından okumalar için **uzak işaretleri**.
+- **Soğuk kümeler** ılık kümelerden ısıtılır; çöken sunucular için **yedek havuz** veritabanını korur.
+</Ozet>
+
+<Mulakat seviye="junior">
+**"Bir veri güncellendiğinde cache'teki değeri güncellemek mi yoksa silmek mi daha iyidir?"**
+
+"Genellikle silmek daha iyidir. İki güncelleme aynı anda yapılırsa ve cache'e farklı sırayla ulaşırsa, güncelleme yönteminde cache'te veritabanındakinden farklı, eski bir değer kalabilir ve bu TTL dolana kadar düzelmez. Silmede ise sıra önemli değildir: anahtar kaldırılır ve bir sonraki okuma veritabanından güncel değeri getirip cache'e koyar."
+</Mulakat>
+
+<Mulakat seviye="mid">
+**"Cache'i sildiğimiz halde bazen eski değerler kalıcı olarak cache'te görünüyor. Sebebi ne olabilir?"**
+
+"Büyük ihtimalle bir okuma ve yazma yarışı: bir okuyucu cache'te kaçırdı ve veritabanından eski değeri okudu; bu arada yazıcı yeni değeri yazıp cache'i sildi; okuyucu da elindeki eski değeri cache'e yazdı. Cache bunu bilemediği için değer TTL dolana kadar eski kalır. Bunu kira jetonuyla çözerim: kaçırmada okuyucuya bir jeton verilir, araya giren silme jetonu geçersiz kılar ve okuyucunun eski değeri yazma isteği reddedilir. Ayrıca silmelerin hiç kaybolmaması için onları veritabanının değişiklik akışından üretirim."
+</Mulakat>
+
+<Mulakat seviye="senior">
+**"Birden çok bölgede çalışan büyük bir cache katmanının tutarlılığını nasıl tasarlar ve ölçersin?"**
+
+"Yazmaları ana bölgede, okumaları her bölgenin kendi veritabanı kopyası ve cache'iyle karşılarım. Her bölgedeki cache silmelerini, o bölgenin veritabanı kopyasının değişiklik akışından üretirim ki silme yerel kopya güncellendikten sonra olsun. Kaçırma sonrası yazmaları kira jetonlarıyla korur, aynı jetonlarla çığları sınırlarım. Kullanıcıların kendi yazdıklarını hemen görmesi için uzak işaretleriyle kısa süre ana bölgeden okurum. Tutarlılığı ölçmek için cache'ten rastgele örnek anahtarlar alıp veritabanıyla karşılaştıran sürekli bir denetim çalıştırır, tutarsız anahtar oranını ve bunların ne kadar sürede düzeldiğini metrik olarak izlerim. Bu oran bir hedefi aşarsa hangi yarışın ya da hangi kayıp silmenin sorumlu olduğunu bulmak için anahtarların geçmişini kaydederim."
+</Mulakat>
+
+<Gezinti ders="cache-tutarliligi" />
