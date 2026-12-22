@@ -6,9 +6,9 @@ const nextConfig = {
   output: "export",
   // Published on GitHub Pages at lxppyter.github.io/huginn, so every link
   // and asset path starts with /huginn.
-  basePath: "/huginn",
+  basePath: "/learning/huginn",
   // The search box needs the base path to load the Pagefind index.
-  env: { NEXT_PUBLIC_BASE_PATH: "/huginn" },
+  env: { NEXT_PUBLIC_BASE_PATH: "/learning/huginn" },
   trailingSlash: true,
   images: { unoptimized: true },
   // Keep generated editor-assistant files out of the project.

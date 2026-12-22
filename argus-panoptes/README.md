@@ -6,7 +6,7 @@ Argus Panoptes, data structures, algorithms ve problem çözme pattern'larını 
 
 *Argus Panoptes, Yunan mitolojisinde yüz gözlü, hiçbir şeyi gözden kaçırmayan devdir.*
 
-**Site:** https://lxppyter.github.io/argus-panoptes/
+**Site:** https://lxppyter.github.io/learning/argus-panoptes/
 
 ![Ana sayfa](docs/screenshots/ana-sayfa.png)
 

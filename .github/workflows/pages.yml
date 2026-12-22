@@ -1,0 +1,68 @@
+# Builds every site in this repository and publishes them together to
+# GitHub Pages (lxppyter.github.io/learning) on every push to main.
+# Each site is built in its own folder and copied to the same path under
+# the published site, so each one keeps its own basePath.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            muninn/package-lock.json
+            huginn/package-lock.json
+            argus-panoptes/package-lock.json
+
+      - name: Build muninn
+        working-directory: muninn
+        run: npm ci && npm run build
+      - name: Build huginn
+        working-directory: huginn
+        run: npm ci && npm run build
+      - name: Build argus-panoptes
+        working-directory: argus-panoptes
+        run: npm ci && npm run build
+
+      - name: Collect the sites
+        run: |
+          mkdir -p site/docker-notes
+          cp index.html site/
+          cp -r muninn/out site/muninn
+          cp -r huginn/out site/huginn
+          cp -r argus-panoptes/out site/argus-panoptes
+          cp docker-notes/index.html docker-notes/app.js docker-notes/style.css site/docker-notes/
+          # Without this file GitHub Pages skips folders starting with "_" (_next).
+          touch site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

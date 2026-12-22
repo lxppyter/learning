@@ -59,7 +59,7 @@ export function Navbar() {
               </div>
             </HoverCardContent>
           </HoverCard>
-          <a href="https://github.com/lxppyter/argus-panoptes" target="_blank" rel="noreferrer" aria-label="GitHub" className="text-muted-foreground hover:text-foreground">
+          <a href="https://github.com/lxppyter/learning/tree/main/argus-panoptes" target="_blank" rel="noreferrer" aria-label="GitHub" className="text-muted-foreground hover:text-foreground">
             <Github className="w-5 h-5" />
           </a>
         </div>
@@ -82,7 +82,7 @@ export function Navbar() {
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <a href="https://github.com/lxppyter/argus-panoptes" target="_blank" rel="noreferrer" className="flex items-center gap-2">
+                <a href="https://github.com/lxppyter/learning/tree/main/argus-panoptes" target="_blank" rel="noreferrer" className="flex items-center gap-2">
                   <Github className="w-4 h-4" /> GitHub
                 </a>
               </DropdownMenuItem>

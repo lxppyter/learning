@@ -1,4 +1,4 @@
-// Serves the built site (out/) at http://localhost:3420/muninn/, the same
+// Serves the built site (out/) at http://localhost:3420/learning/muninn/, the same
 // path it has on GitHub Pages, so the static build and its search index can
 // be checked locally. Usage: npm run build && npm run serve:out
 import { createServer } from "node:http";
@@ -6,7 +6,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 
 const ROOT = join(process.cwd(), "out");
-const BASE = "/muninn";
+const BASE = "/learning/muninn";
 const PORT = Number(process.env.PORT ?? 3420);
 const TYPES = {
   ".html": "text/html; charset=utf-8",

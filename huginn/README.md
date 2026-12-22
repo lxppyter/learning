@@ -6,7 +6,7 @@ Huginn, sistem tasarımını sıfırdan anlatan Türkçe bir rehberdir. Temeller
 
 *Huginn, İskandinav mitolojisinde Odin'in düşünceyi temsil eden kuzgunudur.*
 
-**Site:** https://lxppyter.github.io/huginn/
+**Site:** https://lxppyter.github.io/learning/huginn/
 
 ![Ana sayfa](docs/screenshots/ana-sayfa.png)
 

@@ -6,7 +6,7 @@ Muninn is a Turkish walkthrough of the official PostgreSQL 19 documentation. It 
 
 *Muninn is Odin's raven of memory in Norse mythology.*
 
-**Site:** https://lxppyter.github.io/muninn/
+**Site:** https://lxppyter.github.io/learning/muninn/
 
 ![Home page](docs/screenshots/ana-sayfa.png)
 

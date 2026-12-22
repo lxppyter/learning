@@ -6,7 +6,7 @@ Muninn, resmi PostgreSQL 19 dokümanının Türkçe anlatımıdır. Dokümanı b
 
 *Muninn, İskandinav mitolojisinde Odin'in hafızayı temsil eden kuzgunudur.*
 
-**Site:** https://lxppyter.github.io/muninn/
+**Site:** https://lxppyter.github.io/learning/muninn/
 
 ![Ana sayfa](docs/screenshots/ana-sayfa.png)
 

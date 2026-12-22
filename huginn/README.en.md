@@ -6,7 +6,7 @@ Huginn is a Turkish guide that teaches system design from scratch. It moves from
 
 *Huginn is Odin's raven of thought in Norse mythology.*
 
-**Site:** https://lxppyter.github.io/huginn/
+**Site:** https://lxppyter.github.io/learning/huginn/
 
 ![Home page](docs/screenshots/ana-sayfa.png)
 

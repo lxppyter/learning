@@ -4,14 +4,14 @@ import { usePathname } from "next/navigation";
 
 /** Opens a new GitHub issue that already names the page the reader came from. */
 export function ReportError() {
-  const page = `https://lxppyter.github.io/huginn${usePathname()}`;
+  const page = `https://lxppyter.github.io/learning/huginn${usePathname()}`;
   const params = new URLSearchParams({
-    title: "Hata bildirimi",
+    title: "Hata bildirimi: Huginn",
     body: `Sayfa: ${page}\n\nYanlış olan ne, doğrusu ne olmalı?\n\n`,
   });
   return (
     <a
-      href={`https://github.com/lxppyter/huginn/issues/new?${params}`}
+      href={`https://github.com/lxppyter/learning/issues/new?${params}`}
       target="_blank"
       rel="noreferrer"
       lang="tr"

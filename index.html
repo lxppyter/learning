@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Learning · lxppyter</title>
+    <meta name="description" content="Turkish guides that teach from the source: PostgreSQL, system design, algorithms and Docker." />
+    <style>
+      :root {
+        --ground: #0b0c0e;
+        --raised: #14161a;
+        --rule: #2b2f36;
+        --muted: #9299a3;
+        --pale: #e8eaed;
+        --signal: #e5484d;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        padding: clamp(2rem, 6vw, 5rem) clamp(1.25rem, 6vw, 5rem);
+        background: var(--ground);
+        color: var(--pale);
+        font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+
+      main {
+        max-width: 64rem;
+        margin-inline: auto;
+      }
+
+      header {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--rule);
+      }
+
+      .label,
+      .count,
+      .meta,
+      footer {
+        font-family: var(--mono);
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .label a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+
+      .label a:hover {
+        color: var(--signal);
+      }
+
+      h1 {
+        margin-top: 0.5rem;
+        font-size: clamp(2.5rem, 8vw, 5.5rem);
+        font-weight: 900;
+        letter-spacing: -0.04em;
+        line-height: 1;
+        text-transform: uppercase;
+      }
+
+      .count {
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      ol {
+        padding: 0;
+        list-style: none;
+      }
+
+      li {
+        border-bottom: 1px solid var(--rule);
+      }
+
+      li a {
+        display: grid;
+        grid-template-columns: 3rem 1fr;
+        gap: 0.25rem 1.5rem;
+        padding: 2rem 0;
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .index {
+        grid-row: span 3;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 0.875rem;
+      }
+
+      h2 {
+        font-size: clamp(1.75rem, 4vw, 2.75rem);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.1;
+        text-transform: uppercase;
+        transition: color 0.15s;
+      }
+
+      li a:is(:hover, :focus-visible) h2 {
+        color: var(--signal);
+      }
+
+      p {
+        max-width: 42rem;
+        color: var(--muted);
+      }
+
+      .meta {
+        color: var(--pale);
+        opacity: 0.75;
+      }
+
+      footer {
+        margin-top: 2rem;
+        color: var(--muted);
+      }
+
+      footer a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <p class="label"><a href="https://lxppyter.github.io/">lxppyter.</a></p>
+          <h1>Learning</h1>
+        </div>
+        <span class="count">[ 4 guides ]</span>
+      </header>
+
+      <ol>
+        <li>
+          <a href="muninn/">
+            <span class="index">01</span>
+            <h2>Muninn</h2>
+            <p>A walkthrough of the official PostgreSQL 19 documentation, chapter by chapter, with real scenarios, interactive visuals and output from a real server.</p>
+            <span class="meta">PostgreSQL · Database administration · Turkish</span>
+          </a>
+        </li>
+        <li>
+          <a href="huginn/">
+            <span class="index">02</span>
+            <h2>Huginn</h2>
+            <p>System design from scratch, from the fundamentals to distributed systems in nine stages, with scenarios, diagrams and step-by-step estimates.</p>
+            <span class="meta">System design · Turkish</span>
+          </a>
+        </li>
+        <li>
+          <a href="argus-panoptes/">
+            <span class="index">03</span>
+            <h2>Argus Panoptes</h2>
+            <p>Data structures, algorithms and problem-solving patterns from scratch, each solution shown in TypeScript, Python, Go, Rust, C++ and Java.</p>
+            <span class="meta">Algorithms · Data structures · Turkish</span>
+          </a>
+        </li>
+        <li>
+          <a href="docker-notes/">
+            <span class="index">04</span>
+            <h2>Docker Notes</h2>
+            <p>Docker from scratch: what every command does, how it is written and what appears on screen, with real command output and PostgreSQL examples.</p>
+            <span class="meta">Docker · Containers · Turkish</span>
+          </a>
+        </li>
+      </ol>
+
+      <footer>
+        <a href="https://github.com/lxppyter/learning">Source</a>
+      </footer>
+    </main>
+  </body>
+</html>

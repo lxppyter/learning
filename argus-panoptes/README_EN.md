@@ -6,7 +6,7 @@ Argus Panoptes is a Turkish site that teaches data structures, algorithms and pr
 
 *In Greek mythology, Argus Panoptes is the hundred-eyed giant who never misses a thing.*
 
-**Site:** https://lxppyter.github.io/argus-panoptes/
+**Site:** https://lxppyter.github.io/learning/argus-panoptes/
 
 ![Home page](docs/screenshots/ana-sayfa.png)
 
