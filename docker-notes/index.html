@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker Notları — Docker'ı yaparak öğren</title>
+<meta name="description" content="Docker'ı sıfırdan, gerçek çıktılarla ve PostgreSQL örnekleriyle anlatan Türkçe rehber.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif:wght@400;600&family=Noto+Serif+JP:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("docker-notes-theme") || "light";</script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><span class="hanko">鯨</span><span class="name">Docker Notları</span></a>
+  <div class="search">
+    <input type="search" placeholder="Ara: port, volume, parola…  ( / )" aria-label="Rehberde ara">
+    <div class="results" role="listbox"></div>
+  </div>
+  <button class="theme" type="button">夜 Gece</button>
+</header>
+
+<div class="hero">
+  <div class="hero-in">
+    <div>
+      <div class="kicker">Türkçe · Yaparak öğren · Gerçek çıktılar</div>
+      <h1>Docker'ı<br>yaparak <span>öğren</span></h1>
+      <p class="lede">Her komutun ne yaptığını, nasıl yazıldığını ve ekranda ne göreceğini adım adım anlatan rehber. Sorun neyse yukarıdan ara; cevabı büyük ihtimalle burada.</p>
+      <div class="chips">
+        <a href="#container">İlk container'ım</a>
+        <a href="#compose">Compose</a>
+        <a href="#hatalar">Bir hata aldım</a>
+        <a href="#sss">Sık sorulanlar</a>
+      </div>
+    </div>
+    <div class="enso" aria-hidden="true">
+      <svg viewBox="0 0 300 300"><path d="M150 26c70 2 124 56 122 124-2 70-58 124-126 122-66-2-118-56-116-122 1-44 24-80 58-102" fill="none" stroke="var(--ink)" stroke-width="15" stroke-linecap="round" opacity=".85"/></svg>
+      <div class="v">鯨<small>くじら · balina</small></div>
+    </div>
+  </div>
+  <div class="seigaiha"></div>
+</div>
+
+<div class="layout">
+<nav class="toc" aria-label="İçindekiler"><ol>
+  <li><a href="#nedir"><b>序</b>Docker nedir?</a></li>
+  <li><a href="#kurulum"><b>備</b>Kurulum</a></li>
+  <li><a href="#image"><b>型</b>Image</a></li>
+  <li><a href="#container"><b>器</b>Container</a></li>
+  <li><a href="#icine"><b>入</b>İçine bak</a></li>
+  <li><a href="#volume"><b>蔵</b>Volume</a></li>
+  <li><a href="#network"><b>網</b>Network</a></li>
+  <li><a href="#dockerfile"><b>匠</b>Dockerfile</a></li>
+  <li><a href="#registry"><b>港</b>Registry</a></li>
+  <li><a href="#compose"><b>調</b>Compose</a></li>
+  <li><a href="#guvenlik"><b>守</b>Güvenlik</a></li>
+  <li><a href="#temizlik"><b>掃</b>Temizlik</a></li>
+  <li><a href="#hatalar"><b>誤</b>Sık hatalar</a></li>
+  <li><a href="#sss"><b>問</b>Sık sorulanlar</a></li>
+  <li><a href="#sozluk"><b>辞</b>Sözlük</a></li>
+  <li><a href="#ozet"><b>巻</b>Kopya kâğıdı</a></li>
+</ol></nav>
+
+<main>
+
+<!-- 序 -->
+<section id="nedir">
+<div class="sh2"><div class="kanji">序</div><div><div class="yomi">jo · başlangıç</div><h2>Docker nedir?</h2></div></div>
+<p>Docker, bir programı çalışması için gereken her şeyle birlikte paketleyip her bilgisayarda aynı şekilde çalıştırmanı sağlar. "Benim makinemde çalışıyordu" sorununu bitirir. PostgreSQL'i bilgisayarına kurmadan, tek komutla, istediğin sürümde açıp kapatabilirsin.</p>
+<dl class="parts">
+  <div><dt><code>image</code></dt><dd>Hazır paket: program ve ihtiyaç duyduğu dosyalar. Salt okunur. Örnek: <code>postgres:19</code>.</dd></div>
+  <div><dt><code>container</code></dt><dd>Image'dan başlatılmış, çalışan bir kopya. Aynı image'dan istediğin kadar açabilirsin.</dd></div>
+  <div><dt><code>volume</code></dt><dd>Container silinse bile kalan veri deposu. Veritabanı dosyaları burada durmalı.</dd></div>
+  <div><dt><code>network</code></dt><dd>Container'ların birbirini isimle bulduğu sanal ağ.</dd></div>
+  <div><dt><code>registry</code></dt><dd>Image'ların saklandığı depo. Varsayılanı Docker Hub.</dd></div>
+</dl>
+<div class="note"><b>Benzetme:</b> Image bir kek tarifidir, container o tariften pişen kek. Tariften istediğin kadar kek yaparsın; bir keki yemek tarifi değiştirmez. Volume ise kekin yanındaki saklama kabı: kek bitse de içindeki kalır.</div>
+<h3>Sanal makineden (VM) farkı</h3>
+<div class="tbl"><table>
+<tr><th></th><th>Container</th><th>Sanal makine</th></tr>
+<tr><td>İşletim sistemi</td><td>Ana makinenin Linux çekirdeğini paylaşır</td><td>Kendi tam işletim sistemini taşır</td></tr>
+<tr><td>Açılış</td><td>Saniyeler</td><td>Dakikalar</td></tr>
+<tr><td>Boyut</td><td>MB'lar ile yüzlerce MB</td><td>GB'lar</td></tr>
+<tr><td>Yalıtım</td><td>Süreç düzeyinde</td><td>Donanım düzeyinde, daha güçlü</td></tr>
+</table></div>
+<p>Windows'ta Docker Desktop, container'ları WSL 2 üzerinde çalışan küçük bir Linux içinde çalıştırır. Bu yüzden Linux container'ları Windows'ta sorunsuz çalışır.</p>
+</section>
+
+<!-- 備 -->
+<section id="kurulum">
+<div class="sh2"><div class="kanji">備</div><div><div class="yomi">sonae · hazırlık</div><h2>Kurulum ve kontrol</h2></div></div>
+<p>Windows'ta Docker Desktop'ı kur. Kurulum WSL 2'yi ister; istemezse PowerShell'i yönetici olarak açıp <code>wsl --install</code> çalıştır ve bilgisayarı yeniden başlat. Docker Desktop açıkken:</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker run --rm hello-world</pre>
+<pre class="out">Unable to find image 'hello-world:latest' locally
+latest: Pulling from library/hello-world
+...
+Hello from Docker!
+This message shows that your installation appears to be working correctly.</pre></figure>
+<p>Ne oldu? Docker image'ı bilgisayarında bulamadı, Docker Hub'dan indirdi (pull), bir container başlattı, container mesajı yazıp kapandı. <code>--rm</code>, kapanınca container'ı otomatik siler.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker version
+docker info</pre></figure>
+<p><code>docker version</code> çıktısında <code>Client</code> ve <code>Server</code> görünmeli. <code>Server</code> yoksa Docker Desktop kapalıdır. <code>docker info</code> kaç container ve image olduğunu, kaç CPU ve ne kadar bellek ayrıldığını gösterir.</p>
+<div class="note"><b>Komut nerede yazılır?</b> Bu rehberdeki komutlar PowerShell içindir. Docker Desktop'ta bir container'a tıklayıp <b>Exec</b> sekmesine girersen container'ın içindeki Linux kabuğundasındır; orada Linux komutları geçerlidir.</div>
+</section>
+
+<!-- 型 -->
+<section id="image">
+<div class="sh2"><div class="kanji">型</div><div><div class="yomi">kata · kalıp</div><h2>Image</h2></div></div>
+<h3>İndir: docker pull</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker pull postgres:19</pre></figure>
+<p><code>postgres</code> image'ın adı, <code>19</code> ise <strong>tag</strong>'i (sürüm etiketi). Tag yazmazsan <code>latest</code> kullanılır; o da yeni sürüm çıkınca değişir. Tekrarlanabilir ortam için tag'i hep açıkça yaz.</p>
+<h3>Listele: docker images</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker images postgres</pre>
+<pre class="out">REPOSITORY   TAG       SIZE
+postgres     16        667MB
+postgres     19        681MB</pre></figure>
+<h3>Tag ve digest</h3>
+<p>Tag değişebilir bir isimdir: <code>postgres:19</code> bugün 19.0'ı, yarın 19.1'i gösterebilir. <strong>Digest</strong> ise image'ın değişmez parmak izidir.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker images --digests postgres</pre>
+<pre class="out">16 sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+19 sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e</pre></figure>
+<p>Tam olarak aynı image'ı garanti etmek istersen <code>postgres:19@sha256:...</code> biçiminde yazabilirsin.</p>
+<h3>Katmanlar: docker history</h3>
+<p>Image üst üste binmiş katmanlardan oluşur. Her katman bir Dockerfile satırından gelir; ortak katmanlar diskte bir kez saklanır.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker history postgres:19</pre>
+<pre class="out">CREATED BY                SIZE
+CMD ["postgres"]          0B
+EXPOSE map[5432/tcp:{}]   0B
+STOPSIGNAL SIGINT         0B
+...</pre></figure>
+<h3>Sil: docker rmi</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker rmi postgres:16</pre></figure>
+<p>Bu image'dan oluşmuş bir container hâlâ duruyorsa silmez; önce container'ı sil.</p>
+<div class="remember"><h4>Akılda kalsın</h4><ul>
+  <li>Image indirmek program çalıştırmak değildir; çalıştırmak için container gerekir.</li>
+  <li>Tag'i hep yaz: <code>postgres:19</code>, <code>postgres</code> değil.</li>
+</ul></div>
+</section>
+
+<!-- 器 -->
+<section id="container">
+<div class="sh2"><div class="kanji">器</div><div><div class="yomi">utsuwa · kap</div><h2>Container</h2></div></div>
+<h3>Başlat: docker run</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker run -d --name ornek-db -e POSTGRES_PASSWORD=deneme -p 5499:5432 postgres:19</pre>
+<pre class="out">83367db5fef2031fc8ddac37ac18f6521706067690db147c5c55749d6ed18173</pre></figure>
+<p>Çıkan uzun metin container'ın kimliği (ID). Parçaları tek tek:</p>
+<dl class="parts">
+  <div><dt><code>-d</code></dt><dd>Arka planda çalıştır (detached). Yazmazsan terminal container'a bağlı kalır.</dd></div>
+  <div><dt><code>--name ornek-db</code></dt><dd>İsim ver. Sonraki komutlarda ID yerine bu ismi kullanırsın.</dd></div>
+  <div><dt><code>-e AD=değer</code></dt><dd>Ortam değişkeni. postgres image'ı süper kullanıcı parolasını buradan okur. Çok değişken varsa <code>--env-file .env</code>.</dd></div>
+  <div><dt><code>-p 5499:5432</code></dt><dd>Port aç: <strong>bilgisayarın:container'ın</strong>. Bilgisayarındaki 5499'a gelen bağlantı container'daki 5432'ye gider. pgAdmin'den <code>localhost:5499</code> ile bağlanırsın.</dd></div>
+  <div><dt><code>postgres:19</code></dt><dd>Hangi image'dan başlatılacağı. Bayraklardan sonra, en sonda yazılır. Image adından sonra yazdıkların container'ın içinde çalışacak komuta gider.</dd></div>
+</dl>
+<h3>Sık kullanılan diğer bayraklar</h3>
+<div class="tbl"><table>
+<tr><th>Bayrak</th><th>Ne yapar</th></tr>
+<tr><td><code>--rm</code></td><td>Container kapanınca kendini siler. Tek seferlik işler için.</td></tr>
+<tr><td><code>-it</code></td><td>Etkileşimli terminal (klavyeyle konuşmak için).</td></tr>
+<tr><td><code>-v ad:/yol</code></td><td>Volume ya da klasör bağla (bkz. <a href="#volume">Volume</a>).</td></tr>
+<tr><td><code>--network ad</code></td><td>Belirli bir network'e bağla.</td></tr>
+<tr><td><code>--restart unless-stopped</code></td><td>Docker yeniden başlayınca container da başlasın (sen durdurmadıysan).</td></tr>
+<tr><td><code>--memory 512m --cpus 1</code></td><td>Kaynak sınırı: en fazla 512 MB bellek, 1 CPU.</td></tr>
+<tr><td><code>-w /klasor</code></td><td>Container içindeki çalışma klasörü.</td></tr>
+<tr><td><code>-u postgres</code></td><td>Hangi kullanıcıyla çalışılacağı.</td></tr>
+</table></div>
+<h3>Çalışanları gör: docker ps</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker ps</pre>
+<pre class="out">NAMES       IMAGE         STATUS         PORTS
+ornek-db   postgres:19   Up 5 seconds   0.0.0.0:5499->5432/tcp</pre></figure>
+<p><code>docker ps -a</code> durmuş container'ları da gösterir. <code>docker port ornek-db</code> yalnızca port eşleşmesini yazar.</p>
+<h3>Yaşam döngüsü</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker stop ornek-db
+docker start ornek-db
+docker restart ornek-db
+docker rm -f ornek-db</pre></figure>
+<dl class="parts">
+  <div><dt><code>stop</code></dt><dd>Kibarca kapatır; PostgreSQL verisini diske yazıp düzgün kapanır. Container silinmez, <code>docker ps -a</code>'da <code>Exited</code> görünür.</dd></div>
+  <div><dt><code>start</code></dt><dd>Durmuş container'ı aynı ayarlarla yeniden başlatır.</dd></div>
+  <div><dt><code>rm</code></dt><dd>Container'ı siler. Çalışıyorsa önce durdur ya da <code>-f</code> ile zorla.</dd></div>
+</dl>
+<h3>Container neden hemen kapanıyor?</h3>
+<p>Container, içindeki ana program çalıştığı sürece yaşar. Program biterse container da durur:</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker run --name k3 alpine:3 echo selam
+docker ps -a --filter name=k3</pre>
+<pre class="out">selam
+Exited (0) Less than a second ago</pre></figure>
+<p><code>Exited (0)</code> işini bitirip normal kapandı demektir. 0'dan farklı bir sayı hata demektir; sebebi <code>docker logs</code>'tadır.</p>
+<div class="note warn"><b>Dikkat:</b> Volume kullanmadıysan <code>docker rm</code> ile container'daki veritabanı da gider.</div>
+<div class="remember"><h4>Akılda kalsın</h4><ul>
+  <li><code>-p</code>'de sol taraf senin bilgisayarın, sağ taraf container.</li>
+  <li>Container başlamıyorsa ya da kapanıyorsa önce <code>docker logs</code>.</li>
+  <li><code>stop</code> veriyi korur, <code>rm</code> container'ı siler.</li>
+</ul></div>
+</section>
+
+<!-- 入 -->
+<section id="icine">
+<div class="sh2"><div class="kanji">入</div><div><div class="yomi">iri · içeri girmek</div><h2>Container'ın içine bak</h2></div></div>
+<h3>Loglar: docker logs</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker logs --tail 2 ornek-db</pre>
+<pre class="out">LOG:  database system was shut down at 2026-12-13 15:16:58 UTC
+LOG:  database system is ready to accept connections</pre></figure>
+<p><code>-f</code> yeni satırları canlı izler (çıkış <code>Ctrl+C</code>), <code>--since 10m</code> son 10 dakikayı gösterir.</p>
+<h3>Komut çalıştır: docker exec</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker exec ornek-db psql -U postgres -c "SELECT 1 AS calisiyor;"</pre>
+<pre class="out"> calisiyor
+-----------
+         1
+(1 row)</pre></figure>
+<p>psql, pg_dump, pgbench gibi araçları bilgisayarına kurmadan bu yolla kullanırsın. Etkileşimli oturum için <code>-it</code> ekle:</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker exec -it ornek-db psql -U postgres
+docker exec -it ornek-db bash</pre></figure>
+<p>İlki seni psql'e, ikincisi container'ın Linux kabuğuna sokar. Çıkmak için <code>\q</code> ya da <code>exit</code>.</p>
+<h3>Dosya kopyala: docker cp</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker exec ornek-db pg_dump -U postgres -Fc -f /tmp/yedek.dump postgres
+docker cp ornek-db:/tmp/yedek.dump .\yedek.dump</pre></figure>
+<p>Yedeği container'da alıp bilgisayarına çektin. Ters yön: <code>docker cp .\dosya.sql ornek-db:/tmp/</code>.</p>
+<h3>Kaynak kullanımı: docker stats ve docker top</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker stats --no-stream</pre>
+<pre class="out">NAME      CPU %     MEM USAGE / LIMIT
+k1        0.03%     40.53MiB / 512MiB</pre></figure>
+<p><code>--no-stream</code> yazmazsan canlı izler. <code>docker top ornek-db</code> container'daki süreçleri listeler.</p>
+<h3>Her ayrıntı: docker inspect</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker inspect -f "{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}" k1
+docker inspect -f "{{range .Config.Env}}{{println .}}{{end}}" k1</pre>
+<pre class="out">running unless-stopped
+POSTGRES_PASSWORD=deneme
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/19/bin
+...</pre></figure>
+<p><code>inspect</code> container'ın bütün ayarlarını JSON olarak verir; <code>-f</code> ile içinden istediğin alanı seçersin. İkinci komutun çıktısına bak: parola açıkça görünüyor. Bu yüzden ortam değişkenleri gizli değildir (bkz. <a href="#guvenlik">Güvenlik</a>).</p>
+</section>
+
+<!-- 蔵 -->
+<section id="volume">
+<div class="sh2"><div class="kanji">蔵</div><div><div class="yomi">kura · ambar</div><h2>Volume: veri kalıcı olsun</h2></div></div>
+<p>Container'ın kendi dosya sistemi geçicidir. Veritabanı dosyalarını bir volume'a koyarsan container'ı silip yeniden açsan bile veri kalır.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker volume create pgveri
+docker run -d --name vtest -e POSTGRES_PASSWORD=deneme -v pgveri:/var/lib/postgresql postgres:19</pre></figure>
+<p><code>-v ad:yol</code> = <strong>volume adı:container içindeki yol</strong>. postgres:18 ve sonrası image'larda doğru yol <code>/var/lib/postgresql</code> (17 ve öncesinde <code>/var/lib/postgresql/data</code>).</p>
+<h3>Dene: veri gerçekten kalıyor mu?</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker exec vtest psql -U postgres -c "CREATE TABLE kalici(x int); INSERT INTO kalici VALUES (42);"
+docker rm -f vtest
+docker run -d --name vtest2 -e POSTGRES_PASSWORD=deneme -v pgveri:/var/lib/postgresql postgres:19
+docker exec vtest2 psql -U postgres -Atc "SELECT x FROM kalici;"</pre>
+<pre class="out">42</pre></figure>
+<p>İlk container silindi, yenisi aynı volume'u bağladı ve tablo yerinde.</p>
+<h3>Üç bağlama türü</h3>
+<div class="tbl"><table>
+<tr><th>Tür</th><th>Yazımı</th><th>Ne zaman</th></tr>
+<tr><td>Volume</td><td><code>-v pgveri:/var/lib/postgresql</code></td><td>Veritabanı verisi. Docker yönetir, en hızlısı.</td></tr>
+<tr><td>Bind mount</td><td><code>-v ${PWD}\sql:/sql</code></td><td>Bilgisayarındaki dosyaları (SQL, script) container'a göstermek.</td></tr>
+<tr><td>tmpfs</td><td><code>--tmpfs /tmp</code></td><td>Yalnızca bellekte duran, kapanınca silinen geçici dosyalar.</td></tr>
+</table></div>
+<p>Sol tarafta bir klasör yolu varsa (<code>${PWD}</code> PowerShell'de bulunduğun klasör) bind mount'tur; sadece bir isim varsa volume'dur.</p>
+<h3>Volume'u yedekle</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker run --rm -v pgveri:/veri -v ${PWD}:/yedek alpine:3 tar czf /yedek/pgveri.tgz -C /veri .</pre></figure>
+<p>Geçici bir alpine container'ı hem volume'u hem bulunduğun klasörü bağlar, volume'un içeriğini <code>pgveri.tgz</code> olarak paketler. Çalışan bir veritabanının dosyalarını böyle kopyalamak tutarlı yedek vermez; veritabanı için önce container'ı durdur ya da <code>pg_dump</code> kullan.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker volume ls
+docker volume inspect pgveri
+docker volume rm pgveri</pre></figure>
+<div class="remember"><h4>Akılda kalsın</h4><ul>
+  <li>Veritabanı verisi her zaman volume'da durmalı.</li>
+  <li>Volume'u silmek veriyi siler; geri dönüşü yoktur.</li>
+</ul></div>
+</section>
+
+<!-- 網 -->
+<section id="network">
+<div class="sh2"><div class="kanji">網</div><div><div class="yomi">ami · ağ</div><h2>Network: container'lar konuşsun</h2></div></div>
+<p>Aynı network'teki container'lar birbirine <strong>container adıyla</strong> ulaşır; IP adresi bilmen gerekmez.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker network create agim
+docker run -d --name vtest --network agim -e POSTGRES_PASSWORD=deneme postgres:19
+docker run --rm --network agim -e PGPASSWORD=deneme postgres:19 psql -h vtest -U postgres -Atc "SELECT 'agdan merhaba';"</pre>
+<pre class="out">agdan merhaba</pre></figure>
+<p>İkinci container yalnızca psql'i çalıştırmak için açıldı, <code>-h vtest</code> ile ilkine bağlandı ve <code>--rm</code> ile iş bitince silindi.</p>
+<h3>Hazır network'ler</h3>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker network ls</pre>
+<pre class="out">NAME      DRIVER
+bridge    bridge
+host      host
+none      null</pre></figure>
+<dl class="parts">
+  <div><dt><code>bridge</code></dt><dd>Varsayılan. Ama bu varsayılan ağda isimle bulma çalışmaz; kendi network'ünü oluştur (Compose bunu otomatik yapar).</dd></div>
+  <div><dt><code>host</code></dt><dd>Container ana makinenin ağını doğrudan kullanır. Docker Desktop'ta Linux'takiyle aynı davranmaz; yeni başlayan için gerekmez.</dd></div>
+  <div><dt><code>none</code></dt><dd>Ağ yok. Tamamen yalıtılmış işler için.</dd></div>
+</dl>
+<div class="note"><b>İki farklı adres:</b> Bilgisayarından bağlanırken <code>localhost:5499</code> (açtığın port). Başka bir container'dan bağlanırken <code>vtest:5432</code> (container adı ve içerideki port). pgAdmin container'dan çalışıyorsa sunucu adresi <code>localhost</code> değil, veritabanı container'ının adıdır.</div>
+</section>
+
+<!-- 匠 -->
+<section id="dockerfile">
+<div class="sh2"><div class="kanji">匠</div><div><div class="yomi">takumi · usta</div><h2>Dockerfile ve build</h2></div></div>
+<p>Hazır image yetmediğinde kendi image'ını yazarsın. Dockerfile, bir image'ın tarifidir.</p>
+<figure class="cmd"><figcaption>Dockerfile</figcaption><pre class="sh">FROM postgres:19
+# Image'a ek paket kur
+RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
+# İlk açılışta çalışacak SQL'i image'a koy
+COPY init.sql /docker-entrypoint-initdb.d/</pre></figure>
+<p>Aynı klasörde <code>init.sql</code>: <code>CREATE TABLE selam (mesaj text); INSERT INTO selam VALUES ('Dockerfile ile geldim');</code></p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker build -t benim-postgres:1 .
+docker run -d --name bt -e POSTGRES_PASSWORD=deneme benim-postgres:1
+docker exec bt psql -U postgres -Atc "SELECT mesaj FROM selam;"</pre>
+<pre class="out">Dockerfile ile geldim</pre></figure>
+<p><code>-t ad:tag</code> image'a isim verir. Sondaki <code>.</code> <strong>build context</strong>'tir: "Dockerfile ve kopyalanacak dosyalar bu klasörde".</p>
+<h3>Bütün talimatlar</h3>
+<div class="tbl"><table>
+<tr><th>Talimat</th><th>Ne yapar</th></tr>
+<tr><td><code>FROM</code></td><td>Hangi image'ın üstüne kuruyorsun. Her Dockerfile bununla başlar.</td></tr>
+<tr><td><code>RUN</code></td><td>Build sırasında bir kez çalışır (paket kurmak gibi). Her <code>RUN</code> yeni bir katman.</td></tr>
+<tr><td><code>COPY</code></td><td>Build context'teki dosyayı image'a koyar.</td></tr>
+<tr><td><code>ADD</code></td><td><code>COPY</code> gibi, ayrıca URL'den indirir ve yerel tar arşivlerini açar. Bilerek gerekmiyorsa <code>COPY</code> kullan.</td></tr>
+<tr><td><code>WORKDIR</code></td><td>Sonraki komutların çalışacağı klasör (yoksa oluşturur).</td></tr>
+<tr><td><code>ENV</code></td><td>Container çalışırken de geçerli ortam değişkeni.</td></tr>
+<tr><td><code>ARG</code></td><td>Yalnızca build sırasında geçerli değişken: <code>docker build --build-arg AD=değer</code>.</td></tr>
+<tr><td><code>EXPOSE</code></td><td>"Bu program şu portu dinler" notu. Portu dışarı <strong>açmaz</strong>; açmak <code>-p</code>'nin işi.</td></tr>
+<tr><td><code>USER</code></td><td>Sonraki komutların ve container'ın hangi kullanıcıyla çalışacağı.</td></tr>
+<tr><td><code>CMD</code></td><td>Container başlayınca çalışacak varsayılan komut. <code>docker run image ...</code> ile ezilir.</td></tr>
+<tr><td><code>ENTRYPOINT</code></td><td>Her zaman çalışacak ana komut. <code>CMD</code> ona varsayılan argüman olur.</td></tr>
+<tr><td><code>HEALTHCHECK</code></td><td>Container'ın sağlıklı olup olmadığını düzenli kontrol eden komut.</td></tr>
+<tr><td><code>VOLUME</code></td><td>Bu klasörün volume olacağını işaretler.</td></tr>
+</table></div>
+<h3>CMD ile ENTRYPOINT farkı</h3>
+<figure class="cmd"><figcaption>Dockerfile</figcaption><pre class="sh">FROM alpine:3
+ENTRYPOINT ["echo", "Merhaba"]
+CMD ["dünya"]</pre></figure>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker run --rm selam:1
+docker run --rm selam:1 Docker</pre>
+<pre class="out">Merhaba dünya
+Merhaba Docker</pre></figure>
+<p><code>ENTRYPOINT</code> sabit kaldı; image adından sonra yazdığın <code>Docker</code> yalnızca <code>CMD</code>'yi değiştirdi.</p>
+<h3>Hızlı build: katman önbelleği</h3>
+<p>Docker her satırın sonucunu önbelleğe alır. Bir satır değişince o satır ve <strong>sonrakiler</strong> yeniden çalışır. Bu yüzden az değişenleri (paket kurulumu) üste, sık değişenleri (kendi dosyaların) alta yaz.</p>
+<h3>.dockerignore</h3>
+<p>Build context'e gitmemesi gereken dosyaları yazdığın liste. Hem build hızlanır hem sırlar image'a sızmaz:</p>
+<figure class="cmd"><figcaption>.dockerignore</figcaption><pre>.env
+.git
+*.dump
+secrets/</pre></figure>
+<h3>Multi-stage build: küçük image</h3>
+<p>Derleme araçları büyüktür ama çalıştırmak için gerekmez. İlk aşamada derle, ikinci aşamaya yalnızca sonucu kopyala:</p>
+<figure class="cmd"><figcaption>Dockerfile</figcaption><pre class="sh">FROM golang:1.24-alpine AS derle
+WORKDIR /src
+COPY main.go .
+RUN go build -o /uygulama main.go
+
+FROM alpine:3
+COPY --from=derle /uygulama /uygulama
+CMD ["/uygulama"]</pre></figure>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker build -t kucuk:1 .
+docker run --rm kucuk:1
+docker images kucuk</pre>
+<pre class="out">kucuk image
+kucuk:1 16.6MB</pre></figure>
+<p>Sonuçta golang derleyicisi image'da yok; yalnızca alpine ve derlenmiş program var. <code>docker images golang</code> ile derleme image'ının boyutunu karşılaştır.</p>
+</section>
+
+<!-- 港 -->
+<section id="registry">
+<div class="sh2"><div class="kanji">港</div><div><div class="yomi">minato · liman</div><h2>Registry: image paylaş</h2></div></div>
+<p>Kendi image'ını başkasıyla paylaşmak ya da başka bir makinede kullanmak için bir registry'ye gönderirsin. En yaygını Docker Hub.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker login
+docker tag benim-postgres:1 kullaniciadi/benim-postgres:1
+docker push kullaniciadi/benim-postgres:1</pre></figure>
+<dl class="parts">
+  <div><dt><code>login</code></dt><dd>Docker Hub hesabınla giriş. Parolayı Docker ister; komuta yazma.</dd></div>
+  <div><dt><code>tag</code></dt><dd>Aynı image'a ikinci bir isim verir. Docker Hub'a gidecek isim <code>kullaniciadi/repo:tag</code> biçiminde olmalı.</dd></div>
+  <div><dt><code>push</code></dt><dd>Image'ı gönderir. Başkası artık <code>docker pull kullaniciadi/benim-postgres:1</code> ile alabilir.</dd></div>
+</dl>
+<div class="note warn"><b>Dikkat:</b> Herkese açık bir repoya gönderdiğin image'ın içindeki her şey (ENV'ler, kopyaladığın dosyalar) herkesin olur.</div>
+</section>
+
+<!-- 調 -->
+<section id="compose">
+<div class="sh2"><div class="kanji">調</div><div><div class="yomi">shirabe · ahenk</div><h2>Docker Compose</h2></div></div>
+<p>Uzun <code>docker run</code> satırlarını ezberlemek yerine her şeyi bir dosyaya yazarsın. Birden çok container'ı (veritabanı, pgAdmin, replika) tek komutla birlikte yönetirsin.</p>
+<figure class="cmd"><figcaption>compose.yaml</figcaption><pre>services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}   # .env dosyasından gelir
+      POSTGRES_DB: kutuphane
+    ports:
+      - "5440:5432"
+    volumes:
+      - veri:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4
+    profiles: ["arayuz"]                       # yalnızca istenince başlar
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@ornek.test
+      PGADMIN_DEFAULT_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "8080:80"
+    depends_on:
+      db:
+        condition: service_healthy             # db sağlıklı olmadan başlama
+
+volumes:
+  veri:</pre></figure>
+<p>Aynı klasörde <code>.env</code>: <code>POSTGRES_PASSWORD=kendi-parolan</code>. Bu dosyayı GitHub'a koyma; <code>.gitignore</code>'a ekle.</p>
+<p><code>docker run</code>'daki her bayrak burada bir satıra dönüştü: <code>-e</code> → <code>environment</code>, <code>-p</code> → <code>ports</code>, <code>-v</code> → <code>volumes</code>. Compose ayrıca bütün servisler için bir network kurar; servisler birbirine <strong>servis adıyla</strong> ulaşır. pgAdmin'de sunucu adresi olarak <code>db</code> yazarsın.</p>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker compose up -d --wait
+docker compose ps</pre>
+<pre class="out"> Container cd-db-1 Started
+ Container cd-db-1 Waiting
+ Container cd-db-1 Healthy
+SERVICE   STATUS                   PORTS
+db        Up 5 seconds (healthy)   0.0.0.0:5440->5432/tcp</pre></figure>
+<p><code>--wait</code>, healthcheck "sağlıklı" diyene kadar bekler; hemen ardından çalıştırdığın komut hazır olmayan veritabanına çarpmaz.</p>
+<h3>Bütün Compose komutları</h3>
+<div class="tbl"><table>
+<tr><th>Komut</th><th>Ne yapar</th></tr>
+<tr><td><code>docker compose up -d</code></td><td>Her şeyi kurar ve başlatır. Dosya değiştiyse yalnızca değişen servisi yeniden oluşturur.</td></tr>
+<tr><td><code>docker compose up -d --build</code></td><td>Dockerfile'lı servisleri önce yeniden build eder.</td></tr>
+<tr><td><code>docker compose --profile arayuz up -d</code></td><td><code>profiles</code> yazılmış servisleri de başlatır.</td></tr>
+<tr><td><code>docker compose ps</code></td><td>Bu projenin container'ları.</td></tr>
+<tr><td><code>docker compose logs -f db</code></td><td><code>db</code>'nin logunu canlı izler.</td></tr>
+<tr><td><code>docker compose exec db psql -U postgres</code></td><td>Çalışan servisin içinde komut. Container adı değil servis adı.</td></tr>
+<tr><td><code>docker compose run --rm db bash</code></td><td>O servisten yeni, tek seferlik bir container.</td></tr>
+<tr><td><code>docker compose restart db</code></td><td>Servisi yeniden başlatır.</td></tr>
+<tr><td><code>docker compose pull</code></td><td>Image'ların yenisini indirir; sonra <code>up -d</code>.</td></tr>
+<tr><td><code>docker compose config</code></td><td>Değişkenleri yerleştirilmiş son hâli gösterir. Çıktıda parolalar açık görünür; ekran görüntüsü alma.</td></tr>
+<tr><td><code>docker compose stop</code></td><td>Durdurur, hiçbir şey silmez.</td></tr>
+<tr><td><code>docker compose down</code></td><td>Container'ları ve network'ü siler. <strong>Volume'lar kalır.</strong></td></tr>
+<tr><td><code>docker compose down -v</code></td><td>Volume'ları da siler. Veritabanı sıfırlanır.</td></tr>
+</table></div>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker compose config --services
+docker compose --profile arayuz config --services</pre>
+<pre class="out">db
+db
+pgadmin</pre></figure>
+<p>Profil vermeyince <code>pgadmin</code> listede yok; profil verince var.</p>
+<div class="remember"><h4>Akılda kalsın</h4><ul>
+  <li><code>down</code> veriyi korur, <code>down -v</code> siler.</li>
+  <li>Compose'da servis adı kullanılır: <code>exec db</code>; servisler birbirini de bu adla bulur.</li>
+  <li>Parola <code>.env</code>'de, <code>.env</code> repoda değil.</li>
+</ul></div>
+</section>
+
+<!-- 守 -->
+<section id="guvenlik">
+<div class="sh2"><div class="kanji">守</div><div><div class="yomi">mamori · koruma</div><h2>Güvenlik</h2></div></div>
+<dl class="parts">
+  <div><dt>Sırlar</dt><dd>Parolayı Dockerfile'a (<code>ENV</code>, <code>ARG</code>) yazma: <code>docker history</code> ve <code>docker inspect</code> ile okunabilir. <code>.env</code> dosyası kullan, repoya koyma, <code>.dockerignore</code>'a ekle.</dd></div>
+  <div><dt>Port</dt><dd><code>-p 5432:5432</code> portu bütün ağ arayüzlerinde açar; aynı ağdaki başka bilgisayarlar da ulaşabilir. Yalnızca kendi bilgisayarından erişmek için <code>-p 127.0.0.1:5432:5432</code>.</dd></div>
+  <div><dt>Kullanıcı</dt><dd>Kendi image'ında <code>USER</code> ile root olmayan bir kullanıcıya geç. postgres image'ı veritabanını zaten <code>postgres</code> kullanıcısıyla çalıştırır.</dd></div>
+  <div><dt>Güvenilir image</dt><dd>Docker Hub'da "Docker Official Image" ya da tanınmış yayıncı rozeti olan image'ları tercih et. Tag'i sabitle, düzenli <code>pull</code> ile güncelle.</dd></div>
+  <div><dt>Ekran görüntüsü</dt><dd><code>docker inspect</code>, <code>docker compose config</code> ve <code>.env</code> parolaları açık gösterir; paylaşmadan önce kontrol et.</dd></div>
+</dl>
+</section>
+
+<!-- 掃 -->
+<section id="temizlik">
+<div class="sh2"><div class="kanji">掃</div><div><div class="yomi">sō · süpürmek</div><h2>Temizlik</h2></div></div>
+<figure class="cmd"><figcaption>Komut</figcaption><pre class="sh">docker system df</pre>
+<pre class="out">TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          5         2         1.414GB   653.2MB (46%)
+Containers      2         0         69.63kB   69.63kB (100%)
+Local Volumes   17        2         6.001GB   5.935GB (98%)
+Build Cache     36        0         4.439GB   4.084GB</pre></figure>
+<p>Disk dolmaya başladıysa önce neyin yer kapladığına bak. <code>RECLAIMABLE</code> geri kazanılabilecek alandır.</p>
+<div class="tbl"><table>
+<tr><th>Komut</th><th>Ne siler</th></tr>
+<tr><td><code>docker container prune</code></td><td>Durmuş bütün container'lar</td></tr>
+<tr><td><code>docker image prune</code></td><td>Etiketi olmayan (sarkan) image'lar; <code>-a</code> ile kullanılmayan bütün image'lar</td></tr>
+<tr><td><code>docker builder prune</code></td><td>Build önbelleği</td></tr>
+<tr><td><code>docker volume prune</code></td><td>Hiçbir container'ın kullanmadığı volume'lar</td></tr>
+<tr><td><code>docker system prune</code></td><td>Durmuş container'lar, kullanılmayan network'ler, sarkan image'lar ve build önbelleği</td></tr>
+</table></div>
+<div class="note warn"><b>Dikkat:</b> <code>prune</code> komutları onay ister; sorulanı oku. <code>docker volume prune</code>, o an durmuş bir projenin veritabanını da silebilir. Önce <code>docker volume ls</code> ile listeye bak.</div>
+</section>
+
+<!-- 誤 -->
+<section id="hatalar">
+<div class="sh2"><div class="kanji">誤</div><div><div class="yomi">ayamari · hata</div><h2>Sık hatalar</h2></div></div>
+<div class="errs">
+<div class="err"><h4>port is already allocated</h4><p><b>Neden</b> O port bilgisayarında başka bir şey (çoğu zaman başka bir container) tarafından kullanılıyor.</p><p class="fix"><b>Çözüm</b> <code>-p</code>'nin sol tarafını değiştir: <code>5500:5432</code>. Kim kullanıyor: <code>docker ps</code>.</p></div>
+<div class="err"><h4>The container name "/x" is already in use</h4><p><b>Neden</b> Aynı isimde, belki durmuş bir container var.</p><p class="fix"><b>Çözüm</b> <code>docker ps -a</code> ile bul, <code>docker rm x</code> ya da başka isim.</p></div>
+<div class="err"><h4>Database is uninitialized and superuser password is not specified</h4><p><b>Neden</b> postgres image'ı parolasız başlamaz.</p><p class="fix"><b>Çözüm</b> <code>-e POSTGRES_PASSWORD=...</code> ekle.</p></div>
+<div class="err"><h4>failed to connect to the docker API</h4><p><b>Neden</b> Docker Desktop kapalı.</p><p class="fix"><b>Çözüm</b> Docker Desktop'ı aç, motor çalışır duruma gelene kadar bekle.</p></div>
+<div class="err"><h4>bad interpreter ya da $'\r': command not found</h4><p><b>Neden</b> <code>.sh</code> dosyası Windows satır sonuyla (CRLF) kaydedilmiş.</p><p class="fix"><b>Çözüm</b> VS Code'da sağ alttan <code>LF</code> seç, kaydet.</p></div>
+<div class="err"><h4>Permission denied (volume içinde)</h4><p><b>Neden</b> Klasör root'a ait, program başka bir kullanıcıyla çalışıyor.</p><p class="fix"><b>Çözüm</b> Komutu <code>-u postgres</code> ile çalıştır ya da sahibini değiştir.</p></div>
+<div class="err"><h4>Init script'im çalışmadı</h4><p><b>Neden</b> <code>/docker-entrypoint-initdb.d</code> yalnızca veri klasörü boşken çalışır.</p><p class="fix"><b>Çözüm</b> <code>docker compose down -v</code> ile volume'u sil, yeniden başlat.</p></div>
+<div class="err"><h4>Container sürekli yeniden başlıyor</h4><p><b>Neden</b> Ana program hata verip kapanıyor, restart politikası yeniden açıyor.</p><p class="fix"><b>Çözüm</b> <code>docker logs</code> ile ilk hatayı bul.</p></div>
+<div class="err"><h4>Dockerfile'ı değiştirdim ama bir şey değişmedi</h4><p><b>Neden</b> Eski image'dan oluşmuş container hâlâ çalışıyor.</p><p class="fix"><b>Çözüm</b> <code>docker compose up -d --build</code>.</p></div>
+<div class="err"><h4>no space left on device</h4><p><b>Neden</b> Docker'ın diski doldu.</p><p class="fix"><b>Çözüm</b> <code>docker system df</code>, sonra <a href="#temizlik">Temizlik</a>.</p></div>
+</div>
+</section>
+
+<!-- 問 -->
+<section id="sss">
+<div class="sh2"><div class="kanji">問</div><div><div class="yomi">toi · soru</div><h2>Sık sorulanlar</h2></div></div>
+
+<details id="q-veri"><summary>Container'ı silersem verim gider mi?</summary><div><p>Volume kullanmıyorsan evet. Volume kullanıyorsan container'ı silmek veriye dokunmaz; yeni container aynı volume'u bağlayınca veri oradadır. Veriyi silen komutlar: <code>docker volume rm</code>, <code>docker compose down -v</code>, <code>docker volume prune</code>.</p></div></details>
+
+<details id="q-down"><summary><code>docker compose down</code> veritabanımı siler mi?</summary><div><p>Hayır; container'ları ve network'ü siler, volume'lar kalır. <code>-v</code> eklersen volume'lar da silinir.</p></div></details>
+
+<details id="q-latest"><summary><code>latest</code> tag'ini kullanmalı mıyım?</summary><div><p>Hayır. <code>latest</code> yeni sürüm çıkınca kendiliğinden değişir; bir gün <code>pull</code> yaptığında farklı bir PostgreSQL sürümü gelebilir. Her zaman <code>postgres:19</code> gibi açık tag yaz.</p></div></details>
+
+<details id="q-guncelle"><summary>Image'ı nasıl güncellerim?</summary><div><p><code>docker compose pull</code> sonra <code>docker compose up -d</code>. Container yeni image'la yeniden oluşturulur; volume'daki veri kalır. Bu yalnızca aynı ana sürüm içinde (19.0 → 19.1) güvenlidir.</p></div></details>
+
+<details id="q-major"><summary><code>postgres:16</code>'yı <code>postgres:19</code> yaparsam ne olur?</summary><div><p>Aynı volume ile açarsan PostgreSQL 19, 16'nın veri dosyalarını okuyamaz ve başlamaz. Ana sürüm yükseltmek için pg_dump/pg_restore, pg_upgrade ya da logical replication gerekir. Tag değiştirmek yükseltme değildir.</p></div></details>
+
+<details id="q-pgadmin"><summary>pgAdmin'i veritabanıma nasıl bağlarım?</summary><div><p>pgAdmin bilgisayarında kuruluysa: host <code>localhost</code>, port <code>-p</code>'nin sol tarafı (örnek <code>5499</code>). pgAdmin de bir container ise ve aynı Compose dosyasındaysa: host servis adı (<code>db</code>), port <code>5432</code>.</p></div></details>
+
+<details id="q-kapaniyor"><summary>Container başlıyor ama hemen kapanıyor. Neden?</summary><div><p>Container, içindeki ana program çalıştığı sürece yaşar. Program bitti ya da hata verdi demektir. <code>docker ps -a</code>'da <code>Exited (sayı)</code> yazar; sebebi <code>docker logs container-adı</code>'dadır. postgres için en sık neden eksik <code>POSTGRES_PASSWORD</code>.</p></div></details>
+
+<details id="q-run-start"><summary><code>docker run</code> ile <code>docker start</code> farkı nedir?</summary><div><p><code>run</code> her seferinde image'dan <strong>yeni</strong> bir container oluşturur. <code>start</code> daha önce oluşmuş, durmuş bir container'ı yeniden çalıştırır. Aynı <code>run</code> komutunu iki kez çalıştırmak "isim kullanımda" hatası verir.</p></div></details>
+
+<details id="q-acilis"><summary>Bilgisayar yeniden başlayınca container'larım açılır mı?</summary><div><p>Docker Desktop oturum açılınca başlayacak şekilde ayarlıysa ve container'ın restart politikası <code>always</code> ya da <code>unless-stopped</code> ise evet. Compose'da servise <code>restart: unless-stopped</code> yaz. Var olan container için: <code>docker update --restart unless-stopped ad</code>.</p></div></details>
+
+<details id="q-parola"><summary>Parolayı nereye koymalıyım?</summary><div><p>Proje klasöründe <code>.env</code> dosyasına; Compose onu otomatik okur. <code>.env</code>'i <code>.gitignore</code> ve <code>.dockerignore</code>'a ekle. Dockerfile'a, compose.yaml'a ya da ekran görüntüsüne yazma.</p></div></details>
+
+<details id="q-env"><summary>Bir container hangi ayarlarla çalışıyor, nasıl görürüm?</summary><div><p><code>docker inspect ad</code> her şeyi verir. Yalnızca ortam değişkenleri: <code>docker inspect -f "{{range .Config.Env}}{{println .}}{{end}}" ad</code>. Docker Desktop'ta container'a tıklayınca <b>Inspect</b> sekmesi de aynısını gösterir.</p></div></details>
+
+<details id="q-ip"><summary>Container'ın IP adresini bilmem gerekir mi?</summary><div><p>Hayır. IP adresleri container yeniden oluşunca değişebilir. Aynı network'te container adını (Compose'da servis adını) kullan; Docker'ın DNS'i adı adrese çevirir.</p></div></details>
+
+<details id="q-port"><summary>İki proje aynı portu kullanabilir mi?</summary><div><p>Container'ın içinde evet: ikisi de 5432'yi dinleyebilir. Bilgisayar tarafında hayır: <code>-p</code>'nin sol tarafı her projede farklı olmalı (5434, 5435...).</p></div></details>
+
+<details id="q-kaynak"><summary>Bir container bütün belleği yerse ne olur? Sınır koyabilir miyim?</summary><div><p><code>docker run --memory 512m --cpus 1 ...</code> ile koyarsın. <code>docker stats</code>'ta <code>LIMIT</code> sütununda görünür. Docker Desktop'ın toplam payını ise Settings → Resources bölümünden ayarlarsın.</p></div></details>
+
+<details id="q-disk"><summary>Docker diskimi doldurdu. Ne yapmalıyım?</summary><div><p>Önce <code>docker system df</code> ile neyin yer kapladığına bak. Genelde build önbelleği (<code>docker builder prune</code>) ve kullanılmayan image'lar (<code>docker image prune -a</code>) güvenle silinir. Volume'ları silmeden önce içinde ne olduğunu bil.</p></div></details>
+
+<details id="q-arac"><summary>Container'ın içinde <code>ps</code>, <code>vim</code>, <code>ping</code> yok. Neden?</summary><div><p>Image'lar küçük olsun diye yalnızca gerekenle gelir. Geçici olarak: <code>docker exec -u root ad bash -c "apt-get update && apt-get install -y procps"</code>. Container yeniden oluşunca gider; kalıcı olması için kendi Dockerfile'ına <code>RUN</code> olarak ekle.</p></div></details>
+
+<details id="q-paylas"><summary>Image'ımı başkasıyla nasıl paylaşırım?</summary><div><p><code>docker tag</code> ile <code>kullaniciadi/repo:tag</code> adı ver, <code>docker login</code> ve <code>docker push</code> (bkz. <a href="#registry">Registry</a>). Registry kullanmadan dosya olarak: <code>docker save -o image.tar ad:tag</code>, karşı tarafta <code>docker load -i image.tar</code>.</p></div></details>
+
+<details id="q-wsl"><summary>WSL 2 nedir, neden gerekiyor?</summary><div><p>Windows içinde gerçek bir Linux çekirdeği çalıştıran Microsoft özelliği. Container'lar Linux çekirdeğine ihtiyaç duyduğu için Docker Desktop Windows'ta onu kullanır.</p></div></details>
+
+<details id="q-desktop"><summary>Docker Desktop ile komut satırı aynı şey mi?</summary><div><p>Aynı motoru yönetirler. Desktop'ta gördüğün container, image ve volume'lar komut satırındakilerle aynıdır. Komutlar tekrarlanabilir ve belgelenebilir olduğu için öğrenirken ikisini birlikte kullan.</p></div></details>
+
+<details id="q-veritabani"><summary>Üretimde veritabanını Docker'da çalıştırmak doğru mu?</summary><div><p>Yapılabilir ama ek iş ister: verinin volume'da olması, yedekleme, izleme, kaynak sınırları ve yükseltme planı. Öğrenme ve geliştirme için Docker ideal; üretim kararı ekibin işletim deneyimine bağlıdır.</p></div></details>
+</section>
+
+<!-- 辞 -->
+<section id="sozluk">
+<div class="sh2"><div class="kanji">辞</div><div><div class="yomi">ji · sözler</div><h2>Sözlük</h2></div></div>
+<dl class="parts gloss">
+  <div><dt>Image</dt><dd>Container'ın salt okunur şablonu.</dd></div>
+  <div><dt>Container</dt><dd>Image'dan başlatılmış, yalıtılmış çalışan süreç.</dd></div>
+  <div><dt>Tag</dt><dd>Image'ın sürüm etiketi (<code>19</code>, <code>19-alpine</code>). Değişebilir.</dd></div>
+  <div><dt>Digest</dt><dd>Image'ın değişmez <code>sha256</code> parmak izi.</dd></div>
+  <div><dt>Layer (katman)</dt><dd>Image'ı oluşturan, üst üste binen dosya değişiklikleri.</dd></div>
+  <div><dt>Registry</dt><dd>Image deposu. Docker Hub en bilineni.</dd></div>
+  <div><dt>Volume</dt><dd>Docker'ın yönettiği kalıcı veri alanı.</dd></div>
+  <div><dt>Bind mount</dt><dd>Bilgisayarındaki bir klasörün container'a bağlanması.</dd></div>
+  <div><dt>Network</dt><dd>Container'ların birbirini isimle bulduğu sanal ağ.</dd></div>
+  <div><dt>Port mapping</dt><dd><code>-p</code> ile bilgisayar portunu container portuna bağlamak.</dd></div>
+  <div><dt>Dockerfile</dt><dd>Image tarifi.</dd></div>
+  <div><dt>Build context</dt><dd><code>docker build</code>'e verilen klasör; <code>COPY</code> yalnızca buradan dosya alabilir.</dd></div>
+  <div><dt>Multi-stage build</dt><dd>Derleme ile çalıştırmayı ayrı aşamalara ayırıp küçük image üretmek.</dd></div>
+  <div><dt>Compose</dt><dd>Birden çok container'ı tek YAML dosyasıyla tanımlayıp yönetme aracı.</dd></div>
+  <div><dt>Service</dt><dd>Compose dosyasındaki her bir container tanımı.</dd></div>
+  <div><dt>Healthcheck</dt><dd>Container'ın hazır ve sağlıklı olduğunu düzenli kontrol eden komut.</dd></div>
+  <div><dt>Restart policy</dt><dd>Container kapanınca ne olacağı: <code>no</code>, <code>on-failure</code>, <code>always</code>, <code>unless-stopped</code>.</dd></div>
+  <div><dt>Entrypoint</dt><dd>Container'ın her zaman çalıştırdığı ana komut.</dd></div>
+  <div><dt>Daemon (motor)</dt><dd>Arka planda container'ları yöneten Docker servisi; komutlar ona gider.</dd></div>
+  <div><dt>WSL 2</dt><dd>Windows'ta Linux çekirdeği çalıştıran katman; Docker Desktop'ın altyapısı.</dd></div>
+</dl>
+</section>
+
+<!-- 巻 -->
+<section id="ozet">
+<div class="sh2"><div class="kanji">巻</div><div><div class="yomi">maki · tomar</div><h2>Kopya kâğıdı</h2></div></div>
+<div class="tbl"><table>
+<tr><th>İstediğin</th><th>Komut</th></tr>
+<tr><td>Image indir</td><td><code>docker pull postgres:19</code></td></tr>
+<tr><td>Container başlat</td><td><code>docker run -d --name db -e POSTGRES_PASSWORD=... -p 5434:5432 -v pgveri:/var/lib/postgresql postgres:19</code></td></tr>
+<tr><td>Çalışanları gör</td><td><code>docker ps</code> · hepsi <code>docker ps -a</code></td></tr>
+<tr><td>Log oku</td><td><code>docker logs -f db</code></td></tr>
+<tr><td>İçeride komut</td><td><code>docker exec -it db psql -U postgres</code></td></tr>
+<tr><td>Dosya kopyala</td><td><code>docker cp db:/tmp/x.dump .</code></td></tr>
+<tr><td>Kaynak kullanımı</td><td><code>docker stats</code></td></tr>
+<tr><td>Ayrıntı</td><td><code>docker inspect db</code></td></tr>
+<tr><td>Durdur / başlat / sil</td><td><code>docker stop db</code> · <code>docker start db</code> · <code>docker rm -f db</code></td></tr>
+<tr><td>Kendi image'ın</td><td><code>docker build -t ad:1 .</code></td></tr>
+<tr><td>Paylaş</td><td><code>docker tag ad:1 kullanici/ad:1</code> · <code>docker push kullanici/ad:1</code></td></tr>
+<tr><td>Compose başlat / durdur</td><td><code>docker compose up -d --wait</code> · <code>docker compose down</code></td></tr>
+<tr><td>Her şeyi sıfırla (veri dahil)</td><td><code>docker compose down -v</code></td></tr>
+<tr><td>Disk kullanımı</td><td><code>docker system df</code></td></tr>
+</table></div>
+<p>PostgreSQL için aynı yöntemle yazılmış rehber: <a href="https://lxppyter.github.io/muninn/">Muninn</a>.</p>
+</section>
+
+<footer><span class="hanko">鯨</span><span>Docker Notları. Çıktılar Docker 29 ve PostgreSQL 19 image'ı ile alındı. · <a href="https://lxppyter.github.io/">lxppyter</a></span><a class="report" href="https://github.com/lxppyter/docker-notes/issues/new?title=Hata+bildirimi&amp;body=Hangi+b%C3%B6l%C3%BCmde%3F%0A%0AYanl%C4%B1%C5%9F+olan+ne%2C+do%C4%9Frusu+ne+olmal%C4%B1%3F%0A%0A" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg>Hata bildir</a></footer>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
