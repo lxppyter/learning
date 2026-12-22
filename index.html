@@ -200,12 +200,12 @@
       }
 
       /* Cards */
+      /* Each card draws its own lines and overlaps its neighbour by one pixel,
+         so nothing shows behind the cards while they fade in */
       .guides {
         display: grid;
-        gap: 1px;
+        padding: 0 1px 1px 0;
         list-style: none;
-        background: var(--rule);
-        border: 1px solid var(--rule);
       }
 
       @media (min-width: 900px) {
@@ -215,7 +215,8 @@
       }
 
       .guide {
-        background: var(--ground);
+        margin: 0 -1px -1px 0;
+        border: 1px solid var(--rule);
       }
 
       .guide-link {
