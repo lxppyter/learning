@@ -46,6 +46,7 @@ jobs:
         run: |
           mkdir -p site/docker-notes
           cp index.html site/
+          cp -r fonts site/fonts
           cp -r muninn/out site/muninn
           cp -r huginn/out site/huginn
           cp -r argus-panoptes/out site/argus-panoptes
