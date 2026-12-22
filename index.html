@@ -6,7 +6,7 @@
     <title>Learning · lxppyter.</title>
     <meta name="description" content="Turkish guides written from the source: PostgreSQL, system design, algorithms and Docker." />
     <meta name="theme-color" content="#0b0c0e" />
-    <link rel="icon" type="image/png" href="https://lxppyter.github.io/icon.png" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
     <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       /* The same fonts as the home page, Latin only (fonts/LICENSE-*.txt) */
@@ -73,7 +73,7 @@
         color: var(--ground);
       }
 
-      /* Navigation: the same tabs as the home page */
+      /* Navigation, as on the home page */
       .nav {
         position: sticky;
         top: 0;
@@ -85,61 +85,11 @@
         background: linear-gradient(var(--ground) 60%, transparent);
       }
 
-      .nav-start {
-        display: flex;
-        align-items: center;
-        gap: clamp(1rem, 2.5vw, 2rem);
-      }
-
       .nav-logo {
         font-family: var(--serif);
         font-size: 1.5rem;
         font-weight: 700;
         letter-spacing: -0.05em;
-      }
-
-      .nav-tabs {
-        display: flex;
-        gap: 0.25rem;
-        font-family: var(--mono);
-        font-size: 0.75rem;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-
-      .nav-tabs a {
-        padding: 0.5rem 0.25rem;
-        opacity: 0.55;
-        transition: opacity 0.2s;
-      }
-
-      .nav-tabs a::before,
-      .nav-tabs a::after {
-        display: inline-block;
-        opacity: 0;
-        transition:
-          opacity 0.2s,
-          transform 0.3s var(--ease);
-      }
-
-      .nav-tabs a::before {
-        content: "[\00a0";
-        transform: translateX(0.4em);
-      }
-
-      .nav-tabs a::after {
-        content: "\00a0]";
-        transform: translateX(-0.4em);
-      }
-
-      .nav-tabs a:is([aria-current], :hover, :focus-visible) {
-        opacity: 1;
-      }
-
-      .nav-tabs a:is([aria-current], :hover, :focus-visible)::before,
-      .nav-tabs a:is([aria-current], :hover, :focus-visible)::after {
-        opacity: 1;
-        transform: none;
       }
 
       .nav-motto {
@@ -394,11 +344,6 @@
         }
       }
 
-      @media (max-width: 599px) {
-        .nav-motto {
-          display: none;
-        }
-      }
     </style>
     <script>
       document.documentElement.classList.add("js");
@@ -406,13 +351,7 @@
   </head>
   <body>
     <header class="nav">
-      <div class="nav-start">
-        <a href="https://lxppyter.github.io/" class="nav-logo">lxppyter.</a>
-        <nav class="nav-tabs" aria-label="Site">
-          <a href="https://lxppyter.github.io/">Home</a>
-          <a href="./" aria-current="page">Learning</a>
-        </nav>
-      </div>
+      <a href="https://lxppyter.github.io/" class="nav-logo">lxppyter.</a>
       <p class="nav-motto">Just the source.</p>
     </header>
 
